@@ -1,0 +1,682 @@
+package dev.nullcannon;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.UUID;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.projectile.FishingHook;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * One orbital drop owned by one operator. Strict phases:
+ * <pre>
+ * ARMED     rod handed out, waiting for the bobber cast/reel
+ * DROPPING  ender pearls are falling, every landing queues one VexBot soldier
+ * SPAWNING  soldiers are joining the server one by one and getting gear
+ * ACTIVE    soldiers hunt; session ends when every target is gone (or on stop/timeout)
+ * FINISHING strict cleanup: clear -> teleport -> vexbot kill -> wipe state -> msg @s done
+ * DONE      removed from {@link CannonManager}
+ * </pre>
+ * Everything is server side: plain vanilla ender pearls, vanilla particles and sounds, no packets of our own.
+ */
+public final class CannonSession {
+	public enum Phase {
+		ARMED, DROPPING, SPAWNING, ACTIVE, FINISHING, DONE
+	}
+
+	private static final Random RANDOM = new Random();
+	private static final String PREFIX = "[NULL Cannon] ";
+	private static final int MAX_SPAWN_FAILURES = 30;
+
+	private final UUID ownerUuid;
+	private String ownerName;
+	private final boolean test;
+	private final long startedAt;
+	private Phase phase = Phase.ARMED;
+	private long phaseSince;
+
+	// ARMED
+	private UUID bobberUuid;
+	private Vec3 bobberLast;
+
+	// DROPPING
+	private final List<Pearl> pearls = new ArrayList<>();
+	private final ArrayDeque<Landing> spawnQueue = new ArrayDeque<>();
+
+	// SPAWNING / ACTIVE
+	private final List<Bot> bots = new ArrayList<>();
+	private final Set<UUID> eliminated = new HashSet<>();
+	private int spawnFailures;
+
+	// FINISHING
+	private int finishStep;
+	private long finishNextAt;
+
+	public CannonSession(UUID ownerUuid, String ownerName, boolean test, long now) {
+		this.ownerUuid = ownerUuid;
+		this.ownerName = ownerName;
+		this.test = test;
+		this.startedAt = now;
+		this.phaseSince = now;
+	}
+
+	public UUID ownerUuid() {
+		return ownerUuid;
+	}
+
+	public String ownerName() {
+		return ownerName;
+	}
+
+	public Phase phase() {
+		return phase;
+	}
+
+	public boolean isTest() {
+		return test;
+	}
+
+	public int soldierCount() {
+		return bots.size();
+	}
+
+	// ------------------------------------------------------------------ tick
+
+	public void tick(MinecraftServer server) {
+		long now = server.getTickCount();
+		try {
+			switch (phase) {
+				case ARMED -> tickArmed(server, now);
+				case DROPPING -> {
+					tickPearls();
+					if (pearls.isEmpty()) {
+						enter(Phase.SPAWNING, now);
+					}
+				}
+				case SPAWNING, ACTIVE -> {
+					tickPearls();
+					tickBots(server, now);
+					if (phase == Phase.SPAWNING || phase == Phase.ACTIVE) {
+						tickControl(server, now);
+					}
+					if (phase == Phase.SPAWNING || phase == Phase.ACTIVE) {
+						tickCompletion(server, now);
+					}
+				}
+				case FINISHING -> tickFinish(server, now);
+				default -> {
+				}
+			}
+		} catch (Throwable t) {
+			NullCannon.LOG.error("[NULL Cannon] session tick failed for owner {}", ownerName, t);
+		}
+	}
+
+	private void enter(Phase next, long now) {
+		NullCannon.LOG.info("[NULL Cannon] {} : {} -> {}", ownerName, phase, next);
+		phase = next;
+		phaseSince = now;
+	}
+
+	// ------------------------------------------------------------------ ARMED
+
+	private void tickArmed(MinecraftServer server, long now) {
+		ServerPlayer owner = owner(server);
+		if (owner == null) {
+			cancelArmed(server, "owner left the server");
+			return;
+		}
+		if (!hasMarked(owner, NullItems.KIND_TOTEM)) {
+			cancelArmed(server, "control totem lost");
+			return;
+		}
+		FishingHook hook = findBobber(owner);
+		if (hook == null) {
+			if (bobberUuid != null) {
+				// Reeled in, broken or landed: this is the moment the cannon fires.
+				activate(server, owner, bobberLast, now);
+				return;
+			}
+			if (!hasMarked(owner, NullItems.KIND_ROD)) {
+				cancelArmed(server, "rod lost");
+			}
+			return;
+		}
+		if (bobberUuid == null || hook.getUUID().equals(bobberUuid)) {
+			bobberUuid = hook.getUUID();
+			bobberLast = hook.position();
+		} else {
+			// A new cast replaced the tracked bobber: fire from the old position.
+			activate(server, owner, bobberLast, now);
+		}
+	}
+
+	private FishingHook findBobber(ServerPlayer owner) {
+		if (!(owner.level() instanceof ServerLevel level)) {
+			return null;
+		}
+		List<FishingHook> hooks = level.getEntities(EntityTypes.FISHING_BOBBER, owner.getBoundingBox().inflate(160.0), h -> h.getPlayerOwner() == owner);
+		return hooks.isEmpty() ? null : hooks.get(0);
+	}
+
+	private void cancelArmed(MinecraftServer server, String reason) {
+		phase = Phase.DONE;
+		NullCannon.LOG.info("[NULL Cannon] armed session of {} cancelled: {}", ownerName, reason);
+		message(server, Component.literal("Session cancelled: " + reason + ".").withStyle(ChatFormatting.GRAY));
+		CannonManager.remove(this);
+	}
+
+	// ------------------------------------------------------------------ ACTIVATE
+
+	private void activate(MinecraftServer server, ServerPlayer owner, Vec3 hookPos, long now) {
+		Config cfg = Config.get();
+		if (server.getCommands().getDispatcher().getRoot().getChild(cfg.commands.vexbotRoot) == null) {
+			cancelArmed(server, "VexBot is not installed (command '" + cfg.commands.vexbotRoot + "' not found)");
+			return;
+		}
+		if (hookPos == null) {
+			cancelArmed(server, "bobber position unknown");
+			return;
+		}
+		if (!(owner.level() instanceof ServerLevel level)) {
+			cancelArmed(server, "owner is not in a server level");
+			return;
+		}
+
+		Map<String, String> vars = baseVars(cfg, ownerName, "", level, hookPos);
+		for (String template : (test && !cfg.testUseTeamTargeting) ? cfg.commands.setupTest : cfg.commands.setup) {
+			int result = CommandRunner.run(server, level, hookPos, vars, template);
+			if (result < 0) {
+				NullCannon.LOG.warn("[NULL Cannon] setup command '{}' failed ({})", CommandRunner.apply(template, vars), result);
+			}
+		}
+
+		consumeRod(owner);
+		launchPearls(level, owner, hookPos);
+		enter(Phase.DROPPING, now);
+		int n = test ? cfg.testPearlCount : cfg.pearlCount;
+		message(server, Component.literal("Orbital drop launched: " + n + (n == 1 ? " pearl." : " pearls.")).withStyle(ChatFormatting.DARK_PURPLE));
+		NullCannon.LOG.info("[NULL Cannon] {} fired at {} ({}, {}) with {} pearls", ownerName, level.dimension().identifier(), hookPos.x, hookPos.z, n);
+	}
+
+	private void launchPearls(ServerLevel level, ServerPlayer owner, Vec3 center) {
+		Config cfg = Config.get();
+		int n = test ? cfg.testPearlCount : cfg.pearlCount;
+		double radius = n <= 1 ? 0.0 : cfg.ringRadius;
+		double height = center.y + cfg.dropHeight;
+		double base = Math.toRadians(cfg.ringStartAngleDegrees);
+		for (int i = 0; i < n; i++) {
+			double angle = base + (2.0 * Math.PI * i) / n;
+			double px = center.x + radius * Math.cos(angle);
+			double pz = center.z + radius * Math.sin(angle);
+			double py = height + (RANDOM.nextDouble() * 2.0 - 1.0) * cfg.pearlVerticalJitter;
+			Entity pearl = EntityTypes.ENDER_PEARL.create(level, EntitySpawnReason.TRIGGERED);
+			if (pearl == null) {
+				spawnQueue.add(new Landing(level, WorldUtil.standable(level, px, center.y, pz)));
+				continue;
+			}
+			pearl.setPos(px, py, pz);
+			pearl.setDeltaMovement(0.0, cfg.pearlVelocityY, 0.0);
+			level.addFreshEntity(pearl);
+			level.playSound(null, px, py, pz, SoundEvents.ENDER_PEARL_THROW, SoundSource.NEUTRAL, 1.0F, 0.5F);
+			pearls.add(new Pearl(pearl, level, pearl.position()));
+		}
+		level.playSound(null, owner.getX(), owner.getY(), owner.getZ(), SoundEvents.ENDER_EYE_DEATH, SoundSource.PLAYERS, 1.0F, 0.6F);
+	}
+
+	// ------------------------------------------------------------------ pearls
+
+	private void tickPearls() {
+		if (pearls.isEmpty()) {
+			return;
+		}
+		Config cfg = Config.get();
+		Iterator<Pearl> it = pearls.iterator();
+		while (it.hasNext()) {
+			Pearl pearl = it.next();
+			pearl.age++;
+			if (!pearl.entity.isRemoved() && pearl.age < cfg.pearlMaxFlightTicks) {
+				pearl.last = pearl.entity.position();
+				continue;
+			}
+			if (!pearl.entity.isRemoved()) {
+				pearl.entity.discard();
+			}
+			it.remove();
+			landed(pearl);
+		}
+	}
+
+	private void landed(Pearl pearl) {
+		Vec3 at = WorldUtil.standable(pearl.level, pearl.last.x, pearl.last.y, pearl.last.z);
+		pearl.level.sendParticles(ParticleTypes.PORTAL, at.x, at.y + 1.0, at.z, 40, 0.3, 0.8, 0.3, 0.6);
+		pearl.level.sendParticles(ParticleTypes.REVERSE_PORTAL, at.x, at.y + 0.2, at.z, 15, 0.4, 0.1, 0.4, 0.05);
+		pearl.level.playSound(null, at.x, at.y, at.z, SoundEvents.ENDERMAN_TELEPORT, SoundSource.HOSTILE, 1.0F, 0.7F);
+		spawnQueue.add(new Landing(pearl.level, at));
+	}
+
+	// ------------------------------------------------------------------ bots
+
+	private void tickBots(MinecraftServer server, long now) {
+		Config cfg = Config.get();
+		int spawned = 0;
+		while (!spawnQueue.isEmpty() && spawned < cfg.spawnPerTick) {
+			Landing landing = spawnQueue.poll();
+			if (spawnBot(server, landing, now)) {
+				spawned++;
+			} else if (++spawnFailures >= MAX_SPAWN_FAILURES) {
+				spawnQueue.clear();
+				NullCannon.LOG.error("[NULL Cannon] VexBot rejected {} bot spawns in a row, stopping", spawnFailures);
+				break;
+			}
+		}
+		int equipped = 0;
+		for (Bot bot : bots) {
+			if (bot.failed) {
+				continue;
+			}
+			if (!bot.joined) {
+				ServerPlayer player = server.getPlayerList().getPlayerByName(bot.name);
+				if (player != null) {
+					bot.joined = true;
+					bot.uuid = player.getUUID();
+					bot.equipAt = now + cfg.equipDelayTicks;
+				} else if (now > bot.joinDeadline) {
+					bot.failed = true;
+					NullCannon.LOG.warn("[NULL Cannon] bot '{}' never joined the server", bot.name);
+					message(server, Component.literal("Soldier " + bot.name + " did not join the server.").withStyle(ChatFormatting.RED));
+				}
+			} else if (!bot.equipped && now >= bot.equipAt && equipped < cfg.equipPerTick) {
+				ServerPlayer player = server.getPlayerList().getPlayerByName(bot.name);
+				if (player == null) {
+					bot.failed = true;
+				} else {
+					equipBot(server, bot, player);
+					equipped++;
+				}
+			}
+		}
+	}
+
+	private boolean spawnBot(MinecraftServer server, Landing landing, long now) {
+		Config cfg = Config.get();
+		Set<String> used = new HashSet<>();
+		for (Bot bot : bots) {
+			used.add(bot.name);
+		}
+		for (int attempt = 0; attempt < 3; attempt++) {
+			String name = NullNames.generate(server, cfg, used);
+			Map<String, String> vars = baseVars(cfg, ownerName, name, landing.level, landing.pos);
+			int result = CommandRunner.run(server, landing.level, landing.pos, vars, cfg.commands.spawn);
+			if (result > 0) {
+				bots.add(new Bot(name, now + cfg.botJoinTimeoutTicks));
+				NullCannon.LOG.info("[NULL Cannon] soldier {} spawned at {} {} {}", name, landing.pos.x, landing.pos.y, landing.pos.z);
+				return true;
+			}
+			used.add(name);
+			NullCannon.LOG.warn("[NULL Cannon] spawn of '{}' returned {}", name, result);
+		}
+		return false;
+	}
+
+	private void equipBot(MinecraftServer server, Bot bot, ServerPlayer player) {
+		Config cfg = Config.get();
+		ServerLevel level = (ServerLevel) player.level();
+		Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, player.position());
+		int team = CommandRunner.run(server, level, player.position(), vars, cfg.commands.teamAddBot);
+		if (team <= 0) {
+			NullCannon.LOG.warn("[NULL Cannon] could not add {} to team '{}' (result {})", bot.name, cfg.team, team);
+		}
+		for (String template : cfg.commands.equip) {
+			int r = CommandRunner.run(server, level, player.position(), vars, template);
+			if (r < 0) {
+				NullCannon.LOG.warn("[NULL Cannon] equip '{}' failed ({})", CommandRunner.apply(template, vars), r);
+			}
+		}
+		for (String template : cfg.commands.effects) {
+			int r = CommandRunner.run(server, level, player.position(), vars, template);
+			if (r < 0) {
+				NullCannon.LOG.warn("[NULL Cannon] effect '{}' failed ({})", CommandRunner.apply(template, vars), r);
+			}
+		}
+		bot.equipped = true;
+		NullCannon.LOG.info("[NULL Cannon] soldier {} is ready: team '{}', netherite, totem and buffs", bot.name, cfg.team);
+	}
+
+	// ------------------------------------------------------------------ control totem / completion
+
+	private void tickControl(MinecraftServer server, long now) {
+		Config cfg = Config.get();
+		ServerPlayer owner = owner(server);
+		if (owner == null) {
+			if (cfg.abortIfOwnerOffline) {
+				finish(server, "owner left the server", now);
+			} else if (now - startedAt > cfg.sessionTimeoutTicks) {
+				finish(server, "session timeout", now);
+			}
+			return;
+		}
+		if (!hasMarked(owner, NullItems.KIND_TOTEM)) {
+			message(server, Component.literal("Control totem lost - emergency cleanup.").withStyle(ChatFormatting.RED));
+			finish(server, "control totem lost", now);
+		}
+	}
+
+	private void tickCompletion(MinecraftServer server, long now) {
+		Config cfg = Config.get();
+		if (phase == Phase.SPAWNING) {
+			boolean settled = pearls.isEmpty() && spawnQueue.isEmpty()
+				&& bots.stream().allMatch(b -> b.failed || (b.joined && b.equipped));
+			if (settled) {
+				enter(Phase.ACTIVE, now);
+				int ok = aliveBots();
+				if (ok == 0) {
+					finish(server, "no soldier could be spawned", now);
+					return;
+				}
+				message(server, Component.literal(ok + (ok == 1 ? " soldier is" : " soldiers are") + " on the ground.").withStyle(ChatFormatting.DARK_PURPLE));
+			}
+			return;
+		}
+		long elapsed = now - phaseSince;
+		if (test) {
+			if (elapsed >= cfg.testAutoFinishTicks) {
+				finish(server, "test complete", now);
+			}
+			return;
+		}
+		if (now - startedAt > cfg.sessionTimeoutTicks) {
+			finish(server, "session timeout", now);
+		} else if (elapsed >= cfg.completionGraceTicks && aliveTargets(server).isEmpty()) {
+			finish(server, "all targets destroyed", now);
+		}
+	}
+
+	private int aliveBots() {
+		int n = 0;
+		for (Bot bot : bots) {
+			if (!bot.failed && bot.joined) {
+				n++;
+			}
+		}
+		return n;
+	}
+
+	private List<ServerPlayer> aliveTargets(MinecraftServer server) {
+		List<ServerPlayer> out = new ArrayList<>();
+		for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+			if (p.getUUID().equals(ownerUuid) || isSessionBot(p) || p.isSpectator() || eliminated.contains(p.getUUID())) {
+				continue;
+			}
+			out.add(p);
+		}
+		return out;
+	}
+
+	public boolean isSessionBot(ServerPlayer player) {
+		for (Bot bot : bots) {
+			if (bot.uuid != null && bot.uuid.equals(player.getUUID())) {
+				return true;
+			}
+			if (bot.name.equalsIgnoreCase(player.getName().getString())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Called for every death from the server event; only real players other than the owner count as targets. */
+	public void onDeath(ServerPlayer dead) {
+		if (dead.getUUID().equals(ownerUuid) || isSessionBot(dead)) {
+			return;
+		}
+		eliminated.add(dead.getUUID());
+		NullCannon.LOG.info("[NULL Cannon] target {} was destroyed", dead.getName().getString());
+	}
+
+	// ------------------------------------------------------------------ finish
+
+	public void finish(MinecraftServer server, String reason, long now) {
+		if (phase == Phase.FINISHING || phase == Phase.DONE) {
+			return;
+		}
+		if (phase == Phase.ARMED) {
+			cancelArmed(server, reason);
+			return;
+		}
+		enter(Phase.FINISHING, now);
+		finishStep = 0;
+		finishNextAt = now;
+		NullCannon.LOG.info("[NULL Cannon] session of {} finishing: {}", ownerName, reason);
+		message(server, Component.literal("Cleanup started: " + reason + ".").withStyle(ChatFormatting.GRAY));
+	}
+
+	private void tickFinish(MinecraftServer server, long now) {
+		if (now < finishNextAt) {
+			return;
+		}
+		Config cfg = Config.get();
+		switch (finishStep) {
+			case 0 -> {
+				// 1) empty the inventory and gear of every soldier of this session, delete what dropped
+				for (Bot bot : bots) {
+					ServerPlayer p = onlineBot(server, bot);
+					if (p == null) {
+						continue;
+					}
+					ServerLevel level = (ServerLevel) p.level();
+					Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, p.position());
+					int r = CommandRunner.run(server, level, p.position(), vars, cfg.commands.clear);
+					WorldUtil.sweepItems(level, p.position(), cfg.lootSweepRadius);
+					NullCannon.LOG.info("[NULL Cannon] cleared soldier {} ({})", bot.name, r);
+				}
+			}
+			case 1 -> {
+				// 2) teleport every active soldier to the retreat point, 3) call VexBot's remove command right away
+				for (Bot bot : bots) {
+					ServerPlayer p = onlineBot(server, bot);
+					if (p == null) {
+						continue;
+					}
+					ServerLevel level = (ServerLevel) p.level();
+					Map<String, String> vars = retreatVars(cfg, bot.name, level);
+					int r = CommandRunner.run(server, level, p.position(), vars, cfg.commands.teleport);
+					NullCannon.LOG.info("[NULL Cannon] teleported soldier {} ({})", bot.name, r);
+				}
+				for (Bot bot : bots) {
+					ServerPlayer p = onlineBot(server, bot);
+					if (p == null) {
+						continue;
+					}
+					ServerLevel level = (ServerLevel) p.level();
+					Map<String, String> vars = retreatVars(cfg, bot.name, level);
+					int r = CommandRunner.run(server, level, p.position(), vars, cfg.commands.remove);
+					NullCannon.LOG.info("[NULL Cannon] removed soldier {} ({})", bot.name, r);
+				}
+			}
+			case 2 -> {
+				// 4) wipe tracked pearls, stray drops and the whole session state
+				for (Pearl pearl : pearls) {
+					if (!pearl.entity.isRemoved()) {
+						pearl.entity.discard();
+					}
+				}
+				pearls.clear();
+				spawnQueue.clear();
+				ServerLevel retreatLevel = retreatLevel(server, cfg);
+				if (retreatLevel != null) {
+					WorldUtil.sweepItems(retreatLevel, new Vec3(cfg.retreat.x, cfg.retreat.y, cfg.retreat.z), cfg.lootSweepRadius);
+				}
+				// restore the VexBot globals that the setup changed (see "teardown" in config/nullcannon.json)
+				if (!test) {
+					ServerLevel anyLevel = retreatLevel != null ? retreatLevel : server.overworld();
+					Vec3 at = new Vec3(0.0, 0.0, 0.0);
+					Map<String, String> vars = baseVars(cfg, ownerName, "", anyLevel, at);
+					for (String template : cfg.commands.teardown) {
+						int r = CommandRunner.run(server, anyLevel, at, vars, template);
+						NullCannon.LOG.info("[NULL Cannon] teardown '{}' ({})", CommandRunner.apply(template, vars), r);
+					}
+				}
+				bots.clear();
+				eliminated.clear();
+			}
+			case 3 -> {
+				// 5) strictly the last step: the owner tells himself "done"
+				ServerPlayer owner = owner(server);
+				if (owner != null) {
+					ServerLevel level = (ServerLevel) owner.level();
+					Map<String, String> vars = baseVars(cfg, ownerName, "", level, owner.position());
+					int r = CommandRunner.run(server, level, owner.position(), vars, cfg.commands.done);
+					NullCannon.LOG.info("[NULL Cannon] session of {} closed with done ({})", ownerName, r);
+				}
+				phase = Phase.DONE;
+				CannonManager.remove(this);
+				return;
+			}
+			default -> {
+				return;
+			}
+		}
+		finishStep++;
+		finishNextAt = now + 1L;
+	}
+
+	/** Called when the server stops: drops tracked pearls and forgets the session without running bot commands. */
+	public void shutdown() {
+		for (Pearl pearl : pearls) {
+			if (!pearl.entity.isRemoved()) {
+				pearl.entity.discard();
+			}
+		}
+		pearls.clear();
+		spawnQueue.clear();
+		phase = Phase.DONE;
+	}
+
+	// ------------------------------------------------------------------ helpers
+
+	private ServerPlayer owner(MinecraftServer server) {
+		return server.getPlayerList().getPlayer(ownerUuid);
+	}
+
+	private ServerPlayer onlineBot(MinecraftServer server, Bot bot) {
+		return bot.failed ? null : server.getPlayerList().getPlayerByName(bot.name);
+	}
+
+	private ServerLevel retreatLevel(MinecraftServer server, Config cfg) {
+		try {
+			return server.getLevel(ResourceKey.create(Registries.DIMENSION, Identifier.parse(cfg.retreat.dimension)));
+		} catch (Throwable t) {
+			return null;
+		}
+	}
+
+	private boolean hasMarked(ServerPlayer player, String kind) {
+		Inventory inv = player.getInventory();
+		return inv.contains(stack -> NullItems.matches(stack, kind, ownerUuid));
+	}
+
+	private void consumeRod(ServerPlayer player) {
+		Inventory inv = player.getInventory();
+		for (int i = 0; i < inv.getContainerSize(); i++) {
+			ItemStack stack = inv.getItem(i);
+			if (NullItems.matches(stack, NullItems.KIND_ROD, ownerUuid)) {
+				inv.removeItem(i, 1);
+				return;
+			}
+		}
+	}
+
+	private Map<String, String> baseVars(Config cfg, String owner, String name, ServerLevel level, Vec3 pos) {
+		Map<String, String> vars = new HashMap<>();
+		vars.put("owner", owner);
+		vars.put("team", cfg.team);
+		vars.put("name", name);
+		vars.put("x", CommandRunner.coord(pos.x));
+		vars.put("y", CommandRunner.coord(pos.y));
+		vars.put("z", CommandRunner.coord(pos.z));
+		vars.put("dim", level.dimension().identifier().toString());
+		return vars;
+	}
+
+	private Map<String, String> retreatVars(Config cfg, String name, ServerLevel level) {
+		Map<String, String> vars = new HashMap<>();
+		vars.put("owner", ownerName);
+		vars.put("team", cfg.team);
+		vars.put("name", name);
+		vars.put("x", CommandRunner.coord(cfg.retreat.x));
+		vars.put("y", CommandRunner.coord(cfg.retreat.y));
+		vars.put("z", CommandRunner.coord(cfg.retreat.z));
+		vars.put("dim", level.dimension().identifier().toString());
+		return vars;
+	}
+
+	private void message(MinecraftServer server, Component text) {
+		ServerPlayer owner = owner(server);
+		if (owner != null) {
+			owner.sendSystemMessage(Component.literal(PREFIX).withStyle(ChatFormatting.DARK_PURPLE).append(text));
+		}
+	}
+
+	public void setOwnerName(String name) {
+		if (name != null && !name.isBlank()) {
+			ownerName = name;
+		}
+	}
+
+	// ------------------------------------------------------------------ data
+
+	private static final class Pearl {
+		final Entity entity;
+		final ServerLevel level;
+		Vec3 last;
+		int age;
+
+		Pearl(Entity entity, ServerLevel level, Vec3 last) {
+			this.entity = entity;
+			this.level = level;
+			this.last = last;
+		}
+	}
+
+	private record Landing(ServerLevel level, Vec3 pos) {
+	}
+
+	private static final class Bot {
+		final String name;
+		UUID uuid;
+		boolean joined;
+		boolean equipped;
+		boolean failed;
+		long joinDeadline;
+		long equipAt;
+
+		Bot(String name, long joinDeadline) {
+			this.name = name;
+			this.joinDeadline = joinDeadline;
+		}
+	}
+}

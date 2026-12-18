@@ -1,0 +1,34 @@
+# Gradle / Loom
+.gradle/
+build/
+out/
+run/
+remappedSrc/
+loom-cache/
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+bin/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Server leftovers
+logs/
+crash-reports/
+config/
+eula.txt
+server.properties
+*.log
+usercache.json
+
+# Build artifacts (distribute through Releases, not the repo)
+nullcannon-mod/build/libs/

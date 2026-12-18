@@ -1,0 +1,245 @@
+# NULL Cannon
+
+A fully **server-side** Minecraft Java Fabric mod for **Minecraft 26.3** that adds an orbital ender-pearl cannon and turns every landing pearl into a VexBot **NULL soldier** (netherite gear, totem of undying, combat buffs) that hunts every player on the server except its owner.
+
+Because everything happens on the server with plain vanilla items, sounds and particles, **Bedrock players join through Geyser + Hydraulic without installing anything**, and Java players do not need the mod either.
+
+* Minecraft 26.3, Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3, Java 25
+* Requires **VexBot 3.3.29+mc26.3** (bots are managed through VexBot's own server commands, no fake players are written by this mod)
+* Server environment only (`"environment": "server"`), MIT license
+
+---
+
+## English
+
+### How it works
+
+1. An operator runs `/nullcannon` (or `/nullcannon give`). The mod stores the operator's UUID and gives them two marked vanilla items: a **one-shot fishing rod** (`minecraft:fishing_rod`, damage 63 = 1/64 durability left) and a **control totem** (`minecraft:totem_of_undying`). Both carry a unique mark in `minecraft:custom_data`.
+2. The operator casts the rod. The mod remembers the bobber (cast and reel are detected on the server tick, which works for Java and Bedrock alike). When the bobber is reeled in, lands or is replaced, the cannon fires at the bobber position.
+3. A radial fan of **25 ender pearls** (1 in `/nullcannon test`) is created at `Y + 50` around the target, tracked by UUID every server tick. Each pearl is followed until it disappears, and its last position is remembered.
+4. At every landing the mod runs VexBot's `vexbot spawn` for one soldier with a hash-like NULL name (`NULL_` + 8 uppercase hex digits, e.g. `NULL_4F2A9C1B`), then adds it to a VexBot team, gives it full enchanted netherite armor, a netherite sword, a totem of undying and buffs.
+5. The team is set to `targets mode all` with the owner on its roster, so soldiers attack everyone else and never each other or the owner. The mod sets the VexBot global `autotarget`, `targetplayers` and `targetbots` settings during a session so the bots actually hunt (VexBot keeps bots idle otherwise) and restores them afterwards.
+6. The session ends when every target player is dead (checked through the server death event, not by scanning entities), when the owner runs `/nullcannon stop`, when the owner loses the control totem, when the owner leaves the server, or on a configurable timeout. `/nullcannon test` always ends after 10 seconds.
+
+### Cleanup (strict order)
+
+1. Every session soldier: `clear` the whole inventory and gear, then delete whatever dropped on the ground.
+2. Teleport every active soldier to the retreat point (`0, 300, 0` by default).
+3. Immediately call VexBot's remove command for every soldier (`vexbot kill`).
+4. Restore the VexBot global settings changed by the setup, wipe tracked pearls and the whole session state.
+5. **Strictly last**: the owner tells himself `done` with `execute as <owner> run msg @s done`.
+
+### Commands
+
+| Command | Permission | What it does |
+|---|---|---|
+| `/nullcannon` or `/nullcannon give` | OP level 2 (gamemasters) | Gives the rod and the control totem, starts an armed session |
+| `/nullcannon test` | OP level 2 | Same, but 1 pearl, 1 soldier, team targeting off, auto finish after 10 s |
+| `/nullcannon stop` | OP level 2 | Finishes the own session with the full cleanup |
+| `/nullcannon status` | OP level 2 | Lists live sessions (owner, phase, soldiers) |
+| `/nullcannon reload` | OP level 2 | Re-reads `config/nullcannon.json` |
+
+### Installation
+
+1. Download `nullcannon-1.0.0.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
+2. The server needs Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 and VexBot 3.3.29+mc26.3 in `mods/` as well.
+3. Set `pause-when-empty-seconds=0` in `server.properties` (a paused server never places bots).
+4. Start the server once. `config/nullcannon.json` is created next to the other mods' configs; edit it, then `/nullcannon reload`.
+5. OP the operator (`op <name>`). Geyser/Hydraulic need no changes.
+
+### Configuration
+
+`config/nullcannon.json` is generated from `nullcannon-mod/src/main/resources/nullcannon.default.json`. Missing keys are merged in on start, so old configs keep working.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `team` | `nullcannon` | VexBot team that holds the soldiers |
+| `pearlCount` | `25` | Pearls per shot |
+| `testPearlCount` | `1` | Pearls in `/nullcannon test` |
+| `dropHeight` | `50.0` | Pearls spawn this many blocks above the bobber |
+| `ringRadius` / `ringStartAngleDegrees` / `pearlVerticalJitter` | `6.0` / `0.0` / `0.8` | Geometry of the radial fan |
+| `pearlVelocityY` / `pearlMaxFlightTicks` | `-0.15` / `400` | Pearl motion and the safety limit for a pearl that never lands |
+| `spawnPerTick` / `equipPerTick` | `3` / `1` | How many soldiers are spawned / equipped per tick (keeps the server smooth) |
+| `botJoinTimeoutTicks` / `equipDelayTicks` | `300` / `10` | Time VexBot gets to join a bot before it is considered lost; delay before equipping |
+| `completionGraceTicks` | `60` | The session ends after all targets are gone plus this delay |
+| `sessionTimeoutTicks` | `12000` | Hard limit for one session (10 minutes) |
+| `abortIfOwnerOffline` | `true` | Finish the session when the owner disconnects |
+| `lootSweepRadius` | `4.0` | Radius used to delete dropped items around a soldier and the retreat point |
+| `namePrefix` / `nameHexDigits` | `NULL_` / `8` | Soldier name format (`prefix + uppercase hex`, max 16 chars in total) |
+| `testUseTeamTargeting` | `false` | `true` makes `/nullcannon test` use the real team targeting |
+| `testAutoFinishTicks` | `200` | Test sessions always end after this many ticks |
+| `retreat` | `minecraft:overworld, 0, 300, 0` | Where soldiers are teleported before removal |
+| `commands` | see below | Every VexBot/vanilla command as a template |
+
+Command templates use the placeholders `{name}` (bot name), `{x}` `{y}` `{z}` (coordinates), `{owner}` (player name), `{team}` and `{dim}` (dimension id). Lists run top to bottom; every line is one full command line executed through the server command dispatcher with full permissions and without output. When a VexBot update changes its syntax, edit the JSON file only, no rebuild is needed.
+
+### VexBot commands found in `vexbot-3.3.29+mc26.3.jar` and used here
+
+The command tree was dumped from Brigadier (`vexbot` root), checked against the decompiled sources and then executed on a live 26.3 test server. The ones this mod uses:
+
+| Template | Found as | Checked live |
+|---|---|---|
+| `vexbot spawn <name> <x> <y> <z>` | `spawn name <name> pos <pos>` | yes: bot joined about 1 s later, `vexbot list` shows it |
+| `vexbot team create <team>` | `team create teamName <team>` | yes |
+| `vexbot team create <team> addplayer <player>` | `team create teamName addplayer player <player>` | yes (player must be online) |
+| `vexbot team create <team> addbot <bot>` | `team create teamName addbot bot <bot>` | yes |
+| `vexbot team <team> targets mode <none\|all\|specific\|teams>` | `team teamName targets mode mode <mode>` | yes, `all` = attack everyone not on the roster |
+| `vexbot team <team> settings <setting> <value>` | `team teamName settings setting <setting> value <value>` | yes, e.g. `targetmobs true` |
+| `vexbot settings <setting> <value>` (global) | `settings setting <setting> value <value>` | yes: `autotarget`, `targetplayers`, `targetbots`, `gamelogs` |
+| `vexbot kill <name>` | `kill name <name>` | yes, drops the inventory, so we `clear` first |
+| `vexbot list`, `vexbot team list`, `vexbot team <team> members list`, `vexbot team <team> targets list` | same tree | used for manual verification |
+
+Also present but not used: `vexbot givekit <kit> [player]`, `vexbot team <team> spawn name pos kit <kit>`, `vexbot team <team> massspawn ...`, `vexbot playstyle ...`, `vexbot attack playerName <target>`, `vexbot movement freeze/unfreeze`. Legacy aliases such as `vexbot teamsettings <team> <setting> <value>` exist (`LegacyCommands.rewrite`); they only work through VexBot's own rewrite path, so the mod uses the native `vexbot team <team> settings ...` form.
+
+Vanilla commands used: `item replace entity <bot> armor.<slot> with <item>[enchantments] 1`, `item replace entity <bot> weapon.mainhand|weapon.offhand with ...`, `effect give <bot> <effect> <seconds> <amplifier> true`, `clear <bot>`, `execute in <dim> run tp <bot> <x> <y> <z>`, `execute as <owner> run msg @s done`.
+
+### Building
+
+Requirements: JDK 25. Minecraft 26.3 is shipped unobfuscated, so the build uses the non-remapping `net.fabricmc.fabric-loom` plugin and no mappings line.
+
+```bash
+cd nullcannon-mod
+./gradlew build
+# result: nullcannon-mod/build/libs/nullcannon-1.0.0.jar
+```
+
+(Windows: `gradlew.bat build`. The Gradle wrapper downloads Gradle 9.9.4, Minecraft 26.3 and Fabric API from the Fabric/Mojang Maven repositories.)
+
+### Test checklist
+
+1. **Clean start.** Put the jar in `mods/` and start the server. `latest.log` shows `nullcannon 1.0.0`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces.
+2. **`/nullcannon test`.** As an OP run `/nullcannon test`, cast the rod and reel it in. Expect: the rod is used up, 1 pearl drops from Y+50, a soldier with a `NULL_XXXXXXXX` name spawns and gets netherite and a totem, 10 seconds later the full cleanup runs, the soldier is gone from `vexbot list` and `done` arrives last.
+3. **Full drop.** `/nullcannon` and fire once: 25 pearls, 25 soldiers. `vexbot team <team> targets list` shows `mode = all`, `vexbot team <team> members list` shows the owner under `players`. Other players are hunted; the owner stays untouched and so do the soldiers.
+4. **Control totem loss.** During a session run `clear <owner>` (or throw the totem away). The session logs `control totem lost`, performs the full cleanup and sends `done`.
+5. **No loot.** After `done`, `vexbot list` does not show any session bot and there are no dropped items near the retreat point (`/execute if entity @e[type=item,distance=..5]` around `0 300 0`).
+6. **Settings restored.** After a finished session `vexbot settings autotarget` and `vexbot settings targetbots` show `off` again (see `teardown`).
+
+### Notes and limits
+
+* VexBot team-level `autotarget` did not make the bots hunt in our tests; only the **global** `vexbot settings autotarget true` did. The mod therefore sets the global setting while a session runs and restores it in `teardown`. If your server already runs with `autotarget on`, change the two `teardown` lines to `vexbot settings autotarget true` / `vexbot settings targetbots true` (or remove them) so your own configuration is kept.
+* A pearl that passes through a thin surface lands in the cave below it, so a soldier can appear underground; this is the same behaviour as VexBot's own NULL pearl drop.
+* Cross-dimension teleport of fake players can disconnect them (`vexbot kill` then reports "No targets matched"). The retreat point is in the overworld by default; keep it in the same dimension you fire from.
+* VexBot bots are fake players, so a server that forbids online-mode bots or restricts the player list may reject them; this is outside the scope of the mod.
+
+---
+
+## Русский
+
+### Что это
+
+Полностью **серверный** мод для Minecraft Java Fabric **26.3**: орбитальная пушка эндер-жемчуга, которая превращает каждую упавшую жемчужину в **NULL-солдата VexBot** (незерит, тотем бессмертия, боевые баффы), уничтожающего всех игроков сервера, кроме владельца.
+
+Всё работает на сервере только с ванильными предметами, звуками и частицами, поэтому **игроки Bedrock через Geyser + Hydraulic не ставят никаких модов**, и Java-игрокам мод тоже не нужен.
+
+* Minecraft 26.3, Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3, Java 25
+* Нужен **VexBot 3.3.29+mc26.3** (ботами управляет сам VexBot через свои серверные команды, своих фейк-игроков мод не создаёт)
+* Только сервер (`"environment": "server"`), лицензия MIT
+
+### Как это работает
+
+1. Оператор вводит `/nullcannon` (или `/nullcannon give`). Мод запоминает UUID оператора и выдаёт два помеченных ванильных предмета: **одноразовую удочку** (`minecraft:fishing_rod`, damage 63, то есть 1/64 прочности) и **контрольный тотем** (`minecraft:totem_of_undying`). Оба содержат уникальную метку в `minecraft:custom_data`.
+2. Оператор забрасывает удочку. Мод запоминает поплавок на серверном тике (заброс и сматывание одинаково видны для Java и Bedrock). Когда поплавок смотан, упал или заменён, пушка стреляет в его позицию.
+3. На высоте `Y + 50` вокруг цели создаётся радиальный веер из **25 эндер-жемчугов** (1 в `/nullcannon test`), каждая отслеживается по UUID каждый тик. Запоминается последняя позиция каждой жемчужины.
+4. В точке приземления мод вызывает `vexbot spawn` для одного солдата с hash-именем в стиле NULL (`NULL_` + 8 hex-цифр в верхнем регистре, например `NULL_4F2A9C1B`), добавляет его в команду VexBot и выдаёт полный зачарованный незерит, незеритовый меч, тотем и баффы.
+5. Команде выставляется `targets mode all`, владелец добавлен в её ростер, поэтому солдаты атакуют всех остальных и никогда не бьют друг друга и владельца. На время сессии мод включает глобальные настройки VexBot `autotarget`, `targetplayers` и `targetbots` (иначе боты стоят на месте) и восстанавливает их в конце.
+6. Сессия заканчивается, когда убиты все целевые игроки (отслеживается событие смерти на сервере, без перебора сущностей), по `/nullcannon stop`, при потере контрольного тотема, выходе владельца или по таймауту. `/nullcannon test` всегда заканчивается через 10 секунд.
+
+### Очистка (строгий порядок)
+
+1. Каждому солдату сессии: `clear` всего инвентаря и экипировки, затем удаление выпавших на землю вещей.
+2. Телепорт всех активных солдат в точку отхода (`0, 300, 0` по умолчанию).
+3. Сразу после телепорта — штатная команда удаления VexBot для каждого солдата (`vexbot kill`).
+4. Восстановление глобальных настроек VexBot, очистка отслеживаемых жемчужин и всего состояния сессии.
+5. **Строго последним**: владелец пишет сам себе `done` командой `execute as <owner> run msg @s done`.
+
+### Команды
+
+| Команда | Права | Что делает |
+|---|---|---|
+| `/nullcannon` или `/nullcannon give` | OP уровень 2 | Выдаёт удочку и контрольный тотем, запускает «взведённую» сессию |
+| `/nullcannon test` | OP уровень 2 | То же, но 1 жемчужина, 1 солдат, без целей команды, авто-завершение через 10 с |
+| `/nullcannon stop` | OP уровень 2 | Завершает собственную сессию с полной очисткой |
+| `/nullcannon status` | OP уровень 2 | Список живых сессий (владелец, фаза, солдаты) |
+| `/nullcannon reload` | OP уровень 2 | Перечитывает `config/nullcannon.json` |
+
+### Установка
+
+1. Возьмите `nullcannon-1.0.0.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
+2. На сервере должны быть Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 и VexBot 3.3.29+mc26.3.
+3. В `server.properties` поставьте `pause-when-empty-seconds=0` (на сервере в паузе боты не ставятся).
+4. Запустите сервер один раз. Создастся `config/nullcannon.json`; отредактируйте его и выполните `/nullcannon reload`.
+5. Выдайте оператору OP (`op <name>`). Geyser и Hydraulic менять не нужно.
+
+### Конфигурация
+
+`config/nullcannon.json` генерируется из `nullcannon-mod/src/main/resources/nullcannon.default.json`. Недостающие ключи при старте дописываются, старые конфиги продолжают работать.
+
+| Ключ | По умолчанию | Смысл |
+|---|---|---|
+| `team` | `nullcannon` | Команда VexBot, в которой находятся солдаты |
+| `pearlCount` | `25` | Жемчужин за выстрел |
+| `testPearlCount` | `1` | Жемчужин в `/nullcannon test` |
+| `dropHeight` | `50.0` | На сколько блоков выше поплавка появляются жемчужины |
+| `ringRadius` / `ringStartAngleDegrees` / `pearlVerticalJitter` | `6.0` / `0.0` / `0.8` | Геометрия радиального веера |
+| `pearlVelocityY` / `pearlMaxFlightTicks` | `-0.15` / `400` | Движение жемчужины и предел на случай, если она не приземлится |
+| `spawnPerTick` / `equipPerTick` | `3` / `1` | Сколько солдат создаётся / экипируется за тик (чтобы не нагружать сервер) |
+| `botJoinTimeoutTicks` / `equipDelayTicks` | `300` / `10` | Время на подключение бота VexBot; пауза перед экипировкой |
+| `completionGraceTicks` | `60` | Сессия завершается после исчезновения всех целей с этой задержкой |
+| `sessionTimeoutTicks` | `12000` | Жёсткий лимит одной сессии (10 минут) |
+| `abortIfOwnerOffline` | `true` | Завершить сессию при выходе владельца |
+| `lootSweepRadius` | `4.0` | Радиус удаления выпавших предметов у солдата и в точке отхода |
+| `namePrefix` / `nameHexDigits` | `NULL_` / `8` | Формат имени солдата (`префикс + hex`, всего не больше 16 символов) |
+| `testUseTeamTargeting` | `false` | `true` включает реальные цели команды и в `/nullcannon test` |
+| `testAutoFinishTicks` | `200` | Тестовая сессия всегда завершается через это число тиков |
+| `retreat` | `minecraft:overworld, 0, 300, 0` | Куда телепортируются солдаты перед удалением |
+| `commands` | см. ниже | Все команды VexBot/ванилла в виде шаблонов |
+
+Плейсхолдеры: `{name}` (имя бота), `{x}` `{y}` `{z}` (координаты), `{owner}` (имя игрока), `{team}`, `{dim}` (id измерения). Списки выполняются сверху вниз, каждая строка — одна полная команда через диспетчер команд сервера с полными правами и без вывода. Если VexBot поменяет синтаксис, достаточно отредактировать JSON-файл, пересобирать `.jar` не нужно.
+
+### Команды VexBot, найденные в `vexbot-3.3.29+mc26.3.jar`, и те, что используются здесь
+
+Дерево команд было снято из Brigadier (корень `vexbot`), сверено с декомпилированным кодом и выполнено на живом тестовом сервере 26.3. Используются:
+
+| Шаблон | В дереве | Проверено вживую |
+|---|---|---|
+| `vexbot spawn <name> <x> <y> <z>` | `spawn name <name> pos <pos>` | да: бот заходит через ~1 с, виден в `vexbot list` |
+| `vexbot team create <team>` | `team create teamName <team>` | да |
+| `vexbot team create <team> addplayer <player>` | `team create teamName addplayer player <player>` | да (игрок должен быть онлайн) |
+| `vexbot team create <team> addbot <bot>` | `team create teamName addbot bot <bot>` | да |
+| `vexbot team <team> targets mode <none\|all\|specific\|teams>` | `team teamName targets mode mode <mode>` | да, `all` = атаковать всех вне ростера |
+| `vexbot team <team> settings <setting> <value>` | `team teamName settings setting <setting> value <value>` | да, например `targetmobs true` |
+| `vexbot settings <setting> <value>` (глобально) | `settings setting <setting> value <value>` | да: `autotarget`, `targetplayers`, `targetbots`, `gamelogs` |
+| `vexbot kill <name>` | `kill name <name>` | да, выпадает инвентарь, поэтому сначала `clear` |
+| `vexbot list`, `vexbot team list`, `vexbot team <team> members list`, `vexbot team <team> targets list` | там же | для ручной проверки |
+
+Есть, но не используются: `vexbot givekit <kit> [player]`, `vexbot team <team> spawn name pos kit <kit>`, `vexbot team <team> massspawn ...`, `vexbot playstyle ...`, `vexbot attack playerName <target>`, `vexbot movement freeze/unfreeze`. Старые алиасы вроде `vexbot teamsettings <team> <setting> <value>` существуют (`LegacyCommands.rewrite`), но работают только через собственный путь переписывания VexBot, поэтому мод использует нативную форму `vexbot team <team> settings ...`.
+
+Ванильные команды: `item replace entity <bot> armor.<slot> with <item>[enchantments] 1`, `item replace entity <bot> weapon.mainhand|weapon.offhand with ...`, `effect give <bot> <effect> <seconds> <amplifier> true`, `clear <bot>`, `execute in <dim> run tp <bot> <x> <y> <z>`, `execute as <owner> run msg @s done`.
+
+### Сборка
+
+Нужен JDK 25. Minecraft 26.3 поставляется без обфускации, поэтому сборка идёт через не-ремапящий плагин `net.fabricmc.fabric-loom` без строки mappings.
+
+```bash
+cd nullcannon-mod
+./gradlew build
+# результат: nullcannon-mod/build/libs/nullcannon-1.0.0.jar
+```
+
+(На Windows: `gradlew.bat build`. Gradle wrapper сам скачает Gradle 9.9.4, Minecraft 26.3 и Fabric API с Maven-репозиториев Fabric/Mojang.)
+
+### Чек-лист проверки
+
+1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. В `latest.log` есть `nullcannon 1.0.0`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет.
+2. **`/nullcannon test`.** Будучи оператором, введите `/nullcannon test`, забросьте и смотайте удочку. Ожидаемо: удочка тратится, падает 1 жемчужина с Y+50, появляется солдат с именем `NULL_XXXXXXXX`, получает незерит и тотем, через 10 секунд идёт полная очистка, солдата нет в `vexbot list`, последним приходит `done`.
+3. **Полный залп.** `/nullcannon` и один выстрел: 25 жемчужин, 25 солдат. `vexbot team <team> targets list` показывает `mode = all`, в `vexbot team <team> members list` владелец в `players`. Остальные игроки уничтожаются, владелец и солдаты не задеты.
+4. **Потеря контрольного тотема.** Во время сессии выполните `clear <owner>` (или выбросьте тотем). В логе `control totem lost`, идёт полная очистка, приходит `done`.
+5. **Без лута.** После `done` в `vexbot list` нет ботов сессии, рядом с точкой отхода нет выпавших предметов (`/execute if entity @e[type=item,distance=..5]` вокруг `0 300 0`).
+6. **Настройки восстановлены.** После завершённой сессии `vexbot settings autotarget` и `vexbot settings targetbots` снова показывают `off` (см. `teardown`).
+
+### Примечания и ограничения
+
+* Настройка `autotarget` уровня команды VexBot в тестах не заставила ботов охотиться; охоту включает только **глобальная** `vexbot settings autotarget true`. Поэтому мод включает её на время сессии и восстанавливает в `teardown`. Если ваш сервер уже работает с `autotarget on`, замените две строки `teardown` на `vexbot settings autotarget true` / `vexbot settings targetbots true` (или удалите их), чтобы не трогать вашу конфигурацию.
+* Жемчужина, прошедшая сквозь тонкую поверхность, приземляется в пещере под ней, и солдат может появиться под землёй; это то же поведение, что и у собственного NULL-сброса жемчуга VexBot.
+* Телепорт фейк-игроков между измерениями может их отключить (`vexbot kill` потом отвечает «No targets matched»). Точка отхода по умолчанию в оверворлде; держите её в том же измерении, из которого стреляете.
+* Боты VexBot — это фейк-игроки; сервер, который запрещает ботов или ограничивает список игроков, может их не принять, это вне рамок мода.

@@ -1,0 +1,81 @@
+{
+	"_readme": [
+		"NULL Cannon config. This file is copied to config/nullcannon.json on first start.",
+		"VexBot command templates live in \"commands\". Every VexBot update that changes its command syntax can be fixed here, without rebuilding the mod jar.",
+		"Placeholders: {name} bot name, {x} {y} {z} coordinates, {owner} owner player name, {team} VexBot team name, {dim} dimension id (minecraft:overworld, ...).",
+		"Every entry of \"setup\", \"equip\", \"effects\" and the other templates is one full command line run through the server command dispatcher (no leading slash).",
+		"Every command below was executed on a live vexbot-3.3.29+mc26.3 test server; see README.md for the command tree found inside the jar."
+	],
+	"team": "nullcannon",
+	"pearlCount": 25,
+	"testPearlCount": 1,
+	"dropHeight": 50.0,
+	"ringRadius": 6.0,
+	"ringStartAngleDegrees": 0.0,
+	"pearlVerticalJitter": 0.8,
+	"pearlVelocityY": -0.15,
+	"pearlMaxFlightTicks": 400,
+	"spawnPerTick": 3,
+	"equipPerTick": 1,
+	"botJoinTimeoutTicks": 300,
+	"equipDelayTicks": 10,
+	"completionGraceTicks": 60,
+	"sessionTimeoutTicks": 12000,
+	"abortIfOwnerOffline": true,
+	"lootSweepRadius": 4.0,
+	"namePrefix": "NULL_",
+	"nameHexDigits": 8,
+	"testUseTeamTargeting": false,
+	"testAutoFinishTicks": 200,
+	"retreat": {
+		"dimension": "minecraft:overworld",
+		"x": 0.0,
+		"y": 300.0,
+		"z": 0.0
+	},
+	"commands": {
+		"vexbotRoot": "vexbot",
+		"setup": [
+			"vexbot team create {team}",
+			"vexbot team create {team} addplayer {owner}",
+			"vexbot team {team} targets mode all",
+			"vexbot team {team} settings targetmobs true",
+			"vexbot settings autotarget true",
+			"vexbot settings targetplayers true",
+			"vexbot settings targetbots true"
+		],
+		"setupTest": [
+			"vexbot team create {team}",
+			"vexbot team create {team} addplayer {owner}",
+			"vexbot team {team} targets mode none",
+			"vexbot team {team} settings targetmobs false"
+		],
+		"teardown": [
+			"vexbot settings autotarget false",
+			"vexbot settings targetbots false"
+		],
+		"spawn": "execute in {dim} run vexbot spawn {name} {x} {y} {z}",
+		"teamAddBot": "vexbot team create {team} addbot {name}",
+		"equip": [
+			"item replace entity {name} armor.head with minecraft:netherite_helmet[minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+			"item replace entity {name} armor.chest with minecraft:netherite_chestplate[minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+			"item replace entity {name} armor.legs with minecraft:netherite_leggings[minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+			"item replace entity {name} armor.feet with minecraft:netherite_boots[minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1,\"minecraft:feather_falling\":4}] 1",
+			"item replace entity {name} weapon.mainhand with minecraft:netherite_sword[minecraft:enchantments={\"minecraft:sharpness\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1,\"minecraft:fire_aspect\":2,\"minecraft:looting\":3}] 1",
+			"item replace entity {name} weapon.offhand with minecraft:totem_of_undying 1"
+		],
+		"effects": [
+			"effect give {name} minecraft:strength 3600 2 true",
+			"effect give {name} minecraft:resistance 3600 1 true",
+			"effect give {name} minecraft:speed 3600 1 true",
+			"effect give {name} minecraft:regeneration 3600 1 true",
+			"effect give {name} minecraft:fire_resistance 3600 0 true",
+			"effect give {name} minecraft:absorption 3600 4 true",
+			"effect give {name} minecraft:night_vision 3600 0 true"
+		],
+		"clear": "clear {name}",
+		"teleport": "execute in {dim} run tp {name} {x} {y} {z}",
+		"remove": "vexbot kill {name}",
+		"done": "execute as {owner} run msg @s done"
+	}
+}

@@ -1,0 +1,168 @@
+package dev.nullcannon;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import net.fabricmc.loader.api.FabricLoader;
+
+/**
+ * Config for NULL Cannon. Loaded from {@code config/nullcannon.json}. Missing keys are filled from the
+ * bundled {@code nullcannon.default.json} (deep merge), so old config files keep working after an update.
+ */
+public final class Config {
+	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+	private static final String DEFAULT_RESOURCE = "/nullcannon.default.json";
+	private static final String FILE_NAME = "nullcannon.json";
+
+	private static Config instance = new Config();
+
+	public String team = "nullcannon";
+
+	public int pearlCount = 25;
+	public int testPearlCount = 1;
+	public double dropHeight = 50.0;
+	public double ringRadius = 6.0;
+	public double ringStartAngleDegrees = 0.0;
+	public double pearlVerticalJitter = 0.8;
+	public double pearlVelocityY = -0.15;
+	public int pearlMaxFlightTicks = 400;
+
+	public int spawnPerTick = 3;
+	public int equipPerTick = 1;
+	public int botJoinTimeoutTicks = 300;
+	public int equipDelayTicks = 10;
+	public int completionGraceTicks = 60;
+	public int sessionTimeoutTicks = 12000;
+	public boolean abortIfOwnerOffline = true;
+	public double lootSweepRadius = 4.0;
+
+	public String namePrefix = "NULL_";
+	public int nameHexDigits = 8;
+
+	public boolean testUseTeamTargeting = false;
+	public int testAutoFinishTicks = 200;
+
+	public Retreat retreat = new Retreat();
+	public Commands commands = new Commands();
+
+	public static final class Retreat {
+		public String dimension = "minecraft:overworld";
+		public double x = 0.0;
+		public double y = 300.0;
+		public double z = 0.0;
+	}
+
+	public static final class Commands {
+		public String vexbotRoot = "vexbot";
+		public List<String> setup = new ArrayList<>();
+		public List<String> setupTest = new ArrayList<>();
+		public List<String> teardown = new ArrayList<>();
+		public String spawn = "execute in {dim} run vexbot spawn {name} {x} {y} {z}";
+		public String teamAddBot = "vexbot team create {team} addbot {name}";
+		public List<String> equip = new ArrayList<>();
+		public List<String> effects = new ArrayList<>();
+		public String clear = "clear {name}";
+		public String teleport = "execute in {dim} run tp {name} {x} {y} {z}";
+		public String remove = "vexbot kill {name}";
+		public String done = "execute as {owner} run msg @s done";
+	}
+
+	private Config() {
+	}
+
+	public static Config get() {
+		return instance;
+	}
+
+	/** Loads (or creates) {@code config/nullcannon.json}. Safe to call more than once. */
+	public static Config load() {
+		Path dir = FabricLoader.getInstance().getConfigDir();
+		Path file = dir.resolve(FILE_NAME);
+		try {
+			Files.createDirectories(dir);
+			JsonObject defaults = readDefault();
+			JsonObject merged = defaults;
+			if (Files.exists(file)) {
+				try {
+					JsonElement user = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8));
+					if (user.isJsonObject()) {
+						merged = merge(defaults, user.getAsJsonObject());
+					} else {
+						NullCannon.LOG.warn("[NULL Cannon] config/nullcannon.json is not a JSON object, using defaults.");
+					}
+				} catch (Exception e) {
+					NullCannon.LOG.error("[NULL Cannon] config/nullcannon.json is broken, using defaults: {}", e.toString());
+				}
+			}
+			Config loaded = GSON.fromJson(merged, Config.class);
+			instance = loaded == null ? new Config() : loaded;
+			instance.sanitize();
+			// Always write the merged result back so new keys show up in the file.
+			Files.writeString(file, GSON.toJson(merged), StandardCharsets.UTF_8);
+			NullCannon.LOG.info("[NULL Cannon] config loaded from {}", file.toAbsolutePath());
+		} catch (IOException e) {
+			NullCannon.LOG.error("[NULL Cannon] could not read/write config, using built-in defaults: {}", e.toString());
+			instance = new Config();
+			instance.sanitize();
+		}
+		return instance;
+	}
+
+	private void sanitize() {
+		if (team == null || team.isBlank()) team = "nullcannon";
+		if (pearlCount < 1) pearlCount = 1;
+		if (pearlCount > 200) pearlCount = 200;
+		if (testPearlCount < 1) testPearlCount = 1;
+		if (pearlMaxFlightTicks < 20) pearlMaxFlightTicks = 20;
+		if (spawnPerTick < 1) spawnPerTick = 1;
+		if (equipPerTick < 1) equipPerTick = 1;
+		if (ringRadius < 0) ringRadius = 0;
+		if (lootSweepRadius < 1) lootSweepRadius = 1;
+		if (retreat == null) retreat = new Retreat();
+		if (retreat.dimension == null || retreat.dimension.isBlank()) retreat.dimension = "minecraft:overworld";
+		if (commands == null) commands = new Commands();
+		if (commands.vexbotRoot == null || commands.vexbotRoot.isBlank()) commands.vexbotRoot = "vexbot";
+		if (commands.setup == null) commands.setup = new ArrayList<>();
+		if (commands.setupTest == null) commands.setupTest = new ArrayList<>();
+		if (commands.teardown == null) commands.teardown = new ArrayList<>();
+		if (commands.equip == null) commands.equip = new ArrayList<>();
+		if (commands.effects == null) commands.effects = new ArrayList<>();
+		if (namePrefix == null) namePrefix = "NULL_";
+		if (nameHexDigits < 4) nameHexDigits = 4;
+		if (nameHexDigits > 10) nameHexDigits = 10;
+		if (namePrefix.length() + nameHexDigits > 16) namePrefix = "NULL_";
+	}
+
+	private static JsonObject readDefault() throws IOException {
+		try (InputStream in = Config.class.getResourceAsStream(DEFAULT_RESOURCE)) {
+			if (in == null) {
+				NullCannon.LOG.warn("[NULL Cannon] bundled {} not found, using code defaults.", DEFAULT_RESOURCE);
+				return new JsonObject();
+			}
+			return JsonParser.parseString(new String(in.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+		}
+	}
+
+	private static JsonObject merge(JsonObject base, JsonObject over) {
+		JsonObject out = base.deepCopy();
+		for (Map.Entry<String, JsonElement> e : over.entrySet()) {
+			JsonElement cur = out.get(e.getKey());
+			if (cur != null && cur.isJsonObject() && e.getValue().isJsonObject()) {
+				out.add(e.getKey(), merge(cur.getAsJsonObject(), e.getValue().getAsJsonObject()));
+			} else {
+				out.add(e.getKey(), e.getValue().deepCopy());
+			}
+		}
+		return out;
+	}
+}
