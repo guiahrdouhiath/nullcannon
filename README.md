@@ -45,7 +45,7 @@ Because everything happens on the server with plain vanilla items, sounds and pa
 2. The server needs Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 and VexBot 3.3.29+mc26.3 in `mods/` as well.
 3. Set `pause-when-empty-seconds=0` in `server.properties` (a paused server never places bots).
 4. Start the server once. `config/nullcannon.json` is created next to the other mods' configs; edit it, then `/nullcannon reload`.
-5. OP the operator (`op <name>`). Geyser/Hydraulic need no changes.
+5. OP the operator (`op <name>`). For large modpacks, set `gameplay.command-suggestions: false` in `config/Geyser-Fabric/config.yml` and restart the server; this prevents Bedrock command-tree packets from exceeding the client's limits.
 
 ### Configuration
 
@@ -116,6 +116,8 @@ cd nullcannon-mod
 
 ### Notes and limits
 
+* **Bedrock disconnect with `MALFORMED_PACKET`, `packetCauseId: 76`, or `too many input elements, expected no more than 250`:** this is emitted by Geyser before gameplay reaches NULL Cannon. It is commonly caused by the very large command tree in a modded server, especially when `gameplay.command-suggestions: true`. Set it to `false`, restart the server, and test again. If the server uses MCXboxBroadcast/NetherNet, also test a direct Geyser connection without the broadcast extension; the log should no longer show the NetherNet violation. NULL Cannon does not register custom blocks, entities, client packets, or resource packs.
+
 * VexBot team-level `autotarget` did not make the bots hunt in our tests; only the **global** `vexbot settings autotarget true` did. The mod therefore sets the global setting while a session runs and restores it in `teardown`. If your server already runs with `autotarget on`, change the two `teardown` lines to `vexbot settings autotarget true` / `vexbot settings targetbots true` (or remove them) so your own configuration is kept.
 * A pearl that passes through a thin surface lands in the cave below it, so a soldier can appear underground; this is the same behaviour as VexBot's own NULL pearl drop.
 * Cross-dimension teleport of fake players can disconnect them (`vexbot kill` then reports "No targets matched"). The retreat point is in the overworld by default; keep it in the same dimension you fire from.
@@ -168,7 +170,7 @@ cd nullcannon-mod
 2. На сервере должны быть Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 и VexBot 3.3.29+mc26.3.
 3. В `server.properties` поставьте `pause-when-empty-seconds=0` (на сервере в паузе боты не ставятся).
 4. Запустите сервер один раз. Создастся `config/nullcannon.json`; отредактируйте его и выполните `/nullcannon reload`.
-5. Выдайте оператору OP (`op <name>`). Geyser и Hydraulic менять не нужно.
+5. Выдайте оператору OP (`op <name>`). Для больших сборок установите `gameplay.command-suggestions: false` в `config/Geyser-Fabric/config.yml` и перезапустите сервер: это не даёт пакету дерева команд Bedrock превысить ограничения клиента.
 
 ### Конфигурация
 
@@ -238,6 +240,8 @@ cd nullcannon-mod
 6. **Настройки восстановлены.** После завершённой сессии `vexbot settings autotarget` и `vexbot settings targetbots` снова показывают `off` (см. `teardown`).
 
 ### Примечания и ограничения
+
+* **Bedrock отключается с `MALFORMED_PACKET`, `packetCauseId: 76` или `too many input elements, expected no more than 250`:** эту ошибку выдаёт Geyser до того, как игровой трафик доходит до NULL Cannon. Обычно причина — очень большое дерево команд модовой сборки, особенно при `gameplay.command-suggestions: true`. Поставьте `false`, перезапустите сервер и повторите вход. Если используется MCXboxBroadcast/NetherNet, дополнительно проверьте прямое подключение к Geyser без расширения трансляции: в логе больше не должно быть нарушения NetherNet. NULL Cannon не регистрирует кастомные блоки, сущности, клиентские пакеты и resource pack.
 
 * Настройка `autotarget` уровня команды VexBot в тестах не заставила ботов охотиться; охоту включает только **глобальная** `vexbot settings autotarget true`. Поэтому мод включает её на время сессии и восстанавливает в `teardown`. Если ваш сервер уже работает с `autotarget on`, замените две строки `teardown` на `vexbot settings autotarget true` / `vexbot settings targetbots true` (или удалите их), чтобы не трогать вашу конфигурацию.
 * Жемчужина, прошедшая сквозь тонкую поверхность, приземляется в пещере под ней, и солдат может появиться под землёй; это то же поведение, что и у собственного NULL-сброса жемчуга VexBot.
