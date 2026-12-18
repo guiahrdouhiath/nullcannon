@@ -457,14 +457,14 @@ public final class CannonSession {
 				}
 				if (oldFollowTarget != null && !oldFollowTarget.equalsIgnoreCase(newTarget == null ? "" : newTarget)) {
 					Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, commandSource.position());
-					CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.stopFollow);
+						CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.stopGoTo);
 					botFollowTargets.remove(bot.name);
 				}
 				if (newTarget != null && (!newTarget.equalsIgnoreCase(oldTarget == null ? "" : oldTarget)
 					|| !newTarget.equalsIgnoreCase(oldFollowTarget == null ? "" : oldFollowTarget))) {
 					Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, commandSource.position());
 					vars.put("target", newTarget);
-					int followResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.follow);
+						int followResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.goTo);
 					int attackResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.attack);
 					if (followResult > 0) {
 						botFollowTargets.put(bot.name, newTarget);
@@ -635,7 +635,7 @@ public final class CannonSession {
 					}
 						ServerLevel level = (ServerLevel) p.level();
 						Map<String, String> vars = retreatVars(cfg, bot.name, level);
-						CommandRunner.run(server, level, p.position(), vars, cfg.commands.stopFollow);
+						CommandRunner.run(server, level, p.position(), vars, cfg.commands.stopGoTo);
 						int r = CommandRunner.run(server, level, p.position(), vars, cfg.commands.teleport);
 					NullCannon.LOG.info("[NULL Cannon] teleported soldier {} ({})", bot.name, r);
 				}

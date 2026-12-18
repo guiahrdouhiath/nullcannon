@@ -75,6 +75,8 @@ public final class Config {
 		public String stopAttack = "vexbot attack stop botName {name}";
 		public String follow = "vexbot follow {name} {target}";
 		public String stopFollow = "vexbot follow {name} stop";
+		public String goTo = "vexbot goto {name} {target}";
+		public String stopGoTo = "vexbot goto {name} stop";
 		public List<String> equip = new ArrayList<>();
 		public List<String> effects = new ArrayList<>();
 		public String clear = "clear {name}";
