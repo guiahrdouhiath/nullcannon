@@ -4,13 +4,13 @@
 		"VexBot command templates live in \"commands\". Every VexBot update that changes its command syntax can be fixed here, without rebuilding the mod jar.",
 		"Placeholders: {name} bot name, {x} {y} {z} coordinates, {owner} owner player name, {team} VexBot team name, {dim} dimension id (minecraft:overworld, ...).",
 		"Every entry of \"setup\", \"equip\", \"effects\" and the other templates is one full command line run through the server command dispatcher (no leading slash).",
-		"Every command below was executed on a live vexbot-3.3.29+mc26.3 test server; see README.md for the command tree found inside the jar."
+			"The command tree below was verified against vexbot-3.3.29+mc26.3; the radius-92 and visibility-filter combination still needs a fresh live-server test. See README.md."
 	],
 	"team": "nullcannon",
 	"pearlCount": 25,
 	"testPearlCount": 1,
 	"dropHeight": 50.0,
-		"ringRadius": 75.0,
+			"ringRadius": 92.0,
 		"ringStartAngleDegrees": 0.0,
 		"pearlVerticalJitter": 0.8,
 		"pearlLaunchSpeed": 1.15,
@@ -39,8 +39,9 @@
 		"setup": [
 			"vexbot team create {team}",
 			"vexbot team create {team} addplayer {owner}",
-			"vexbot team {team} targets mode all",
+			"vexbot team {team} targets mode specific",
 			"vexbot team {team} settings targetmobs true",
+			"vexbot team {team} settings attackrange 64",
 			"vexbot settings autotarget true",
 			"vexbot settings targetplayers true",
 			"vexbot settings targetbots true"

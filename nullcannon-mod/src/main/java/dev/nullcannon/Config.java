@@ -28,10 +28,10 @@ public final class Config {
 
 	public String team = "nullcannon";
 
-	public int pearlCount = 25;
-	public int testPearlCount = 1;
-	public double dropHeight = 50.0;
-		public double ringRadius = 6.0;
+		public int pearlCount = 25;
+		public int testPearlCount = 1;
+		public double dropHeight = 50.0;
+			public double ringRadius = 92.0;
 		public double ringStartAngleDegrees = 0.0;
 		public double pearlVerticalJitter = 0.8;
 		public double pearlLaunchSpeed = 1.15;

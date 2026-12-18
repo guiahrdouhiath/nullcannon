@@ -69,7 +69,9 @@ public final class CannonSession {
 	// SPAWNING / ACTIVE
 	private final List<Bot> bots = new ArrayList<>();
 	private final Set<UUID> eliminated = new HashSet<>();
+	private final Set<String> targetedPlayers = new HashSet<>();
 	private int spawnFailures;
+	private long lastTargetSyncTick = Long.MIN_VALUE;
 
 	// FINISHING
 	private int finishStep;
@@ -119,6 +121,7 @@ public final class CannonSession {
 				case SPAWNING, ACTIVE -> {
 					tickPearls();
 					tickBots(server, now);
+					tickTargeting(server, now);
 					if (phase == Phase.SPAWNING || phase == Phase.ACTIVE) {
 						tickControl(server, now);
 					}
@@ -206,8 +209,8 @@ public final class CannonSession {
 			return;
 		}
 
-		Map<String, String> vars = baseVars(cfg, ownerName, "", level, hookPos);
-		for (String template : (test && !cfg.testUseTeamTargeting) ? cfg.commands.setupTest : cfg.commands.setup) {
+			Map<String, String> vars = baseVars(cfg, ownerName, "", level, hookPos);
+			for (String template : (test && !cfg.testUseTeamTargeting) ? cfg.commands.setupTest : cfg.commands.setup) {
 			int result = CommandRunner.run(server, level, hookPos, vars, template);
 			if (result < 0) {
 				NullCannon.LOG.warn("[NULL Cannon] setup command '{}' failed ({})", CommandRunner.apply(template, vars), result);
@@ -240,7 +243,7 @@ public final class CannonSession {
 				}
 				pearl.setPos(px, py, pz);
 				// Fire inward from the high orbital ring toward the shot point. With the
-				// default radius (75) and height (50), the launch vector is about 34
+				// default radius (92) and height (50), the launch vector is about 29
 				// degrees below horizontal instead of a straight vertical drop.
 				Vec3 direction = new Vec3(center.x - px, center.y - py, center.z - pz).normalize();
 				pearl.setDeltaMovement(direction.scale(cfg.pearlLaunchSpeed));
@@ -371,6 +374,68 @@ public final class CannonSession {
 	}
 
 	// ------------------------------------------------------------------ control totem / completion
+
+	private void tickTargeting(MinecraftServer server, long now) {
+		// VexBot has no command-level visibility/loaded-chunk filter. Keep its
+		// specific target list synchronized with the server's actual player view.
+		if (test && !Config.get().testUseTeamTargeting) {
+			return;
+		}
+		if (now - lastTargetSyncTick < 10L) {
+			return;
+		}
+		lastTargetSyncTick = now;
+
+		ServerPlayer commandSource = null;
+		Set<String> eligible = new HashSet<>();
+		for (Bot bot : bots) {
+			ServerPlayer botPlayer = onlineBot(server, bot);
+			if (botPlayer == null || bot.failed) {
+				continue;
+			}
+			if (commandSource == null) {
+				commandSource = botPlayer;
+			}
+			for (ServerPlayer target : server.getPlayerList().getPlayers()) {
+				if (target.getUUID().equals(ownerUuid) || isSessionBot(target) || target.isSpectator()
+					|| eliminated.contains(target.getUUID()) || target.level() != botPlayer.level()
+					|| !botPlayer.level().hasChunkAt(target.blockPosition())
+						|| botPlayer.distanceToSqr(target) > 64.0 * 64.0
+						|| !botPlayer.hasLineOfSight(target)) {
+					continue;
+				}
+				eligible.add(target.getName().getString());
+			}
+		}
+		if (commandSource == null) {
+			return;
+		}
+
+		Config cfg = Config.get();
+		ServerLevel level = (ServerLevel) commandSource.level();
+		Set<String> removed = new HashSet<>(targetedPlayers);
+		removed.removeAll(eligible);
+		for (String target : removed) {
+			Map<String, String> vars = baseVars(cfg, ownerName, "", level, commandSource.position());
+			vars.put("target", target);
+			int result = CommandRunner.run(server, level, commandSource.position(), vars,
+				"vexbot team {team} targets remove {target}");
+			if (result >= 0) {
+				targetedPlayers.remove(target);
+			}
+		}
+		Set<String> added = new HashSet<>(eligible);
+		added.removeAll(targetedPlayers);
+		for (String target : added) {
+			Map<String, String> vars = baseVars(cfg, ownerName, "", level, commandSource.position());
+			vars.put("target", target);
+			int result = CommandRunner.run(server, level, commandSource.position(), vars,
+				"vexbot team {team} targets add {target}");
+			if (result > 0) {
+				targetedPlayers.add(target);
+			}
+		}
+	}
 
 	private void tickControl(MinecraftServer server, long now) {
 		Config cfg = Config.get();
@@ -546,6 +611,7 @@ public final class CannonSession {
 				}
 				bots.clear();
 				eliminated.clear();
+				targetedPlayers.clear();
 			}
 			case 3 -> {
 				// 5) strictly the last step: the owner tells himself "done"
