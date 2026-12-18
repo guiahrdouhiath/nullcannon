@@ -26,7 +26,9 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.projectile.FishingHook;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -409,7 +411,7 @@ public final class CannonSession {
 					|| eliminated.contains(target.getUUID()) || target.level() != botPlayer.level()
 					|| !botPlayer.level().hasChunkAt(target.blockPosition())
 						|| botPlayer.distanceToSqr(target) > targetRangeSquared
-						|| !botPlayer.hasLineOfSight(target)) {
+						|| !hasGeometricLineOfSight(botPlayer, target)) {
 					continue;
 				}
 				eligible.add(target.getName().getString());
@@ -433,7 +435,7 @@ public final class CannonSession {
 						|| eliminated.contains(target.getUUID()) || target.level() != botPlayer.level()
 						|| !botPlayer.level().hasChunkAt(target.blockPosition())
 						|| botPlayer.distanceToSqr(target) > targetRangeSquared
-						|| !botPlayer.hasLineOfSight(target)) {
+						|| !hasGeometricLineOfSight(botPlayer, target)) {
 						continue;
 					}
 					double distance = botPlayer.distanceToSqr(target);
@@ -498,6 +500,13 @@ public final class CannonSession {
 				targetedPlayers.add(target);
 			}
 		}
+	}
+
+	private static boolean hasGeometricLineOfSight(ServerPlayer bot, ServerPlayer target) {
+		Vec3 from = bot.getEyePosition();
+		Vec3 to = target.getEyePosition();
+		return bot.level().clip(new ClipContext(from, to, ClipContext.Block.COLLIDER,
+			ClipContext.Fluid.NONE, bot)).getType() == HitResult.Type.MISS;
 	}
 
 	private void tickControl(MinecraftServer server, long now) {
