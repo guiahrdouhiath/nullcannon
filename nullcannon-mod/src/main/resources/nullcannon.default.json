@@ -10,7 +10,7 @@
 	"pearlCount": 25,
 	"testPearlCount": 1,
 	"dropHeight": 50.0,
-			"ringRadius": 92.0,
+			"ringRadius": 35.0,
 		"ringStartAngleDegrees": 0.0,
 		"pearlVerticalJitter": 0.8,
 		"pearlLaunchSpeed": 1.15,

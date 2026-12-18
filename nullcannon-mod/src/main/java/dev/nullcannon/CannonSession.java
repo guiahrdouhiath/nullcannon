@@ -7,7 +7,6 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.ChatFormatting;
@@ -47,7 +46,6 @@ public final class CannonSession {
 		ARMED, DROPPING, SPAWNING, ACTIVE, FINISHING, DONE
 	}
 
-	private static final Random RANDOM = new Random();
 	private static final String PREFIX = "[NULL Cannon] ";
 	private static final int MAX_SPAWN_FAILURES = 30;
 
@@ -234,20 +232,22 @@ public final class CannonSession {
 		double base = Math.toRadians(cfg.ringStartAngleDegrees);
 		for (int i = 0; i < n; i++) {
 			double angle = base + (2.0 * Math.PI * i) / n;
-			double px = center.x + radius * Math.cos(angle);
-			double pz = center.z + radius * Math.sin(angle);
-			double py = height + (RANDOM.nextDouble() * 2.0 - 1.0) * cfg.pearlVerticalJitter;
+			// All pearls leave the same point directly above the bobber. Their
+			// individual radial directions create the fan at ground level.
+			double px = center.x;
+			double pz = center.z;
+			double py = height;
 			Entity pearl = EntityTypes.ENDER_PEARL.create(level, EntitySpawnReason.TRIGGERED);
 			if (pearl == null) {
-				spawnQueue.add(new Landing(level, WorldUtil.standable(level, px, center.y, pz)));
+				double tx = center.x + radius * Math.cos(angle);
+				double tz = center.z + radius * Math.sin(angle);
+				spawnQueue.add(new Landing(level, WorldUtil.standable(level, tx, center.y, tz)));
 				continue;
-				}
-				pearl.setPos(px, py, pz);
-				// Fire inward from the high orbital ring toward the shot point. With the
-				// default radius (92) and height (50), the launch vector is about 29
-				// degrees below horizontal instead of a straight vertical drop.
-				Vec3 direction = new Vec3(center.x - px, center.y - py, center.z - pz).normalize();
-				pearl.setDeltaMovement(direction.scale(cfg.pearlLaunchSpeed));
+			}
+			pearl.setPos(px, py, pz);
+			Vec3 target = new Vec3(center.x + radius * Math.cos(angle), center.y, center.z + radius * Math.sin(angle));
+			Vec3 direction = target.subtract(new Vec3(px, py, pz)).normalize();
+			pearl.setDeltaMovement(direction.scale(cfg.pearlLaunchSpeed));
 			level.addFreshEntity(pearl);
 			level.playSound(null, px, py, pz, SoundEvents.ENDER_PEARL_THROW, SoundSource.NEUTRAL, 1.0F, 0.5F);
 			pearls.add(new Pearl(pearl, level, pearl.position()));

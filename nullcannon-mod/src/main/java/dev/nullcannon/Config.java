@@ -31,7 +31,7 @@ public final class Config {
 		public int pearlCount = 25;
 		public int testPearlCount = 1;
 		public double dropHeight = 50.0;
-			public double ringRadius = 92.0;
+			public double ringRadius = 35.0;
 		public double ringStartAngleDegrees = 0.0;
 		public double pearlVerticalJitter = 0.8;
 		public double pearlLaunchSpeed = 1.15;
