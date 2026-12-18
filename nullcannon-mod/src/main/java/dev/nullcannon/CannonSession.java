@@ -237,9 +237,13 @@ public final class CannonSession {
 			if (pearl == null) {
 				spawnQueue.add(new Landing(level, WorldUtil.standable(level, px, center.y, pz)));
 				continue;
-			}
-			pearl.setPos(px, py, pz);
-			pearl.setDeltaMovement(0.0, cfg.pearlVelocityY, 0.0);
+				}
+				pearl.setPos(px, py, pz);
+				// Fire inward from the high orbital ring toward the shot point. With the
+				// default radius (75) and height (50), the launch vector is about 34
+				// degrees below horizontal instead of a straight vertical drop.
+				Vec3 direction = new Vec3(center.x - px, center.y - py, center.z - pz).normalize();
+				pearl.setDeltaMovement(direction.scale(cfg.pearlLaunchSpeed));
 			level.addFreshEntity(pearl);
 			level.playSound(null, px, py, pz, SoundEvents.ENDER_PEARL_THROW, SoundSource.NEUTRAL, 1.0F, 0.5F);
 			pearls.add(new Pearl(pearl, level, pearl.position()));

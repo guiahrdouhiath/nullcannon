@@ -31,10 +31,11 @@ public final class Config {
 	public int pearlCount = 25;
 	public int testPearlCount = 1;
 	public double dropHeight = 50.0;
-	public double ringRadius = 6.0;
-	public double ringStartAngleDegrees = 0.0;
-	public double pearlVerticalJitter = 0.8;
-	public double pearlVelocityY = -0.15;
+		public double ringRadius = 6.0;
+		public double ringStartAngleDegrees = 0.0;
+		public double pearlVerticalJitter = 0.8;
+		public double pearlLaunchSpeed = 1.15;
+		public double pearlVelocityY = -0.15;
 	public int pearlMaxFlightTicks = 400;
 
 	public int spawnPerTick = 3;
@@ -126,8 +127,9 @@ public final class Config {
 		if (pearlMaxFlightTicks < 20) pearlMaxFlightTicks = 20;
 		if (spawnPerTick < 1) spawnPerTick = 1;
 		if (equipPerTick < 1) equipPerTick = 1;
-		if (ringRadius < 0) ringRadius = 0;
-		if (lootSweepRadius < 1) lootSweepRadius = 1;
+			if (ringRadius < 0) ringRadius = 0;
+			if (pearlLaunchSpeed <= 0.0) pearlLaunchSpeed = 1.15;
+			if (lootSweepRadius < 1) lootSweepRadius = 1;
 		if (retreat == null) retreat = new Retreat();
 		if (retreat.dimension == null || retreat.dimension.isBlank()) retreat.dimension = "minecraft:overworld";
 		if (commands == null) commands = new Commands();

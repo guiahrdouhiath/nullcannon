@@ -16,8 +16,8 @@ Because everything happens on the server with plain vanilla items, sounds and pa
 
 1. An operator runs `/nullcannon` (or `/nullcannon give`). The mod stores the operator's UUID and gives them two marked vanilla items: a **one-shot fishing rod** (`minecraft:fishing_rod`, damage 63 = 1/64 durability left) and a **control totem** (`minecraft:totem_of_undying`). Both carry a unique mark in `minecraft:custom_data`.
 2. The operator casts the rod. The mod remembers the bobber (cast and reel are detected on the server tick, which works for Java and Bedrock alike). When the bobber is reeled in, lands or is replaced, the cannon fires at the bobber position.
-3. A radial fan of **25 ender pearls** (1 in `/nullcannon test`) is created at `Y + 50` around the target, tracked by UUID every server tick. Each pearl is followed until it disappears, and its last position is remembered.
-4. At every landing the mod runs VexBot's `vexbot spawn` for one soldier with a hash-like NULL name (`NULL_` + 8 uppercase hex digits, e.g. `NULL_4F2A9C1B`), then adds it to a VexBot team, gives it full enchanted netherite armor, a netherite sword, a totem of undying and buffs.
+3. A radial fan of **25 ender pearls** (1 in `/nullcannon test`) is created on a 75-block orbital ring at `Y + 50` around the target, tracked by UUID every server tick. Pearls fly inward from the high ring toward the shot point instead of falling vertically; the default geometry is about 34 degrees below horizontal.
+4. At every landing the mod runs VexBot's `vexbot spawn` for one soldier with a canonical scrambled NULL name such as `0234jkska029kz` or `2198sj9oap23kmjn`, then adds it to a VexBot team, gives it full enchanted netherite armor, a netherite sword, a totem of undying and buffs.
 5. The team is set to `targets mode all` with the owner on its roster, so soldiers attack everyone else and never each other or the owner. The mod sets the VexBot global `autotarget`, `targetplayers` and `targetbots` settings during a session so the bots actually hunt (VexBot keeps bots idle otherwise) and restores them afterwards.
 6. The session ends when every target player is dead (checked through the server death event, not by scanning entities), when the owner runs `/nullcannon stop`, when the owner loses the control totem, when the owner leaves the server, or on a configurable timeout. `/nullcannon test` always ends after 10 seconds.
 
@@ -45,7 +45,7 @@ Because everything happens on the server with plain vanilla items, sounds and pa
 2. The server needs Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 and VexBot 3.3.29+mc26.3 in `mods/` as well.
 3. Set `pause-when-empty-seconds=0` in `server.properties` (a paused server never places bots).
 4. Start the server once. `config/nullcannon.json` is created next to the other mods' configs; edit it, then `/nullcannon reload`.
-5. OP the operator (`op <name>`). For large modpacks, set `gameplay.command-suggestions: false` in `config/Geyser-Fabric/config.yml` and restart the server; this prevents Bedrock command-tree packets from exceeding the client's limits.
+5. OP the operator (`op <name>`). If `config/nullcannon.json` already exists, set `ringRadius` to `75.0` and optionally `pearlLaunchSpeed` to `1.15`; new installations receive these values automatically. For large modpacks, set `gameplay.command-suggestions: false` in `config/Geyser-Fabric/config.yml` and restart the server; this prevents Bedrock command-tree packets from exceeding the client's limits.
 
 ### Configuration
 
@@ -57,15 +57,15 @@ Because everything happens on the server with plain vanilla items, sounds and pa
 | `pearlCount` | `25` | Pearls per shot |
 | `testPearlCount` | `1` | Pearls in `/nullcannon test` |
 | `dropHeight` | `50.0` | Pearls spawn this many blocks above the bobber |
-| `ringRadius` / `ringStartAngleDegrees` / `pearlVerticalJitter` | `6.0` / `0.0` / `0.8` | Geometry of the radial fan |
-| `pearlVelocityY` / `pearlMaxFlightTicks` | `-0.15` / `400` | Pearl motion and the safety limit for a pearl that never lands |
+| `ringRadius` / `ringStartAngleDegrees` / `pearlVerticalJitter` | `75.0` / `0.0` / `0.8` | Geometry of the high orbital ring |
+| `pearlLaunchSpeed` / `pearlMaxFlightTicks` | `1.15` / `400` | Inward launch speed and safety limit for a pearl that never lands |
 | `spawnPerTick` / `equipPerTick` | `3` / `1` | How many soldiers are spawned / equipped per tick (keeps the server smooth) |
 | `botJoinTimeoutTicks` / `equipDelayTicks` | `300` / `10` | Time VexBot gets to join a bot before it is considered lost; delay before equipping |
 | `completionGraceTicks` | `60` | The session ends after all targets are gone plus this delay |
 | `sessionTimeoutTicks` | `12000` | Hard limit for one session (10 minutes) |
 | `abortIfOwnerOffline` | `true` | Finish the session when the owner disconnects |
 | `lootSweepRadius` | `4.0` | Radius used to delete dropped items around a soldier and the retreat point |
-| `namePrefix` / `nameHexDigits` | `NULL_` / `8` | Soldier name format (`prefix + uppercase hex`, max 16 chars in total) |
+| `namePrefix` / `nameHexDigits` | `NULL_` / `8` | Fallback name format if the canonical NULL-name pool is exhausted |
 | `testUseTeamTargeting` | `false` | `true` makes `/nullcannon test` use the real team targeting |
 | `testAutoFinishTicks` | `200` | Test sessions always end after this many ticks |
 | `retreat` | `minecraft:overworld, 0, 300, 0` | Where soldiers are teleported before removal |
@@ -116,7 +116,9 @@ cd nullcannon-mod
 
 ### Notes and limits
 
-* **Bedrock disconnect with `MALFORMED_PACKET`, `packetCauseId: 76`, or `too many input elements, expected no more than 250`:** this is emitted by Geyser before gameplay reaches NULL Cannon. It is commonly caused by the very large command tree in a modded server, especially when `gameplay.command-suggestions: true`. Set it to `false`, restart the server, and test again. If the server uses MCXboxBroadcast/NetherNet, also test a direct Geyser connection without the broadcast extension; the log should no longer show the NetherNet violation. NULL Cannon does not register custom blocks, entities, client packets, or resource packs.
+* **Bedrock disconnect with `MALFORMED_PACKET`, `packetCauseId: 76`, or `too many input elements, expected no more than 250`:** this is emitted by Geyser before gameplay reaches NULL Cannon. It is commonly caused by the very large command tree in a modded server, especially when `gameplay.command-suggestions: true`. Set it to `false` under `gameplay` in `config/Geyser-Fabric/config.yml`, restart the server, and test again. If the server uses MCXboxBroadcast/NetherNet, also test a direct Geyser connection without the broadcast extension; the log should no longer show the NetherNet violation. NULL Cannon does not register custom blocks, entities, client packets, or resource packs.
+
+* The canonical scrambled NULL names in this release are based on the [Unstable Universe NULL member list](https://unstable-universe-mc.fandom.com/wiki/Minor_Characters:_NULL). The pool is finite and falls back to the configurable legacy `namePrefix`/`nameHexDigits` format only after it is exhausted.
 
 * VexBot team-level `autotarget` did not make the bots hunt in our tests; only the **global** `vexbot settings autotarget true` did. The mod therefore sets the global setting while a session runs and restores it in `teardown`. If your server already runs with `autotarget on`, change the two `teardown` lines to `vexbot settings autotarget true` / `vexbot settings targetbots true` (or remove them) so your own configuration is kept.
 * A pearl that passes through a thin surface lands in the cave below it, so a soldier can appear underground; this is the same behaviour as VexBot's own NULL pearl drop.
@@ -141,8 +143,8 @@ cd nullcannon-mod
 
 1. Оператор вводит `/nullcannon` (или `/nullcannon give`). Мод запоминает UUID оператора и выдаёт два помеченных ванильных предмета: **одноразовую удочку** (`minecraft:fishing_rod`, damage 63, то есть 1/64 прочности) и **контрольный тотем** (`minecraft:totem_of_undying`). Оба содержат уникальную метку в `minecraft:custom_data`.
 2. Оператор забрасывает удочку. Мод запоминает поплавок на серверном тике (заброс и сматывание одинаково видны для Java и Bedrock). Когда поплавок смотан, упал или заменён, пушка стреляет в его позицию.
-3. На высоте `Y + 50` вокруг цели создаётся радиальный веер из **25 эндер-жемчугов** (1 в `/nullcannon test`), каждая отслеживается по UUID каждый тик. Запоминается последняя позиция каждой жемчужины.
-4. В точке приземления мод вызывает `vexbot spawn` для одного солдата с hash-именем в стиле NULL (`NULL_` + 8 hex-цифр в верхнем регистре, например `NULL_4F2A9C1B`), добавляет его в команду VexBot и выдаёт полный зачарованный незерит, незеритовый меч, тотем и баффы.
+3. На высоте `Y + 50` на орбитальном круге радиусом **75 блоков** вокруг цели создаётся радиальный веер из **25 эндер-жемчугов** (1 в `/nullcannon test`), каждая отслеживается по UUID каждый тик. Жемчуг летит с высокой окружности внутрь к точке выстрела, а не падает вертикально; угол по умолчанию составляет примерно 34° ниже горизонта.
+4. В точке приземления мод вызывает `vexbot spawn` для одного солдата с каноническим scrambled-ником NULL, например `0234jkska029kz` или `2198sj9oap23kmjn`, добавляет его в команду VexBot и выдаёт полный зачарованный незерит, незеритовый меч, тотем и баффы.
 5. Команде выставляется `targets mode all`, владелец добавлен в её ростер, поэтому солдаты атакуют всех остальных и никогда не бьют друг друга и владельца. На время сессии мод включает глобальные настройки VexBot `autotarget`, `targetplayers` и `targetbots` (иначе боты стоят на месте) и восстанавливает их в конце.
 6. Сессия заканчивается, когда убиты все целевые игроки (отслеживается событие смерти на сервере, без перебора сущностей), по `/nullcannon stop`, при потере контрольного тотема, выходе владельца или по таймауту. `/nullcannon test` всегда заканчивается через 10 секунд.
 
@@ -170,7 +172,7 @@ cd nullcannon-mod
 2. На сервере должны быть Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 и VexBot 3.3.29+mc26.3.
 3. В `server.properties` поставьте `pause-when-empty-seconds=0` (на сервере в паузе боты не ставятся).
 4. Запустите сервер один раз. Создастся `config/nullcannon.json`; отредактируйте его и выполните `/nullcannon reload`.
-5. Выдайте оператору OP (`op <name>`). Для больших сборок установите `gameplay.command-suggestions: false` в `config/Geyser-Fabric/config.yml` и перезапустите сервер: это не даёт пакету дерева команд Bedrock превысить ограничения клиента.
+5. Выдайте оператору OP (`op <name>`). Если `config/nullcannon.json` уже существует, установите `ringRadius` в `75.0`, а при необходимости `pearlLaunchSpeed` в `1.15`; в новой установке эти значения появятся автоматически. Для больших сборок установите `gameplay.command-suggestions: false` в `config/Geyser-Fabric/config.yml` и перезапустите сервер: это не даёт пакету дерева команд Bedrock превысить ограничения клиента.
 
 ### Конфигурация
 
@@ -182,15 +184,15 @@ cd nullcannon-mod
 | `pearlCount` | `25` | Жемчужин за выстрел |
 | `testPearlCount` | `1` | Жемчужин в `/nullcannon test` |
 | `dropHeight` | `50.0` | На сколько блоков выше поплавка появляются жемчужины |
-| `ringRadius` / `ringStartAngleDegrees` / `pearlVerticalJitter` | `6.0` / `0.0` / `0.8` | Геометрия радиального веера |
-| `pearlVelocityY` / `pearlMaxFlightTicks` | `-0.15` / `400` | Движение жемчужины и предел на случай, если она не приземлится |
+| `ringRadius` / `ringStartAngleDegrees` / `pearlVerticalJitter` | `75.0` / `0.0` / `0.8` | Геометрия высокой орбитальной окружности |
+| `pearlLaunchSpeed` / `pearlMaxFlightTicks` | `1.15` / `400` | Скорость запуска внутрь и предел на случай, если жемчужина не приземлится |
 | `spawnPerTick` / `equipPerTick` | `3` / `1` | Сколько солдат создаётся / экипируется за тик (чтобы не нагружать сервер) |
 | `botJoinTimeoutTicks` / `equipDelayTicks` | `300` / `10` | Время на подключение бота VexBot; пауза перед экипировкой |
 | `completionGraceTicks` | `60` | Сессия завершается после исчезновения всех целей с этой задержкой |
 | `sessionTimeoutTicks` | `12000` | Жёсткий лимит одной сессии (10 минут) |
 | `abortIfOwnerOffline` | `true` | Завершить сессию при выходе владельца |
 | `lootSweepRadius` | `4.0` | Радиус удаления выпавших предметов у солдата и в точке отхода |
-| `namePrefix` / `nameHexDigits` | `NULL_` / `8` | Формат имени солдата (`префикс + hex`, всего не больше 16 символов) |
+| `namePrefix` / `nameHexDigits` | `NULL_` / `8` | Запасной формат имени, если закончится пул канонических ников NULL |
 | `testUseTeamTargeting` | `false` | `true` включает реальные цели команды и в `/nullcannon test` |
 | `testAutoFinishTicks` | `200` | Тестовая сессия всегда завершается через это число тиков |
 | `retreat` | `minecraft:overworld, 0, 300, 0` | Куда телепортируются солдаты перед удалением |
@@ -241,7 +243,9 @@ cd nullcannon-mod
 
 ### Примечания и ограничения
 
-* **Bedrock отключается с `MALFORMED_PACKET`, `packetCauseId: 76` или `too many input elements, expected no more than 250`:** эту ошибку выдаёт Geyser до того, как игровой трафик доходит до NULL Cannon. Обычно причина — очень большое дерево команд модовой сборки, особенно при `gameplay.command-suggestions: true`. Поставьте `false`, перезапустите сервер и повторите вход. Если используется MCXboxBroadcast/NetherNet, дополнительно проверьте прямое подключение к Geyser без расширения трансляции: в логе больше не должно быть нарушения NetherNet. NULL Cannon не регистрирует кастомные блоки, сущности, клиентские пакеты и resource pack.
+* **Bedrock отключается с `MALFORMED_PACKET`, `packetCauseId: 76` или `too many input elements, expected no more than 250`:** эту ошибку выдаёт Geyser до того, как игровой трафик доходит до NULL Cannon. Обычно причина — очень большое дерево команд модовой сборки, особенно при `gameplay.command-suggestions: true`. Поставьте `gameplay.command-suggestions: false` в `config/Geyser-Fabric/config.yml`, перезапустите сервер и повторите вход. Если используется MCXboxBroadcast/NetherNet, дополнительно проверьте прямое подключение к Geyser без расширения трансляции: в логе больше не должно быть нарушения NetherNet. NULL Cannon не регистрирует кастомные блоки, сущности, клиентские пакеты и resource pack.
+
+* Канонические scrambled-ники этого релиза основаны на [списке участников NULL из Unstable Universe](https://unstable-universe-mc.fandom.com/wiki/Minor_Characters:_NULL). Пул ограничен; после его исчерпания используется запасной формат `namePrefix`/`nameHexDigits` из конфига.
 
 * Настройка `autotarget` уровня команды VexBot в тестах не заставила ботов охотиться; охоту включает только **глобальная** `vexbot settings autotarget true`. Поэтому мод включает её на время сессии и восстанавливает в `teardown`. Если ваш сервер уже работает с `autotarget on`, замените две строки `teardown` на `vexbot settings autotarget true` / `vexbot settings targetbots true` (или удалите их), чтобы не трогать вашу конфигурацию.
 * Жемчужина, прошедшая сквозь тонкую поверхность, приземляется в пещере под ней, и солдат может появиться под землёй; это то же поведение, что и у собственного NULL-сброса жемчуга VexBot.
