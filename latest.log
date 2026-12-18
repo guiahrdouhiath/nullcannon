@@ -1,0 +1,1444 @@
+[01:09:01] [main/INFO]: Loading Minecraft 26.3 with Fabric Loader 0.20.1
+[01:09:01] [main/INFO]: Mappings not present!
+[01:09:01] [ForkJoinPool-1-worker-9/WARN]: Mod orbital uses the version fabric-1.4-mc26.3 which isn't compatible with Loader's extended semantic version format (Could not parse version number component 'fabric'!), SemVer is recommended for reliably evaluating dependencies and prioritizing newer version
+[01:09:01] [main/INFO]: Loading 226 mods:
+	- adaptive_performance_tweaks 12.10.0
+	- alternate-current 1.9.0
+	- automaticdoors 5.1
+	- c2me 0.4.2-alpha.0.106+26.3
+	   |-- c2me-base 0.4.2-alpha.0.106+26.3
+	   |-- c2me-fixes-chunkio-threading-issues 0.4.2-alpha.0.106+26.3
+	   |-- c2me-fixes-general-threading-issues 0.4.2-alpha.0.106+26.3
+	   |-- c2me-fixes-worldgen-threading-issues 0.4.2-alpha.0.106+26.3
+	   |-- c2me-fixes-worldgen-vanilla-bugs 0.4.2-alpha.0.106+26.3
+	   |-- c2me-notickvd 0.4.2-alpha.0.106+26.3
+	   |-- c2me-opts-allocs 0.4.2-alpha.0.106+26.3
+	   |-- c2me-opts-chunkio 0.4.2-alpha.0.106+26.3
+	   |-- c2me-opts-math 0.4.2-alpha.0.106+26.3
+	   |-- c2me-opts-natives-math 0.4.2-alpha.0.106+26.3
+	   |-- c2me-opts-scheduling 0.4.2-alpha.0.106+26.3
+	   |-- c2me-opts-worldgen-general 0.4.2-alpha.0.106+26.3
+	   |-- c2me-opts-worldgen-vanilla 0.4.2-alpha.0.106+26.3
+	   |-- c2me-rewrites-chunk-serializer 0.4.2-alpha.0.106+26.3
+	   |-- c2me-rewrites-chunk-system 0.4.2-alpha.0.106+26.3
+	   |-- c2me-rewrites-chunkio 0.4.2-alpha.0.106+26.3
+	   |-- c2me-server-utils 0.4.2-alpha.0.106+26.3
+	   |-- c2me-threading-lighting 0.4.2-alpha.0.106+26.3
+	   |-- com_github_ben-manes_caffeine_caffeine 3.2.1
+	   |-- com_ibm_async_asyncutil 0.1.0
+	   |-- io_reactivex_rxjava3_rxjava 3.1.12
+	   |-- mixinsquared 0.3.7-beta.1
+	   |-- net_objecthunter_exp4j 0.4.8
+	   |-- org_jctools_jctools-core 4.0.5
+	   \-- org_reactivestreams_reactive-streams 1.0.4
+	- capecommand 0.3.2-26.3
+	- cardinal-components 8.1.0
+	   |-- cardinal-components-base 8.1.0
+	   |-- cardinal-components-block 8.1.0
+	   |-- cardinal-components-chunk 8.1.0
+	   |-- cardinal-components-entity 8.1.0
+	   |-- cardinal-components-item 8.1.0
+	   |-- cardinal-components-level 8.1.0
+	   |-- cardinal-components-leveldata 8.1.0
+	   \-- cardinal-components-scoreboard 8.1.0
+	- carpet 26.3+v260915
+	- chunky 1.5.66
+	- cicada 0.15.2+26.3
+	   \-- org_yaml_snakeyaml 2.2
+	- cloth-config 26.3.172
+	   \-- cloth-basic-math 0.6.1
+	- collective 8.64
+	- corelib 1.3.0
+	- cristellib 3.1.13
+	   \-- blue_endless_jankson 1.2.3
+	- dasik-library 1.12.0
+	- fabric-api 0.169.4+26.3
+	   |-- fabric-advancement-api-v1 1.0.4+12f409e25d
+	   |-- fabric-api-base 2.1.1+83db0abb5d
+	   |-- fabric-api-lookup-api-v1 2.0.27+3434d6d95d
+	   |-- fabric-biome-api-v1 20.2.4+423307765d
+	   |-- fabric-block-api-v1 3.1.3+12f409e25d
+	   |-- fabric-block-getter-api-v2 2.0.12+ac417a8a5d
+	   |-- fabric-command-api-v2 3.1.5+12f409e25d
+	   |-- fabric-content-registries-v0 15.0.11+842b7aa45d
+	   |-- fabric-convention-tags-v2 4.10.8+187b64905d
+	   |-- fabric-crash-report-info-v1 1.0.9+fcdff87f5d
+	   |-- fabric-creative-tab-api-v1 5.0.25+12f409e25d
+	   |-- fabric-data-attachment-api-v1 2.2.39+af2d4d095d
+	   |-- fabric-data-generation-api-v1 27.4.7+187b64905d
+	   |-- fabric-debug-api-v1 1.0.8+5af7744b5d
+	   |-- fabric-dimensions-v1 5.1.23+12f409e25d
+	   |-- fabric-entity-events-v1 6.0.7+12f409e25d
+	   |-- fabric-events-interaction-v0 5.3.14+12f409e25d
+	   |-- fabric-game-rule-api-v1 4.0.13+3434d6d95d
+	   |-- fabric-item-api-v1 14.8.4+12f409e25d
+	   |-- fabric-lifecycle-events-v1 4.1.12+12f409e25d
+	   |-- fabric-loot-api-v3 4.0.12+12f409e25d
+	   |-- fabric-menu-api-v1 2.0.35+ed66f0a35d
+	   |-- fabric-message-api-v1 7.1.3+12f409e25d
+	   |-- fabric-mod-protocol-api-v1 1.0.3+35b73b605d
+	   |-- fabric-networking-api-v1 6.4.5+4db312d15d
+	   |-- fabric-object-builder-api-v1 24.1.17+12f409e25d
+	   |-- fabric-particles-v1 5.0.32+12f409e25d
+	   |-- fabric-permission-api-v1 1.0.12+79ffa0b75d
+	   |-- fabric-recipe-api-v1 10.0.16+12f409e25d
+	   |-- fabric-registry-sync-v0 8.0.9+12f409e25d
+	   |-- fabric-rendering-fluids-v1 6.0.9+3434d6d95d
+	   |-- fabric-resource-conditions-api-v1 6.2.3+fd3b1d565d
+	   |-- fabric-resource-loader-v0 3.3.30+4fc5413f5d
+	   |-- fabric-resource-loader-v1 3.1.3+67333dbc5d
+	   |-- fabric-serialization-api-v1 2.0.10+bb0d41e65d
+	   |-- fabric-tag-api-v1 2.1.14+fcdff87f5d
+	   |-- fabric-transfer-api-v1 8.0.30+c8357e785d
+	   \-- fabric-transitive-access-wideners-v1 8.1.19+e2f63d3e5d
+	- fabric-essentials 1.4.11+26.3
+	   |-- common-protection-api 2.0.0
+	   |-- fabric-permissions-api-v0 0.7.0
+	   |-- player-data-api 0.11.0+26.2
+	   |-- server_translations_api 3.2.0+26.3
+	   \-- sgui 2.2.0+26.3
+	- fabric-language-kotlin 1.14.2+kotlin.2.4.21
+	   |-- org_jetbrains_kotlin_kotlin-reflect 2.4.21
+	   |-- org_jetbrains_kotlin_kotlin-stdlib 2.4.21
+	   |-- org_jetbrains_kotlin_kotlin-stdlib-jdk7 2.4.21
+	   |-- org_jetbrains_kotlin_kotlin-stdlib-jdk8 2.4.21
+	   |-- org_jetbrains_kotlinx_atomicfu-jvm 0.33.0
+	   |-- org_jetbrains_kotlinx_kotlinx-coroutines-core-jvm 1.11.0
+	   |-- org_jetbrains_kotlinx_kotlinx-coroutines-jdk8 1.11.0
+	   |-- org_jetbrains_kotlinx_kotlinx-datetime-jvm 0.8.0
+	   |-- org_jetbrains_kotlinx_kotlinx-io-bytestring-jvm 0.9.1
+	   |-- org_jetbrains_kotlinx_kotlinx-io-core-jvm 0.9.1
+	   |-- org_jetbrains_kotlinx_kotlinx-serialization-cbor-jvm 1.11.0
+	   |-- org_jetbrains_kotlinx_kotlinx-serialization-core-jvm 1.11.0
+	   \-- org_jetbrains_kotlinx_kotlinx-serialization-json-jvm 1.11.0
+	- fabricdash 5.0.0
+	   \-- org_xerial_sqlite-jdbc 3.53.1.0
+	- fabricloader 0.20.1
+	   \-- mixinextras 0.5.5
+	- ferritecore 9.0.0
+	- floodgate 2.2.7-SNAPSHOT
+	   |-- aopalliance_aopalliance 1.0
+	   |-- cloud 2.1.0
+	   |    |-- io_leangen_geantyref_geantyref 1.3.16
+	   |    |-- org_incendo_cloud-brigadier 2.0.1
+	   |    |-- org_incendo_cloud-core 2.1.0
+	   |    |-- org_incendo_cloud-minecraft-modded-common 2.1.0
+	   |    \-- org_incendo_cloud-services 2.1.0
+	   |-- com_google_guava_failureaccess 1.0.1
+	   |-- jakarta_inject_jakarta_inject-api 2.0.1
+	   |-- javax_inject_javax_inject 1
+	   |-- org_geysermc_cumulus_cumulus 1.1.2
+	   |-- org_geysermc_event_events 1.1-SNAPSHOT
+	   |-- org_geysermc_geyser_common_unshaded 2.2.1-SNAPSHOT
+	   |-- org_java-websocket_java-websocket 1.6.0
+	   \-- org_lanternpowered_lmbda 2.0.0
+	- geyser-fabric 2.12.2-SNAPSHOT
+	   |-- cloud 2.1.0
+	   |    |-- io_leangen_geantyref_geantyref 1.3.16
+	   |    |-- org_incendo_cloud-brigadier 2.0.1
+	   |    |-- org_incendo_cloud-core 2.1.0
+	   |    |-- org_incendo_cloud-minecraft-modded-common 2.1.0
+	   |    \-- org_incendo_cloud-services 2.1.0
+	   |-- com_google_code_findbugs_jsr305 3.0.2
+	   |-- com_google_errorprone_error_prone_annotations 2.41.0
+	   |-- com_google_j2objc_j2objc-annotations 1.3
+	   |-- com_nukkitx_natives 1.0.3
+	   |-- dev_opencollab_libdatachannel-java 0.24.6.0-20261201.112142-16
+	   |-- dev_opencollab_libdatachannel-java-arch-detect 0.24.6.0-20261201.112142-16
+	   |-- fabric-permissions-api-v0 0.7.0
+	   |-- io_airlift_aircompressor 2.0.3
+	   |-- io_netty_netty-codec-haproxy 4.2.20
+	   |-- net_jodah_expiringmap 0.5.10
+	   |-- net_kyori_adventure-api 5.2.0
+	   |-- net_kyori_adventure-key 5.2.0
+	   |-- net_kyori_adventure-text-serializer-commons 5.2.0
+	   |-- net_kyori_adventure-text-serializer-gson 5.2.0
+	   |-- net_kyori_adventure-text-serializer-json 5.2.0
+	   |-- net_kyori_adventure-text-serializer-legacy 5.2.0
+	   |-- net_kyori_adventure-text-serializer-plain 5.2.0
+	   |-- net_kyori_option 1.1.0
+	   |-- net_lenni0451_commons_gson 1.9.0
+	   |-- net_lenni0451_commons_httpclient 1.9.0
+	   |-- net_raphimc_minecraftauth 5.0.0
+	   |-- org_bitbucket_b_c_jose4j 0.9.6
+	   |-- org_bouncycastle_bcpkix-jdk18on 1.85
+	   |-- org_bouncycastle_bcprov-jdk18on 1.85.2
+	   |-- org_bouncycastle_bcutil-jdk18on 1.85
+	   |-- org_bstats_bstats-base 3.1.0
+	   |-- org_cloudburstmc_math_api 2.0
+	   |-- org_cloudburstmc_math_immutable 2.0
+	   |-- org_cloudburstmc_nbt 3.1.0
+	   |-- org_geysermc_api_base-api 1.0.3
+	   |-- org_geysermc_cumulus_cumulus 1.1.2
+	   |-- org_geysermc_event_events 1.1-SNAPSHOT
+	   |-- org_geysermc_mcprotocollib_text-serializer-nbt 0.2.1
+	   |-- org_jspecify_jspecify 1.0.0
+	   |-- org_lanternpowered_lmbda 2.0.0
+	   \-- org_yaml_snakeyaml 2.2
+	- geyserfixes 1.1.1
+	- giant_natural_additions 1.0.0
+	- hydraulic 1.0.0-SNAPSHOT
+	   |-- com_twelvemonkeys_imageio_imageio-tga 3.9.4
+	   |-- commons-io_commons-io 2.11.0
+	   |-- net_kyori_examination-api 1.3.0
+	   |-- net_kyori_examination-string 1.3.0
+	   |-- net_kyori_option 1.1.0
+	   |-- org_geysermc_pack_converter 3.5.2-SNAPSHOT
+	   |-- org_geysermc_pack_pack-schema-api 3.5.2-SNAPSHOT
+	   |-- org_jetbrains_annotations 24.0.1
+	   |-- team_unnamed_creative-api 1.14.4
+	   \-- team_unnamed_creative-serializer-minecraft 1.14.4
+	- imfast 1.0.6
+	- item_clumps 1.0.30+26.3
+	- java 25
+	- krypton 0.3.2
+	   \-- com_velocitypowered_velocity-native 3.4.0-SNAPSHOT
+	- lifesteal 2.6.3
+	   |-- com_google_code_gson_gson 2.13.1
+	   |-- polymer-blocks 0.18.2+26.3
+	   |-- polymer-core 0.18.2+26.3
+	   |    |-- polymer-networking 0.18.2+26.3
+	   |    |    \-- polymer-common 0.18.2+26.3
+	   |    \-- polymer-registry-sync-manipulator 0.18.2+26.3
+	   |-- polymer-resource-pack 0.18.2+26.3
+	   |    \-- polymer-common 0.18.2+26.3
+	   |-- polymer-resource-pack-extras 0.18.2+26.3
+	   |-- server_translations_api 3.2.0+26.3
+	   \-- sgui 2.2.0+26.3
+	- lithium 0.26.3+mc26.3
+	- lithostitched 2.0.8
+	   \-- apollib 1.2.4
+	        \-- de_marhali_json5-java 3.0.0
+	- luckperms 5.5.85
+	   \-- fabric-permissions-api-v0 0.7.0
+	- minecraft 26.3
+	- modernfix 5.27.20-build.2
+	- nullcannon 1.3.3
+	- nullportals 0.2
+	- orbital fabric-1.4-mc26.3
+	- papi 1.3.0
+	- placeholder-api 3.2.0+26.3
+	- scalablelux 0.3.0-alpha.0.6+26.3
+	- skinsrestorer 15.12.6
+	   \-- fabric-permissions-api-v0 0.7.0
+	- starterkit 9.0
+	- t_and_t 1.13.13
+	- tansoa 1.0.0
+	- tectonic 3.0.32
+	   \-- apollib 1.2.4
+	        \-- de_marhali_json5-java 3.0.0
+	- terralith 2.6.5
+	- treefeller 1.3.0
+	- unruled_api 2.3.3
+	- vexbot 3.3.29+mc26.3
+	   |-- org_jcodec_jcodec 0.2.5
+	   \-- org_jcodec_jcodec-javase 0.2.5
+	- yet_another_config_lib_v3 3.9.7+26.3-fabric
+	   |-- com_twelvemonkeys_common_common-image 3.12.0
+	   |-- com_twelvemonkeys_common_common-io 3.12.0
+	   |-- com_twelvemonkeys_common_common-lang 3.12.0
+	   |-- com_twelvemonkeys_imageio_imageio-core 3.12.0
+	   |-- com_twelvemonkeys_imageio_imageio-metadata 3.12.0
+	   |-- com_twelvemonkeys_imageio_imageio-webp 3.12.0
+	   |-- org_quiltmc_parsers_gson 0.2.1
+	   \-- org_quiltmc_parsers_json 0.2.1
+	- zconfig 1.0.0+26.x
+	   |-- com_electronwill_night-config_core 3.8.3
+	   \-- com_electronwill_night-config_toml 3.8.3
+	- zfastnoise 1.1.2+26.3
+	   \-- zfastnoise-ocl 1.0.0-beta.1+26.3
+[01:09:01] [main/INFO]: SpongePowered MIXIN Subsystem Version=0.8.7 Source=file:/C:/ВСЕ/Дэстрактив%20СМПи/libraries/net/fabricmc/sponge-mixin/0.17.5+mixin.0.8.7/sponge-mixin-0.17.5+mixin.0.8.7.jar Service=Knot/Fabric Env=SERVER
+[01:09:02] [main/INFO]: Initializing com.ishland.c2me.base.mixin
+[01:09:02] [main/INFO]: CPU name: AMD Ryzen 5 5600 6-Core Processor              
+[01:09:02] [main/INFO]: Detected 6 available physical CPUs, 12 available logical CPUs
+[01:09:02] [main/INFO]: Detected 6 available physical CPUs, 12 available logical CPUs
+[01:09:02] [main/INFO]: Global Executor Parallelism: 6 configured, 6 evaluated, 6 default evaluated
+[01:09:02] [main/INFO]: Initializing com.ishland.c2me.fixes.chunkio.threading_issues.mixin
+[01:09:02] [main/INFO]: Initializing com.ishland.c2me.fixes.general.threading_issues.mixin
+[01:09:02] [main/INFO]: Initializing com.ishland.c2me.fixes.worldgen.threading_issues.mixin
+[01:09:02] [main/INFO]: Initializing com.ishland.c2me.fixes.worldgen.vanilla_bugs.mixin
+[01:09:02] [main/INFO]: Initializing com.ishland.c2me.notickvd.mixin
+[01:09:02] [main/INFO]: Initializing com.ishland.c2me.opts.allocs.mixin
+[01:09:02] [main/INFO]: Initializing com.ishland.c2me.opts.chunkio.mixin
+[01:09:02] [main/INFO]: Initializing com.ishland.c2me.opts.math.mixin
+[01:09:02] [main/INFO]: Initializing com.ishland.c2me.opts.natives_math.mixin
+[01:09:02] [main/INFO]: Attempting to call native library. If your game crashes right after this point, native acceleration may not be available for your system.
+[01:09:02] [main/INFO]: Detected maximum supported ISA target: AVX2
+[01:09:02] [main/INFO]: Initializing com.ishland.c2me.opts.scheduling.mixin
+[01:09:02] [main/INFO]: Initializing com.ishland.c2me.opts.worldgen.general.mixin
+[01:09:02] [main/INFO]: Initializing com.ishland.c2me.opts.worldgen.vanilla.mixin
+[01:09:02] [main/INFO]: Initializing com.ishland.c2me.rewrites.chunk_serializer.mixin
+[01:09:02] [main/INFO]: Disabling com.ishland.c2me.rewrites.chunk_serializer.mixin
+[01:09:02] [main/INFO]: Initializing com.ishland.c2me.rewrites.chunksystem.mixin
+[01:09:02] [main/INFO]: Initializing com.ishland.c2me.rewrites.chunkio.mixin
+[01:09:02] [main/INFO]: Initializing com.ishland.c2me.server.utils.mixin
+[01:09:02] [main/INFO]: Initializing com.ishland.c2me.threading.lighting.mixin
+[01:09:02] [main/WARN]: Reference map 'item-clumps-refmap.json' for item-clumps.mixins.json could not be read. If this is a development environment you can ignore this message
+[01:09:02] [main/INFO]: Loaded configuration file for Lithium: 170 options available, 0 override(s) found.
+[01:09:02] [main/INFO]: Loaded configuration file for ModernFix 5.27.20-build.2: 67 options available, 4 override(s) found
+[01:09:02] [main/WARN]: Option 'mixin.perf.release_protochunks' overriden (by mods [c2me]) to 'false'
+[01:09:02] [main/WARN]: Option 'mixin.bugfix.paper_chunk_patches' overriden (by mods [c2me]) to 'false'
+[01:09:02] [main/WARN]: Option 'mixin.perf.cache_strongholds' overriden (by mods [c2me]) to 'false'
+[01:09:02] [main/WARN]: Option 'mixin.bugfix.chunk_deadlock' overriden (by mods [c2me]) to 'false'
+[01:09:02] [main/INFO]: Applying Nashorn fix
+[01:09:02] [main/WARN]: Reference map 'modernfix.refmap.json' for modernfix-fabric.mixins.json could not be read. If this is a development environment you can ignore this message
+[01:09:02] [main/WARN]: Reference map 'modernfix.refmap.json' for modernfix-common.mixins.json could not be read. If this is a development environment you can ignore this message
+[01:09:02] [main/WARN]: Reference map 'papi.refmap.json' for papi.mixins.json could not be read. If this is a development environment you can ignore this message
+[01:09:02] [main/WARN]: Reference map 'yet_another_config_lib_v3.refmap.json' for yacl.mixins.json could not be read. If this is a development environment you can ignore this message
+[01:09:02] [main/WARN]: Reference map 'yet_another_config_lib_v3.refmap.json' for yacl-fabric.mixins.json could not be read. If this is a development environment you can ignore this message
+[01:09:03] [main/WARN]: Error loading class: de/ambertation/wover/block/impl/join/JoinCheckServer$Task (java.lang.ClassNotFoundException: de/ambertation/wover/block/impl/join/JoinCheckServer$Task)
+[01:09:03] [main/WARN]: Error loading class: dev/emi/trinkets/data/EntitySlotLoader (java.lang.ClassNotFoundException: dev/emi/trinkets/data/EntitySlotLoader)
+[01:09:03] [main/INFO]: Initializing MixinExtras via com.llamalad7.mixinextras.service.MixinExtrasServiceImpl(version=0.5.5).
+[01:09:04] [main/INFO]: ModernFix reached bootstrap stage (4.087 s after launch)
+[01:09:05] [main/WARN]: Method overwrite conflict for getTemperature in modernfix-common.mixins.json:perf.remove_biome_temperature_cache.BiomeMixin from mod modernfix, previously written by net.caffeinemc.mods.lithium.mixin.world.temperature_cache.BiomeMixin. Skipping method.
+[01:09:06] [main/WARN]: Method overwrite conflict for getClimateSettings in lithostitched.mixins.json:common.BiomeAccessor from mod lithostitched, previously written by carpet.mixins.Biome_scarpetMixin. Skipping method.
+[01:09:09] [main/INFO]: Vanilla bootstrap took 5269 milliseconds
+[01:09:09] [main/INFO]: Initializing Adaptive Performance Tweaks (Fabric) ...
+[01:09:09] [main/INFO]: Player login protection enabled (max 90 secs).
+[01:09:10] [main/INFO]: Register Adaptive Performance Tweaks Feature Registry (common) ...
+[01:09:10] [main/INFO]: Initialising cape command
+[01:09:10] [main/INFO]: Trying to load config, if it exists
+[01:09:10] [main/INFO]: Geyser compatibility enabled!
+[01:09:10] [main/INFO]: Registering cape command
+[01:09:10] [main/INFO]: Registering server network handlers
+[01:09:10] [main/INFO]: Loading Collective version 8.64.
+[01:09:10] [main/INFO]: CoreLib 100% Server-Side ready.
+[01:09:10] [main/INFO]: Initializing Dasik Library (Engine v200)
+[01:09:10] [main/INFO]: ModCommandDispatcher initialized and registered CommandRegistrationCallback.
+[01:09:10] [main/INFO]: Loading essentials config
+[01:09:10] [Collective Update Checker/WARN]: [Update] Collective has an update available: 8.64 -> 9.2
+[01:09:10] [Collective Update Checker/WARN]: [Update] Automatic Doors has an update available: 5.1 -> 5.3
+[01:09:10] [Cicada thread 0/INFO]: 'what'
+[01:09:10] [Cicada thread 0/INFO]: 'that's not you'
+[01:09:10] [Cicada thread 0/INFO]: '8 was the eight version of you and the first version of louise and was eaten by dicedpixels in the bite of 87'
+[01:09:10] [Cicada thread 0/INFO]: '9 was the ninth version of you and the second version of louise and sadly escaped, before infiltrating this thread as louise'
+[01:09:10] [Cicada thread 0/INFO]: '10 was the tenth version of you and was stabbed'
+[01:09:10] [Cicada thread 0/INFO]: '11 was the eleventh version of you and the only one deemed sane enough to be released in the wild'
+[01:09:11] [main/INFO]: Загрузка расширений...
+[01:09:11] [main/INFO]: Включено расширение MCXboxBroadcast
+[01:09:11] [main/INFO]: Загружено расширений: 1
+[01:09:11] [main/INFO]: Hello Fabric world!
+[01:09:11] [main/INFO]: Instant Gratification: Item Clumps Initialized
+[01:09:11] [main/INFO]: Compression will use Java, encryption will use Java
+[01:09:11] [main/INFO]: [NULL Cannon] loaded (server side only)
+[01:09:11] [main/INFO]: [STDOUT]: Orbital Systems Online.
+[01:09:12] [main/INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[32;1mRunning on Minecraft [33;1m26.3[32;1m.[0;39m
+[01:09:12] [main/INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39mFloodgate skin listener registered[0;39m
+[01:09:12] [main/INFO]: [Extensions] host list reset to 1 default host(s)
+[01:09:12] [main/INFO]: VexBot initialized (Fabric).
+[01:09:12] [Collective Update Checker/WARN]: [Update] Starter Kit has an update available: 9.0 -> 9.2
+[01:09:12] [main/INFO]: NeoBridge mode enabled.
+[01:09:12] [main/INFO]: =======================
+[01:09:12] [main/INFO]:  222222         11     
+[01:09:12] [main/INFO]:       22       111     
+[01:09:12] [main/INFO]:   22222   ..    11     
+[01:09:12] [main/INFO]:  22       ..    11     
+[01:09:12] [main/INFO]:  2222222      111111   
+[01:09:12] [main/INFO]: =======================
+[01:09:12] [main/INFO]: Krypton is now accelerating your Minecraft server's networking stack 🚀
+[01:09:12] [main/INFO]: Loading configuration...
+[01:09:12] [main/INFO]: Environment: Environment[discoveryUrl=https://discovery.minecraftservices.com/minecraft/client, name=PROD]
+[01:09:12] [SkinsRestorer-Async/INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[32;1m----------------------------------------------[0;39m
+[01:09:12] [SkinsRestorer-Async/INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[32;1m    +===================+[0;39m
+[01:09:12] [SkinsRestorer-Async/INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[32;1m    |   SkinsRestorer   |[0;39m
+[01:09:12] [SkinsRestorer-Async/INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[32;1m    |-------------------|[0;39m
+[01:09:12] [SkinsRestorer-Async/INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[32;1m    |  [34;1m[4m[21mStandalone Mode[0;39m[32;1m  |[0;39m
+[01:09:12] [SkinsRestorer-Async/INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[32;1m    +===================+[0;39m
+[01:09:12] [SkinsRestorer-Async/INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[32;1m----------------------------------------------[0;39m
+[01:09:12] [SkinsRestorer-Async/INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[36;1m    Version: [31;1m15.12.6[0;39m
+[01:09:12] [SkinsRestorer-Async/INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[36;1m    Commit: [31;1mc8c321f[0;39m
+[01:09:12] [SkinsRestorer-Async/INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[36;1m    A new version ([32;1m15.12.7[36;1m) is available![0;39m
+[01:09:12] [SkinsRestorer-Async/INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[33;1m    https://modrinth.com/plugin/skinsrestorer/version/15.12.7[0;39m
+[01:09:12] [SkinsRestorer-Async/INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[32;1m----------------------------------------------[0;39m
+[01:09:12] [SkinsRestorer-Async/INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[34;1mDo you have issues? Read our troubleshooting guide: [33;1mhttps://skinsrestorer.net/docs/troubleshooting[0;39m
+[01:09:12] [SkinsRestorer-Async/INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[34;1mWant to support SkinsRestorer or receive priority support? Become a supporter: [33;1mhttps://skinsrestorer.net/pricing[0;39m
+[01:09:14] [Worker-Main-1/INFO]: Loaded 1872 advancements
+[01:09:14] [main/ERROR]: Failed to load function life_steal:_debug/ban_list_probe
+java.util.concurrent.CompletionException: java.lang.IllegalArgumentException: Whilst parsing command on line 7: Incorrect argument for command at position 11: ...eturn run <--[HERE]
+	at java.base/java.util.concurrent.CompletableFuture.wrapInCompletionException(CompletableFuture.java:323)
+	at java.base/java.util.concurrent.CompletableFuture.encodeThrowable(CompletableFuture.java:359)
+	at java.base/java.util.concurrent.CompletableFuture.completeThrowable(CompletableFuture.java:364)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1791)
+	at knot//net.minecraft.server.packs.resources.SimpleReloadInstance.lambda$prepareTasks$1(SimpleReloadInstance.java:51)
+	at java.base/java.util.concurrent.ForkJoinTask$RunnableExecuteAction.compute(ForkJoinTask.java:1753)
+	at java.base/java.util.concurrent.ForkJoinTask$RunnableExecuteAction.compute(ForkJoinTask.java:1745)
+	at java.base/java.util.concurrent.ForkJoinTask$InterruptibleTask.exec(ForkJoinTask.java:1662)
+	at java.base/java.util.concurrent.ForkJoinTask.doExec(ForkJoinTask.java:511)
+	at java.base/java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec(ForkJoinPool.java:1450)
+	at java.base/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:2019)
+	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:187)
+Caused by: java.lang.IllegalArgumentException: Whilst parsing command on line 7: Incorrect argument for command at position 11: ...eturn run <--[HERE]
+	at knot//net.minecraft.commands.functions.CommandFunction.fromLines(CommandFunction.java:81)
+	at knot//net.minecraft.server.ServerFunctionLibrary.lambda$reload$3(ServerFunctionLibrary.java:85)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1789)
+	... 8 more
+[01:09:14] [ForkJoinPool.commonPool-worker-1/INFO]: Loaded 165 translation keys
+[01:09:14] [main/WARN]: Initial datapack load took 1.590 s
+[01:09:14] [main/INFO]: Applied 146 biome modifications to 146 of 162 new biomes in 9.911 ms
+[01:09:14] [Server thread/INFO]: Server starting ...
+[01:09:14] [Server thread/INFO]: XP orb clustering enabled with radius of 2 blocks.
+[01:09:14] [Server thread/INFO]: Arrow optimization enabled: maxPerWorld=512, maxPerChunk=32
+[01:09:15] [Server thread/WARN]: Failed to find path for block state lifesteal:deepslate_heart_ore, skipping
+[01:09:15] [Server thread/WARN]: Failed to find path for block state lifesteal:heart_ore, skipping
+[01:09:15] [Server thread/INFO]: [STDERR]: Warning: Unknown metadata part name: neoforge:overlays. Skipping...
+[01:09:15] [Server thread/INFO]: [STDERR]: Warning: Unknown metadata part name: fabric:overlays. Skipping...
+[01:09:15] [Server thread/INFO]: [STDERR]: Warning: Unknown metadata part name: neoforge:overlays. Skipping...
+[01:09:15] [Server thread/INFO]: [STDERR]: Warning: Unknown metadata part name: fabric:overlays. Skipping...
+[01:09:16] [Server thread/INFO]: [STDOUT]: Orbital: Loaded 138 settings and 0 machine links.
+[01:09:16] [Server thread/INFO]: [STDOUT]: Orbital+: Systems Initialized.
+[01:09:16] [Server thread/INFO]: System chat:         __    
+[01:09:16] [Server thread/INFO]: System chat:   |    |__)   LuckPerms v5.5.85
+[01:09:16] [Server thread/INFO]: System chat:   |___ |      Running on Fabric - fabric@unknown
+[01:09:16] [Server thread/INFO]: System chat: 
+[01:09:16] [Server thread/INFO]: Loading storage provider... [H2]
+[01:09:16] [Server thread/INFO]: Loading internal permission managers...
+[01:09:16] [Server thread/INFO]: Performing initial data load...
+[01:09:16] [Server thread/INFO]: Successfully enabled. (took 300ms)
+[01:09:16] [Server thread/INFO]: Starting minecraft server version 26.3
+[01:09:16] [Server thread/INFO]: Loading properties
+[01:09:16] [Server thread/INFO]: Default game type: SURVIVAL
+[01:09:16] [Server thread/INFO]: Generating keypair
+[01:09:16] [Server thread/INFO]: Starting Minecraft server on *:25565
+[01:09:17] [Server thread/WARN]: **** SERVER IS RUNNING IN OFFLINE/INSECURE MODE!
+[01:09:17] [Server thread/WARN]: The server will make no attempt to authenticate usernames. Beware.
+[01:09:17] [Server thread/WARN]: While this makes the game possible to play without internet access, it also opens up the ability for hackers to connect with any username they choose.
+[01:09:17] [Server thread/WARN]: To change this, set "online-mode" to "true" in the server.properties file.
+[01:09:17] [Server thread/INFO]: Preparing level "world"
+[01:09:17] [Server thread/INFO]: Enforcing safe world random access
+[01:09:17] [Server thread/INFO]: [STDOUT]: [ScalableLux] Lighting scaling is enabled in externally managed mode
+[01:09:17] [Server thread/INFO]: Using TheSpeedyObjectFactory without Unsafe
+[01:09:17] [Server thread/INFO]: Loading 0 persistent chunks...
+[01:09:17] [Server thread/INFO]: Time elapsed: 2 ms
+[01:09:17] [Server thread/INFO]: Done (0.535s)! For help, type "help"
+[01:09:17] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:overworld
+[01:09:17] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_end
+[01:09:17] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_nether
+[01:09:17] [Server thread/WARN]: Dedicated server took 17.161 seconds to load
+[01:09:17] [Server thread/INFO]: [Gamerule] Very-high-load rules active: blockExplosions, elytraMovementCheck, fireTick, insomnia, mobExplosions, patrolSpawning, raids, traderSpawning, tntExplosions, vinesSpread, wardenSpawning
+[01:09:17] [Server thread/INFO]: Spawn manager: server started, waiting 20s before applying limits.
+[01:09:17] [Server thread/INFO]: На запуск Floodgate потребовалось 27мс
+[01:09:18] [Server thread/INFO]: ******************************************
+[01:09:18] [Server thread/INFO]: 
+[01:09:18] [Server thread/INFO]: Загрузка Geyser версии 2.12.2-b1329 (git-master-1a2bab2)
+[01:09:18] [Server thread/INFO]: 
+[01:09:18] [Server thread/INFO]: ******************************************
+[01:09:19] [Server thread/INFO]: Registered 199 custom block overrides.
+[01:09:19] [Server thread/INFO]: Registered 2 custom block item overrides.
+[01:09:19] [Server thread/INFO]: Registered 7 custom blocks.
+[01:09:20] [Server thread/INFO]: Registered 7 custom items
+[01:09:21] [Server thread/INFO]: Registering already converted pack for mod modernfix
+[01:09:21] [Server thread/INFO]: Registering already converted pack for mod lifesteal
+[01:09:21] [Server thread/INFO]: Registering already converted pack for mod item_clumps
+[01:09:21] [Server thread/INFO]: Registering already converted pack for mod fabric-sound-api-v1
+[01:09:21] [Server thread/INFO]: Registering already converted pack for mod fabric-data-attachment-api-v1
+[01:09:21] [Server thread/INFO]: Registering already converted pack for mod terralith
+[01:09:21] [Server thread/INFO]: Registering already converted pack for mod fabric-registry-sync-v0
+[01:09:21] [Server thread/INFO]: Registering already converted pack for mod adaptive_performance_tweaks
+[01:09:21] [Server thread/INFO]: Registering already converted pack for mod carpet
+[01:09:21] [Server thread/INFO]: Registering already converted pack for mod unruled_api
+[01:09:21] [Server thread/INFO]: Registering already converted pack for mod tectonic
+[01:09:21] [Server thread/INFO]: Registering already converted pack for mod dasik-library
+[01:09:21] [Server thread/INFO]: Registering already converted pack for mod cristellib
+[01:09:21] [Server thread/INFO]: Registering already converted pack for mod fabric-resource-loader-v1
+[01:09:21] [Server thread/INFO]: Registering already converted pack for mod fabric-creative-tab-api-v1
+[01:09:21] [Server thread/INFO]: Registering already converted pack for mod starterkit
+[01:09:21] [Server thread/INFO]: Registering already converted pack for mod hydraulic
+[01:09:21] [Server thread/INFO]: Registering already converted pack for mod fabric-convention-tags-v2
+[01:09:21] [Server thread/INFO]: Found 85 packs to convert!
+[01:09:21] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod c2me-fixes-worldgen-threading-issues
+[01:09:21] [Hydraulic Conversion Thread #0/INFO]: Converting pack for mod fabric-renderer-api-v1
+[01:09:21] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod c2me-fixes-chunkio-threading-issues
+[01:09:21] [Hydraulic Conversion Thread #3/INFO]: Converting pack for mod orbital
+[01:09:21] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:21] [Hydraulic Conversion Thread #0/INFO]: Transforming textures...
+[01:09:21] [Hydraulic Conversion Thread #3/INFO]: Transforming textures...
+[01:09:21] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:21] [Hydraulic Conversion Thread #0/INFO]: Transformed textures!
+[01:09:21] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:21] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:21] [Hydraulic Conversion Thread #3/INFO]: Transformed textures!
+[01:09:21] [Hydraulic Conversion Thread #0/INFO]: Pack conversion completed successfully!
+[01:09:21] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:21] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:21] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:21] [Hydraulic Conversion Thread #0/INFO]: Packaging pack...
+[01:09:21] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:21] [Hydraulic Conversion Thread #3/INFO]: Pack conversion completed successfully!
+[01:09:21] [Hydraulic Conversion Thread #3/INFO]: Packaging pack...
+[01:09:21] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:21] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:21] [Hydraulic Conversion Thread #0/INFO]: Packaged pack! Cleaning up...
+[01:09:21] [Hydraulic Conversion Thread #3/INFO]: Packaged pack! Cleaning up...
+[01:09:21] [Hydraulic Conversion Thread #0/INFO]: Pack converted.
+[01:09:21] [Hydraulic Conversion Thread #3/INFO]: Pack converted.
+[01:09:21] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:21] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:21] [Hydraulic Conversion Thread #0/INFO]: Converting pack for mod c2me-opts-natives-math
+[01:09:21] [Hydraulic Conversion Thread #3/INFO]: Converting pack for mod fabric-transfer-api-v1
+[01:09:21] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod lithostitched
+[01:09:21] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod c2me-fixes-worldgen-vanilla-bugs
+[01:09:21] [Hydraulic Conversion Thread #2/INFO]: [STDERR]: Warning: Unknown metadata part name: neoforge:overlays. Skipping...
+[01:09:21] [Hydraulic Conversion Thread #2/INFO]: [STDERR]: Warning: Unknown metadata part name: fabric:overlays. Skipping...
+[01:09:21] [Hydraulic Conversion Thread #3/INFO]: Transforming textures...
+[01:09:21] [Hydraulic Conversion Thread #0/INFO]: Transforming textures...
+[01:09:21] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:21] [Hydraulic Conversion Thread #0/INFO]: Transformed textures!
+[01:09:21] [Hydraulic Conversion Thread #3/INFO]: Transformed textures!
+[01:09:21] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:21] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:21] [Hydraulic Conversion Thread #0/INFO]: Pack conversion completed successfully!
+[01:09:21] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:21] [Hydraulic Conversion Thread #0/INFO]: Packaging pack...
+[01:09:21] [Hydraulic Conversion Thread #3/INFO]: Pack conversion completed successfully!
+[01:09:21] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:21] [Hydraulic Conversion Thread #0/INFO]: Packaged pack! Cleaning up...
+[01:09:21] [Hydraulic Conversion Thread #3/INFO]: Packaging pack...
+[01:09:21] [Hydraulic Conversion Thread #3/INFO]: Packaged pack! Cleaning up...
+[01:09:21] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:21] [Hydraulic Conversion Thread #0/INFO]: Pack converted.
+[01:09:21] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod lithium
+[01:09:21] [Hydraulic Conversion Thread #0/INFO]: Converting pack for mod fabric-object-builder-api-v1
+[01:09:21] [Hydraulic Conversion Thread #3/INFO]: Pack converted.
+[01:09:21] [Hydraulic Conversion Thread #3/INFO]: Converting pack for mod fabric-dimensions-v1
+[01:09:21] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:21] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:21] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:21] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:21] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:21] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:21] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod fabric-advancement-api-v1
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Transforming textures...
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Transformed textures!
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Transforming textures...
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Pack conversion completed successfully!
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Packaging pack...
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Transformed textures!
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Packaged pack! Cleaning up...
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Pack converted.
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Converting pack for mod c2me-server-utils
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Pack conversion completed successfully!
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Packaging pack...
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Packaged pack! Cleaning up...
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Pack converted.
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Converting pack for mod fabric-debug-api-v1
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod alternate-current
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod fabric-game-rule-api-v1
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Transforming textures...
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Transforming textures...
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Transformed textures!
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Transformed textures!
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Pack conversion completed successfully!
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Packaging pack...
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Pack conversion completed successfully!
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Packaging pack...
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Packaged pack! Cleaning up...
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Packaged pack! Cleaning up...
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Pack converted.
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Pack converted.
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Converting pack for mod server_translations_api
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Converting pack for mod fabric-resource-conditions-api-v1
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod fabric-api-base
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod papi
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Transforming textures...
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Transformed textures!
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Pack conversion completed successfully!
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Packaging pack...
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Packaged pack! Cleaning up...
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Pack converted.
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Converting pack for mod skinsrestorer
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Transforming textures...
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Transformed textures!
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Pack conversion completed successfully!
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Packaging pack...
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Packaged pack! Cleaning up...
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Pack converted.
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Converting pack for mod c2me-client-uncapvd
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod fabric-model-loading-api-v1
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod c2me-opts-scheduling
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Transforming textures...
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Transformed textures!
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Pack conversion completed successfully!
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Packaging pack...
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Packaged pack! Cleaning up...
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Pack converted.
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Converting pack for mod fabric-rendering-fluids-v1
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod c2me
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod capecommand
+[01:09:22] [pool-6-thread-1/WARN]: 
+**********************************
+* You specified an empty prefix in your Floodgate config for Bedrock players!
+* Should a Java player join and a Bedrock player join with the same username, unwanted results and conflicts will happen!
+* We strongly recommend using . as the prefix, but other alternatives that will not conflict include: +, - and *
+**********************************
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Transforming textures...
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Transformed textures!
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Transforming textures...
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Transformed textures!
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Pack conversion completed successfully!
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Packaging pack...
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Packaged pack! Cleaning up...
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Pack converted.
+[01:09:22] [Hydraulic Conversion Thread #3/INFO]: Converting pack for mod c2me-base
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:22] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod c2me-rewrites-chunk-serializer
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:22] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Pack conversion completed successfully!
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Packaging pack...
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Packaged pack! Cleaning up...
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Pack converted.
+[01:09:22] [Hydraulic Conversion Thread #0/INFO]: Converting pack for mod c2me-notickvd
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod fabric-lifecycle-events-v1
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Transformed textures!
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Converting pack for mod scalablelux
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod zfastnoise
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Transformed textures!
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Converting pack for mod treefeller
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod fabric-key-mapping-api-v1
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Transformed textures!
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Converting pack for mod fabric-particles-v1
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod fabric-data-generation-api-v1
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Transformed textures!
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Converting pack for mod fabric-api-lookup-api-v1
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod fabric-command-api-v2
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Transformed textures!
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Converting pack for mod fabric-block-api-v1
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod fabric-tag-api-v1
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Transformed textures!
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Converting pack for mod fabric-screen-api-v1
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod fabric-block-getter-api-v2
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Transformed textures!
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Converting pack for mod zconfig
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod chunky
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Transformed textures!
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Converting pack for mod fabric-renderer-indigo
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod c2me-threading-lighting
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Transformed textures!
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Converting pack for mod giant_natural_additions
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod c2me-fixes-general-threading-issues
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Transformed textures!
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #0/INFO]: Converting pack for mod c2me-opts-allocs
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod fabric-api
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:23] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod fabric-crash-report-info-v1
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Transforming textures...
+[01:09:23] [Hydraulic Conversion Thread #3/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Converting pack for mod fabric-item-api-v1
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Transforming textures...
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Converting pack for mod fabric-events-interaction-v0
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod geyserfixes
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod fabric-recipe-api-v1
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Transforming textures...
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Converting pack for mod fabric-language-kotlin
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Transforming textures...
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Converting pack for mod automaticdoors
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod fabric-entity-events-v1
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod fabric-serialization-api-v1
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Transforming textures...
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Converting pack for mod zfastnoise-ocl
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Transforming textures...
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod c2me-opts-chunkio
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Converting pack for mod fabric-essentials
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod fabric-rendering-v1
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Transforming textures...
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Converting pack for mod imfast
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod c2me-opts-worldgen-vanilla
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Transforming textures...
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Converting pack for mod vexbot
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod c2me-opts-math
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Transforming textures...
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Converting pack for mod fabric-resource-loader-v0
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod c2me-opts-worldgen-general
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod fabric-content-registries-v0
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Transforming textures...
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #0/INFO]: Converting pack for mod fabric-biome-api-v1
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Transforming textures...
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod fabric-loot-api-v3
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Pack conversion completed successfully!
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Packaging pack...
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Packaged pack! Cleaning up...
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Pack converted.
+[01:09:24] [Hydraulic Conversion Thread #3/INFO]: Converting pack for mod ferritecore
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod c2me-rewrites-chunkio
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Transforming textures...
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Transformed textures!
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Pack conversion completed successfully!
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Packaging pack...
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Packaged pack! Cleaning up...
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Pack converted.
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Converting pack for mod fabric-message-api-v1
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod corelib
+[01:09:25] [Hydraulic Conversion Thread #3/INFO]: Transforming textures...
+[01:09:25] [Hydraulic Conversion Thread #3/INFO]: Transformed textures!
+[01:09:25] [Hydraulic Conversion Thread #3/INFO]: Pack conversion completed successfully!
+[01:09:25] [Hydraulic Conversion Thread #3/INFO]: Packaging pack...
+[01:09:25] [Hydraulic Conversion Thread #3/INFO]: Packaged pack! Cleaning up...
+[01:09:25] [Hydraulic Conversion Thread #3/INFO]: Pack converted.
+[01:09:25] [Hydraulic Conversion Thread #3/INFO]: Converting pack for mod fabric-transitive-access-wideners-v1
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod c2me-rewrites-chunk-system
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Transforming textures...
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Transformed textures!
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Pack conversion completed successfully!
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Packaging pack...
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Packaged pack! Cleaning up...
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Pack converted.
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Converting pack for mod fabric-networking-api-v1
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod nullportals
+[01:09:25] [Hydraulic Conversion Thread #3/INFO]: Transforming textures...
+[01:09:25] [Hydraulic Conversion Thread #3/INFO]: Transformed textures!
+[01:09:25] [Hydraulic Conversion Thread #3/INFO]: Pack conversion completed successfully!
+[01:09:25] [Hydraulic Conversion Thread #3/INFO]: Packaging pack...
+[01:09:25] [Hydraulic Conversion Thread #3/INFO]: Packaged pack! Cleaning up...
+[01:09:25] [Hydraulic Conversion Thread #3/INFO]: Pack converted.
+[01:09:25] [Hydraulic Conversion Thread #3/INFO]: Converting pack for mod krypton
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Converting pack for mod fabric-permission-api-v1
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Transforming textures...
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Transformed textures!
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Pack conversion completed successfully!
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Packaging pack...
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Packaged pack! Cleaning up...
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Pack converted.
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Converting pack for mod t_and_t
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Converting pack for mod fabric-menu-api-v1
+[01:09:25] [Hydraulic Conversion Thread #3/INFO]: Transforming textures...
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Transforming textures...
+[01:09:25] [Hydraulic Conversion Thread #3/INFO]: Transformed textures!
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Transformed textures!
+[01:09:25] [Hydraulic Conversion Thread #3/INFO]: Pack conversion completed successfully!
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Pack conversion completed successfully!
+[01:09:25] [Hydraulic Conversion Thread #3/INFO]: Packaging pack...
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Packaging pack...
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Packaged pack! Cleaning up...
+[01:09:25] [Hydraulic Conversion Thread #3/INFO]: Packaged pack! Cleaning up...
+[01:09:25] [Hydraulic Conversion Thread #1/INFO]: Pack converted.
+[01:09:25] [Hydraulic Conversion Thread #3/INFO]: Pack converted.
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Transforming textures...
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Transforming textures...
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Transformed textures!
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Transformed textures!
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Pack conversion completed successfully!
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Packaging pack...
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Packaged pack! Cleaning up...
+[01:09:25] [Hydraulic Conversion Thread #2/INFO]: Pack converted.
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Pack conversion completed successfully!
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Packaging pack...
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Packaged pack! Cleaning up...
+[01:09:25] [Hydraulic Conversion Thread #0/INFO]: Pack converted.
+[01:09:25] [Server thread/INFO]: Converted 85 packs for mods in 4s
+[01:09:25] [Server thread/INFO]: Built-in signaling started on http://0.0.0.0:64520, with NetherNet on UDP port 64521
+[01:09:26] [Server thread/INFO]: [mcxboxbroadcast] Starting MCXboxBroadcast Extension build 162 (git-master-e7ef6b0) for Bedrock 1.26.60 (2225)
+[01:09:26] [Server thread/INFO]: Выполнено (8,054сек.)! Используйте команду /geyser help для помощи!
+[01:09:26] [MCXboxBroadcast Thread-1/INFO]: [mcxboxbroadcast] [Primary Session] Starting SessionManager...
+[01:09:26] [MCXboxBroadcast Thread-1/WARN]: Extension MCXboxBroadcast loads class reactor.netty.http.client.HttpClient from an external source. This can change at any time and break the extension, additionally to potentially causing unexpected behaviour!
+[01:09:26] [Server thread/INFO]: [NULL Cannon] config loaded from C:\ВСЕ\Дэстрактив СМПи\.\config\nullcannon.json
+[01:09:26] [Server thread/INFO]: Loaded 2 portal links
+[01:09:26] [Server thread/INFO]: [VexBot] Settings loaded from vexbot_settings.json
+[01:09:26] [Server thread/INFO]: [VexBot] loaded 0 path(s)
+[01:09:26] [Server thread/INFO]: Web admin started on port 8080
+[01:09:26] [Server thread/INFO]: [Autopilot] Watching the server log (mode SUGGEST).
+[01:09:26] [Server thread/INFO]: Feature modules: 18 modules (api-access active, ai-access active, two-factor active, sessions active, ip-allowlist active, audit-chain active, secret-rotation active, restart-schedule active, maintenance-mode active, lag-detective active, offsite active, plugin-updates active, community-status active, whitelist-apply active, ban-appeals active, public-support active, chat-moderation active, gdpr active)
+[01:09:26] [Server thread/INFO]: FabricDash Admin started on port 8080
+[01:09:26] [Server thread/WARN]: Can't keep up! Is the server overloaded? Running 9116ms or 182 ticks behind
+[01:09:26] [Server thread/INFO]: [VexBot] Anonymous usage stats are on (bot counts, kills, command names, popular bot names; never player names or IPs). Turn off: /vexbot settings stats off
+[01:09:26] [Server thread/INFO]: [VexBot] No voice line clips yet. Put .ogg files in vexbot_voicelines/spawn, fight, kill, death, totem_pop or heal, then /vexbot voicelines reload.
+[01:09:27] [MCXboxBroadcast Thread-1/INFO]: [mcxboxbroadcast] [Primary Session] Successfully authenticated as cepBep4579 (2535416389639973) with 368/1000 friends
+[01:09:27] [MCXboxBroadcast Thread-1/INFO]: [mcxboxbroadcast] [Primary Session] Creating Xbox LIVE session...
+[01:09:28] [Server thread/INFO]: ↓ Server load changed from NORMAL (avg. 50,0ms) to VERY_LOW (avg. 2,4ms)
+[01:09:30] [MCXboxBroadcast Thread-1/INFO]: [mcxboxbroadcast] [Primary Session] NetherNet signaling started on ID: 6031078905410237829
+[01:09:30] [MCXboxBroadcast Thread-1/INFO]: [mcxboxbroadcast] [Primary Session] Setting showcase image
+[01:09:32] [MCXboxBroadcast Thread-1/INFO]: [mcxboxbroadcast] [Primary Session] Showcase image is already set, skipping upload
+[01:09:32] [MCXboxBroadcast Thread-1/INFO]: [mcxboxbroadcast] [Primary Session] Successfully set showcase image
+[01:09:34] [Server thread/INFO]: itz_leetME[/127.0.0.1:52253] logged in with entity id 64 at (4783.438334504167, 65.0, 2751.5472172292866)
+[01:09:34] [Server thread/INFO]: [Login Protection] itz_leetME: Logged in, protecting for 90 secs.
+[01:09:34] [Server thread/INFO]: System chat: itz_leetME joined the game
+[01:09:34] [MCXboxBroadcast Thread-1/INFO]: [mcxboxbroadcast] [Primary Session] Creation of Xbox LIVE session was successful!
+[01:09:50] [Server thread/INFO]: [Login Protection] itz_leetME: Validated after 16 secs.
+[01:10:54] [ForkJoinPool.commonPool-worker-11/INFO]: [mcxboxbroadcast] [Primary Session] Relayed bedrock client AweninKing (2535416544982909) to target server.
+[01:10:55] [NetherNet Built-in Signaling-4-2/INFO]: Подключен игрок с именем пользователя AweninKing (2225)
+[01:10:55] [localSession-8-1/INFO]: AweninKing (вошёл как: AweninKing) подключился к серверу Java
+[01:10:56] [pool-7-thread-1/INFO]: Floodgate player who is logged in as AweninKing 00000000-0000-0000-0009-01f2aa85777d joined
+[01:10:56] [Server thread/INFO]: AweninKing[/192.168.0.102:0] logged in with entity id 478 at (-210.5, 80.0, -33.5)
+[01:10:56] [Server thread/INFO]: [Login Protection] AweninKing: Logged in, protecting for 90 secs.
+[01:10:56] [Server thread/INFO]: Игрок AweninKing (UUID: 00000000-0000-0000-0009-01f2aa85777d) присоединился используя Floodgate
+[01:10:56] [Server thread/INFO]: System chat: AweninKing joined the game
+[01:10:56] [WebSocketConnectReadThread-1133/INFO]: Got disconnected from the skin uploader: failed to find the given code in combination with the verify code
+[01:11:03] [Server thread/INFO]: System chat: [itz_leetME: Teleported AweninKing to 4783.633953, 65.000000, 2750.197087]
+[01:11:04] [Server thread/INFO]: [Login Protection] AweninKing: Validated after 8 secs.
+[01:11:13] [Server thread/INFO]: System chat: [itz_leetME: Set AweninKing's game mode to Survival Mode]
+[01:11:15] [Server thread/INFO]: System chat: AweninKing was shot by Skeleton
+[01:14:55] [Server thread/INFO]: System chat: [itz_leetME: Teleported AweninKing to 4783.395038, 65.000000, 2751.425710]
+[01:15:04] [Server thread/INFO]: System chat: [itz_leetME: Set AweninKing's game mode to Survival Mode]
+[01:15:15] [Server thread/INFO]: [NULL Cannon] itz_leetME received the rod and totem (test=false, replaced 1 old items)
+[01:15:17] [Server thread/INFO]: [NULL Cannon] itz_leetME : ARMED -> DROPPING
+[01:15:17] [Server thread/INFO]: [NULL Cannon] itz_leetME fired at minecraft:overworld (4785.393642810869, 2755.214000049042) with 25 pearls
+[01:15:19] [Server thread/INFO]: [NULL Cannon] itz_leetME : DROPPING -> SPAWNING
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier 2uqw9a8syfij290 spawned at 4805.5 64.0 2760.5
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier j280qywafh spawned at 4803.5 64.0 2765.5
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier 913hajndiu29e8az spawned at 4800.5 64.0 2769.5
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier d128s12uw1nsok spawned at 4796.5 64.0 2772.5
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier 29hjs2921js spawned at 4791.5 64.0 2774.5
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier SIswgy0 spawned at 4786.5 64.0 2775.5
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot '2uqw9a8syfij290' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: 2uqw9a8syfij290[local] logged in with entity id 1898 at (4805.5, 64.0, 2760.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] 2uqw9a8syfij290: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: 2uqw9a8syfij290 joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot 'j280qywafh' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: j280qywafh[local] logged in with entity id 1899 at (4803.5, 64.0, 2765.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] j280qywafh: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: j280qywafh joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot '913hajndiu29e8az' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: 913hajndiu29e8az[local] logged in with entity id 1900 at (4800.5, 64.0, 2769.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] 913hajndiu29e8az: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: 913hajndiu29e8az joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] 'j280qywafh' spawned at (4803.5, 64.0, 2765.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [VexBot] '2uqw9a8syfij290' spawned at (4805.5, 64.0, 2760.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [VexBot] '913hajndiu29e8az' spawned at (4800.5, 64.0, 2769.5) — AI warmup started.
+[01:15:19] [Server thread/ERROR]: Some mod tried to create a chunk update packet, without the packet context present! This will cause issues!
+[01:15:19] [Server thread/ERROR]: Please report this to mods in the stack-trace below!
+java.lang.IllegalStateException
+	at knot//eu.pb4.polymer.core.impl.PolymerImplUtils.warnMissingContextChunkPacket(PolymerImplUtils.java:263)
+	at knot//net.minecraft.network.protocol.game.ClientboundLevelChunkPacketData$BlockEntityInfo.modifyExpressionValue$dgi000$polymer-core$changeNbt(ClientboundLevelChunkPacketData.java:1026)
+	at knot//net.minecraft.network.protocol.game.ClientboundLevelChunkPacketData$BlockEntityInfo.create(ClientboundLevelChunkPacketData.java:132)
+	at knot//net.minecraft.network.protocol.game.ClientboundLevelChunkPacketData.<init>(ClientboundLevelChunkPacketData.java:58)
+	at knot//net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket.<init>(ClientboundLevelChunkWithLightPacket.java:31)
+	at knot//net.minecraft.server.network.PlayerChunkSender.mixinextras$bridge$newClientboundLevelChunkWithLightPacket$20(PlayerChunkSender.java)
+	at knot//net.minecraft.server.network.PlayerChunkSender.mdf2b072$polymer-core$lambda$addContext$0$0(PlayerChunkSender.java:2026)
+	at java.base/jdk.internal.vm.ScopedValueContainer.callWithoutScope(ScopedValueContainer.java:162)
+	at java.base/jdk.internal.vm.ScopedValueContainer.call(ScopedValueContainer.java:147)
+	at java.base/java.lang.ScopedValue$Carrier.call(ScopedValue.java:419)
+	at knot//net.fabricmc.fabric.api.networking.v1.context.PacketContext.supplyWithContext(PacketContext.java:175)
+	at knot//net.minecraft.server.network.PlayerChunkSender.wrapOperation$dgf000$polymer-core$addContext(PlayerChunkSender.java:2026)
+	at knot//net.minecraft.server.network.PlayerChunkSender.wrapOperation$dgf000$polymer-core$addContext$mixinextras$bridge$18(PlayerChunkSender.java)
+	at knot//net.minecraft.server.network.PlayerChunkSender.sendChunk(PlayerChunkSender.java:87)
+	at knot//net.minecraft.server.network.PlayerChunkSender.mixinextras$bridge$sendChunk$19(PlayerChunkSender.java)
+	at knot//net.minecraft.server.network.PlayerChunkSender.wrapOperation$bgp000$fabric-data-attachment-api-v1$sendInitialAttachmentData(PlayerChunkSender.java:1547)
+	at knot//net.minecraft.server.network.PlayerChunkSender.sendNextChunks(PlayerChunkSender.java:80)
+	at knot//net.minecraft.server.MinecraftServer.tickChildren(MinecraftServer.java:1143)
+	at knot//net.minecraft.server.MinecraftServer.tickServer(MinecraftServer.java:980)
+	at knot//net.minecraft.server.dedicated.DedicatedServer.tickServer(DedicatedServer.java:278)
+	at knot//net.minecraft.server.MinecraftServer.processPacketsAndTick(MinecraftServer.java:1013)
+	at knot//net.minecraft.server.MinecraftServer.runServer(MinecraftServer.java:752)
+	at knot//net.minecraft.server.MinecraftServer.lambda$spin$0(MinecraftServer.java:310)
+	at java.base/java.lang.Thread.run(Thread.java:1474)
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier 193uand3dahjhci2 spawned at 4781.5 64.0 2775.5
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier 2139xa92u9a spawned at 4776.5 64.0 2773.5
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier wjaso8y2a0ifx92 spawned at 4766.5 63.0 2762.5
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot 'd128s12uw1nsok' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: d128s12uw1nsok[local] logged in with entity id 1906 at (4796.5, 64.0, 2772.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] d128s12uw1nsok: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: d128s12uw1nsok joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot '29hjs2921js' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: 29hjs2921js[local] logged in with entity id 1907 at (4791.5, 64.0, 2774.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] 29hjs2921js: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: 29hjs2921js joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot 'SIswgy0' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: SIswgy0[local] logged in with entity id 1908 at (4786.5, 64.0, 2775.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] SIswgy0: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: SIswgy0 joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] '29hjs2921js' spawned at (4791.5, 64.0, 2774.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [VexBot] 'SIswgy0' spawned at (4786.5, 64.0, 2775.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [VexBot] 'd128s12uw1nsok' spawned at (4796.5, 64.0, 2772.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier 298waysiufhfjh spawned at 4764.5 64.0 2757.5
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier 289uqwa98syhfi spawned at 4764.5 64.0 2752.5
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier 27uqwyaisuhd spawned at 4766.5 64.0 2747.5
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot '193uand3dahjhci2' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: 193uand3dahjhci2[local] logged in with entity id 1911 at (4781.5, 64.0, 2775.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] 193uand3dahjhci2: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: 193uand3dahjhci2 joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot '2139xa92u9a' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: 2139xa92u9a[local] logged in with entity id 1912 at (4776.5, 64.0, 2773.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] 2139xa92u9a: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: 2139xa92u9a joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot 'wjaso8y2a0ifx92' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: wjaso8y2a0ifx92[local] logged in with entity id 1913 at (4766.5, 63.0, 2762.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] wjaso8y2a0ifx92: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: wjaso8y2a0ifx92 joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] '193uand3dahjhci2' spawned at (4781.5, 64.0, 2775.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [VexBot] 'wjaso8y2a0ifx92' spawned at (4766.5, 63.0, 2762.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [VexBot] '2139xa92u9a' spawned at (4776.5, 64.0, 2773.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier 1u29sj12sjki3 spawned at 4768.5 64.0 2743.5
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier 903dkfasda9j2 spawned at 4772.5 64.0 2739.5
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier 2uiwyasiufhal20 spawned at 4776.5 64.0 2736.5
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot '298waysiufhfjh' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: 298waysiufhfjh[local] logged in with entity id 1914 at (4764.5, 64.0, 2757.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] 298waysiufhfjh: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: 298waysiufhfjh joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot '289uqwa98syhfi' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: 289uqwa98syhfi[local] logged in with entity id 1915 at (4764.5, 64.0, 2752.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] 289uqwa98syhfi: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: 289uqwa98syhfi joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot '27uqwyaisuhd' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: 27uqwyaisuhd[local] logged in with entity id 1916 at (4766.5, 64.0, 2747.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] 27uqwyaisuhd: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: 27uqwyaisuhd joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] '298waysiufhfjh' spawned at (4764.5, 64.0, 2757.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [VexBot] '27uqwyaisuhd' spawned at (4766.5, 64.0, 2747.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [VexBot] '289uqwa98syhfi' spawned at (4764.5, 64.0, 2752.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier 0234jkska029kz spawned at 4781.5 64.0 2734.5
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier 9ooi3q9c4muqi spawned at 4786.5 64.0 2734.5
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier 2489uahnij2jmz spawned at 4791.5 64.0 2735.5
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot '1u29sj12sjki3' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: 1u29sj12sjki3[local] logged in with entity id 1933 at (4768.5, 64.0, 2743.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] 1u29sj12sjki3: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: 1u29sj12sjki3 joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot '903dkfasda9j2' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: 903dkfasda9j2[local] logged in with entity id 1934 at (4772.5, 64.0, 2739.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] 903dkfasda9j2: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: 903dkfasda9j2 joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot '2uiwyasiufhal20' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: 2uiwyasiufhal20[local] logged in with entity id 1935 at (4776.5, 64.0, 2736.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] 2uiwyasiufhal20: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: 2uiwyasiufhal20 joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] '2uiwyasiufhal20' spawned at (4776.5, 64.0, 2736.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [VexBot] '1u29sj12sjki3' spawned at (4768.5, 64.0, 2743.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [VexBot] '903dkfasda9j2' spawned at (4772.5, 64.0, 2739.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier b2uqwao8sy spawned at 4796.5 64.0 2737.5
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier TTdqynHN2 spawned at 4800.5 64.0 2741.5
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier 8u2498qyhaeuhd spawned at 4803.5 64.0 2745.5
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot '0234jkska029kz' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: 0234jkska029kz[local] logged in with entity id 1936 at (4781.5, 64.0, 2734.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] 0234jkska029kz: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: 0234jkska029kz joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot '9ooi3q9c4muqi' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: 9ooi3q9c4muqi[local] logged in with entity id 1937 at (4786.5, 64.0, 2734.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] 9ooi3q9c4muqi: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: 9ooi3q9c4muqi joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot '2489uahnij2jmz' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: 2489uahnij2jmz[local] logged in with entity id 1938 at (4791.5, 64.0, 2735.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] 2489uahnij2jmz: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: 2489uahnij2jmz joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] '2489uahnij2jmz' spawned at (4791.5, 64.0, 2735.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [VexBot] '0234jkska029kz' spawned at (4781.5, 64.0, 2734.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [VexBot] '9ooi3q9c4muqi' spawned at (4786.5, 64.0, 2734.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier Ytihw9CkvO42l spawned at 4805.5 64.0 2750.5
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier 298uqy98weasfh spawned at 4771.5 62.0 2771.5
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier 298yawis7yh spawned at 4768.5 61.0 2767.5
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot 'b2uqwao8sy' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: b2uqwao8sy[local] logged in with entity id 1940 at (4796.5, 64.0, 2737.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] b2uqwao8sy: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: b2uqwao8sy joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot 'TTdqynHN2' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: TTdqynHN2[local] logged in with entity id 1941 at (4800.5, 64.0, 2741.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] TTdqynHN2: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: TTdqynHN2 joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot '8u2498qyhaeuhd' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: 8u2498qyhaeuhd[local] logged in with entity id 1942 at (4803.5, 64.0, 2745.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] 8u2498qyhaeuhd: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: 8u2498qyhaeuhd joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] 'b2uqwao8sy' spawned at (4796.5, 64.0, 2737.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [VexBot] 'TTdqynHN2' spawned at (4800.5, 64.0, 2741.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [VexBot] '8u2498qyhaeuhd' spawned at (4803.5, 64.0, 2745.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier kjfiu398ajnf spawned at 4807.5 61.0 2755.5
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot 'Ytihw9CkvO42l' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: Ytihw9CkvO42l[local] logged in with entity id 1943 at (4805.5, 64.0, 2750.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] Ytihw9CkvO42l: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: Ytihw9CkvO42l joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot '298uqy98weasfh' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: 298uqy98weasfh[local] logged in with entity id 1944 at (4771.5, 62.0, 2771.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] 298uqy98weasfh: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: 298uqy98weasfh joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot '298yawis7yh' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: 298yawis7yh[local] logged in with entity id 1945 at (4768.5, 61.0, 2767.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] 298yawis7yh: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: 298yawis7yh joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] '298yawis7yh' spawned at (4768.5, 61.0, 2767.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [VexBot] 'Ytihw9CkvO42l' spawned at (4805.5, 64.0, 2750.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [VexBot] '298uqy98weasfh' spawned at (4771.5, 62.0, 2771.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [VexBot] Pre-loaded LuckPerms data for bot 'kjfiu398ajnf' so it won't be kicked on join.
+[01:15:19] [Server thread/INFO]: kjfiu398ajnf[local] logged in with entity id 1947 at (4807.5, 61.0, 2755.5)
+[01:15:19] [Server thread/INFO]: [Login Protection] kjfiu398ajnf: Logged in, protecting for 90 secs.
+[01:15:19] [Server thread/INFO]: System chat: kjfiu398ajnf joined the game
+[01:15:19] [Server thread/INFO]: [VexBot] 'kjfiu398ajnf' spawned at (4807.5, 61.0, 2755.5) — AI warmup started.
+[01:15:19] [Server thread/INFO]: [NULL Cannon] soldier 2uqw9a8syfij290 is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier j280qywafh is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier 913hajndiu29e8az is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier d128s12uw1nsok is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier 29hjs2921js is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier SIswgy0 is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier 193uand3dahjhci2 is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier 2139xa92u9a is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier wjaso8y2a0ifx92 is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier 298waysiufhfjh is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier 289uqwa98syhfi is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier 27uqwyaisuhd is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier 1u29sj12sjki3 is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier 903dkfasda9j2 is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier 2uiwyasiufhal20 is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier 0234jkska029kz is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier 9ooi3q9c4muqi is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier 2489uahnij2jmz is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier b2uqwao8sy is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier TTdqynHN2 is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier 8u2498qyhaeuhd is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier Ytihw9CkvO42l is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier 298uqy98weasfh is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:20] [Server thread/INFO]: [NULL Cannon] soldier 298yawis7yh is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:21] [Server thread/INFO]: [NULL Cannon] soldier kjfiu398ajnf is ready: team 'nullcannon', netherite, totem and buffs
+[01:15:21] [Server thread/INFO]: [NULL Cannon] itz_leetME : SPAWNING -> ACTIVE
+[01:15:21] [Server thread/INFO]: [Login Protection] 2uiwyasiufhal20: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] b2uqwao8sy: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] 193uand3dahjhci2: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] 9ooi3q9c4muqi: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] 29hjs2921js: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] kjfiu398ajnf: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] 1u29sj12sjki3: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] 298uqy98weasfh: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] 27uqwyaisuhd: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] 903dkfasda9j2: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] 0234jkska029kz: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] d128s12uw1nsok: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] 2uqw9a8syfij290: Validated after 2 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] 2139xa92u9a: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] 2489uahnij2jmz: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] 8u2498qyhaeuhd: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] j280qywafh: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] Ytihw9CkvO42l: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] wjaso8y2a0ifx92: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] 298yawis7yh: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] SIswgy0: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] 289uqwa98syhfi: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] 298waysiufhfjh: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] TTdqynHN2: Validated after 1 secs.
+[01:15:21] [Server thread/INFO]: [Login Protection] 913hajndiu29e8az: Validated after 1 secs.
+[01:16:14] [NetherNet Built-in Signaling-4-2/INFO]: AweninKing отключился от сервера Java по причине §rКлиент Bedrock отключён
+[01:16:14] [Geyser Fabric connection thread-6-2/INFO]: Игрок AweninKing вошедший через Floodgate отключился
+[01:16:14] [Server thread/INFO]: AweninKing lost connection: Disconnected
+[01:16:14] [Server thread/INFO]: System chat: AweninKing left the game
+[01:16:14] [Server thread/INFO]: [NULL Cannon] itz_leetME : ACTIVE -> FINISHING
+[01:16:14] [Server thread/INFO]: [NULL Cannon] session of itz_leetME finishing: all targets destroyed
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier 2uqw9a8syfij290 (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier j280qywafh (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier 913hajndiu29e8az (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier d128s12uw1nsok (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier 29hjs2921js (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier SIswgy0 (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier 193uand3dahjhci2 (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier 2139xa92u9a (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier wjaso8y2a0ifx92 (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier 298waysiufhfjh (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier 289uqwa98syhfi (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier 27uqwyaisuhd (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier 1u29sj12sjki3 (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier 903dkfasda9j2 (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier 2uiwyasiufhal20 (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier 0234jkska029kz (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier 9ooi3q9c4muqi (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier 2489uahnij2jmz (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier b2uqwao8sy (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier TTdqynHN2 (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier 8u2498qyhaeuhd (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier Ytihw9CkvO42l (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier 298uqy98weasfh (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier 298yawis7yh (6)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] cleared soldier kjfiu398ajnf (6)
+[01:16:14] [Server thread/INFO]: [Restock] kjfiu398ajnf is low on 'totem' but no carried shulker or kit potion contains it
+[01:16:14] [Server thread/INFO]: [Restock] kjfiu398ajnf is low on 'armor' but no carried shulker or kit potion contains it
+[01:16:14] [Server thread/INFO]: [Restock] kjfiu398ajnf is low on 'weapon' but no carried shulker or kit potion contains it
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier 2uqw9a8syfij290 (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier j280qywafh (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier 913hajndiu29e8az (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier d128s12uw1nsok (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier 29hjs2921js (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier SIswgy0 (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier 193uand3dahjhci2 (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier 2139xa92u9a (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier wjaso8y2a0ifx92 (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier 298waysiufhfjh (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier 289uqwa98syhfi (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier 27uqwyaisuhd (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier 1u29sj12sjki3 (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier 903dkfasda9j2 (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier 2uiwyasiufhal20 (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier 0234jkska029kz (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier 9ooi3q9c4muqi (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier 2489uahnij2jmz (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier b2uqwao8sy (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier TTdqynHN2 (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier 8u2498qyhaeuhd (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier Ytihw9CkvO42l (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier 298uqy98weasfh (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier 298yawis7yh (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teleported soldier kjfiu398ajnf (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier 2uqw9a8syfij290 (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier j280qywafh (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier 913hajndiu29e8az (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier d128s12uw1nsok (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier 29hjs2921js (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier SIswgy0 (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier 193uand3dahjhci2 (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier 2139xa92u9a (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier wjaso8y2a0ifx92 (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier 298waysiufhfjh (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier 289uqwa98syhfi (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier 27uqwyaisuhd (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier 1u29sj12sjki3 (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier 903dkfasda9j2 (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier 2uiwyasiufhal20 (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier 0234jkska029kz (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier 9ooi3q9c4muqi (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier 2489uahnij2jmz (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier b2uqwao8sy (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier TTdqynHN2 (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier 8u2498qyhaeuhd (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier Ytihw9CkvO42l (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier 298uqy98weasfh (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier 298yawis7yh (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] removed soldier kjfiu398ajnf (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teardown 'vexbot settings autotarget false' (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] teardown 'vexbot settings targetbots false' (1)
+[01:16:14] [Server thread/INFO]: [NULL Cannon] session of itz_leetME closed with done (1)
+[01:17:04] [Server thread/INFO]: System chat: <itz_leetME> вылетел, а не умер
+[01:17:18] [Server thread/INFO]: System chat: <itz_leetME> не двигаютс к игроку
+[01:17:32] [Server thread/INFO]: System chat: <itz_leetME> только эндермен заагрился, один его убил
+[01:17:38] [Server thread/INFO]: System chat: <itz_leetME> и ходил чтобы его убить
+[01:17:42] [Server thread/INFO]: System chat: [itz_leetME: Stopping the server]
+[01:17:43] [Server thread/INFO]: Server stopping ...
+[01:17:43] [Server thread/INFO]: Выключение Geyser.
+[01:17:43] [Server thread/INFO]: Выключено расширение MCXboxBroadcast
+[01:17:43] [Server thread/INFO]: Geyser успешно выключен.
+[01:17:43] [WebSocketConnectReadThread-181/INFO]: The skin uploader has been closed
+[01:17:45] [Server thread/INFO]: [STDOUT]: Orbital: Saving player settings...
+[01:17:45] [Server thread/INFO]: FabricDash Admin stopped
+[01:17:45] [Server thread/INFO]: Starting shutdown process...
+[01:17:45] [Server thread/INFO]: Closing storage...
+[01:17:45] [Server thread/INFO]: Goodbye!
+[01:17:45] [Server thread/INFO]: Stopping server
+[01:17:45] [Server thread/INFO]: Saving players
+[01:17:45] [Server thread/INFO]: Saving worlds
+[01:17:45] [Server thread/INFO]: ServerLevel[world]/minecraft:overworld: waiting for 2401 chunks to unload
+[01:17:45] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:overworld
+[01:17:45] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_end
+[01:17:45] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_nether
+[01:17:45] [C2ME Storage #3/INFO]: Storage thread Thread[#133,C2ME Storage #3,8,main] stopped
+[01:17:45] [C2ME Storage #2/INFO]: Storage thread Thread[#128,C2ME Storage #2,8,main] stopped
+[01:17:45] [C2ME Storage #1/INFO]: Storage thread Thread[#127,C2ME Storage #1,8,main] stopped
+[01:17:45] [C2ME Storage #5/INFO]: Storage thread Thread[#135,C2ME Storage #5,8,main] stopped
+[01:17:45] [C2ME Storage #6/INFO]: Storage thread Thread[#136,C2ME Storage #6,8,main] stopped
+[01:17:45] [C2ME Storage #4/INFO]: Storage thread Thread[#134,C2ME Storage #4,8,main] stopped
+[01:17:45] [C2ME Storage #8/INFO]: Storage thread Thread[#138,C2ME Storage #8,8,main] stopped
+[01:17:45] [C2ME Storage #9/INFO]: Storage thread Thread[#139,C2ME Storage #9,8,main] stopped
+[01:17:45] [C2ME Storage #7/INFO]: Storage thread Thread[#137,C2ME Storage #7,8,main] stopped
