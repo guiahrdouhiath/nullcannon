@@ -211,8 +211,10 @@ public final class CannonSession {
 			return;
 		}
 
-			Map<String, String> vars = baseVars(cfg, ownerName, "", level, hookPos);
-			for (String template : (test && !cfg.testUseTeamTargeting) ? cfg.commands.setupTest : cfg.commands.setup) {
+		Map<String, String> vars = baseVars(cfg, ownerName, "", level, hookPos);
+		// The test command must exercise the same team/global VexBot setup as a real shot.
+		// A test that disables targeting can prove spawning only, not movement or combat.
+		for (String template : cfg.commands.setup) {
 			int result = CommandRunner.run(server, level, hookPos, vars, template);
 			if (result < 0) {
 				NullCannon.LOG.warn("[NULL Cannon] setup command '{}' failed ({})", CommandRunner.apply(template, vars), result);
@@ -386,9 +388,6 @@ public final class CannonSession {
 	private void tickTargeting(MinecraftServer server, long now) {
 		// VexBot has no command-level visibility/loaded-chunk filter. Keep its
 		// specific target list synchronized with the server's actual player view.
-		if (test && !Config.get().testUseTeamTargeting) {
-			return;
-		}
 		if (now - lastTargetSyncTick < 10L) {
 			return;
 		}
@@ -508,10 +507,26 @@ public final class CannonSession {
 	}
 
 	private static boolean hasGeometricLineOfSight(ServerPlayer bot, ServerPlayer target) {
-		Vec3 from = bot.getEyePosition();
-		Vec3 to = target.getEyePosition();
-		return bot.level().clip(new ClipContext(from, to, ClipContext.Block.COLLIDER,
-			ClipContext.Fluid.NONE, bot)).getType() == HitResult.Type.MISS;
+		// Fake players can be one block above/below the standable surface while
+		// joining or settling. Test more than the eye-to-eye ray so a harmless
+		// floor intersection does not make an otherwise visible player invisible.
+		Vec3[] from = {
+			bot.getEyePosition(),
+			bot.position().add(0.0, bot.getBbHeight() * 0.5, 0.0),
+			bot.position().add(0.0, 0.15, 0.0)
+		};
+		Vec3[] to = {
+			target.getEyePosition(),
+			target.position().add(0.0, target.getBbHeight() * 0.5, 0.0),
+			target.position().add(0.0, 0.15, 0.0)
+		};
+		for (int i = 0; i < from.length; i++) {
+			if (bot.level().clip(new ClipContext(from[i], to[i], ClipContext.Block.COLLIDER,
+				ClipContext.Fluid.NONE, bot)).getType() == HitResult.Type.MISS) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private void tickControl(MinecraftServer server, long now) {

@@ -34,7 +34,7 @@ Because everything happens on the server with plain vanilla items, sounds and pa
 | Command | Permission | What it does |
 |---|---|---|
 | `/nullcannon` or `/nullcannon give` | OP level 2 (gamemasters) | Gives the rod and the control totem, starts an armed session |
-| `/nullcannon test` | OP level 2 | Same, but 1 pearl, 1 soldier, team targeting off, auto finish after 10 s |
+| `/nullcannon test` | OP level 2 | Same, but 1 pearl and 1 soldier; uses the real team targeting/movement/attack path and auto-finishes after 10 s |
 | `/nullcannon stop` | OP level 2 | Finishes the own session with the full cleanup |
 | `/nullcannon status` | OP level 2 | Lists live sessions (owner, phase, soldiers) |
 | `/nullcannon reload` | OP level 2 | Re-reads `config/nullcannon.json` |
@@ -67,7 +67,7 @@ Because everything happens on the server with plain vanilla items, sounds and pa
 | `lootSweepRadius` | `4.0` | Radius used to delete dropped items around a soldier and the retreat point |
 | `targetVisibilityRange` | `70.0` | Maximum server-side distance for adding a visible, loaded player to the VexBot target list; editable without rebuilding |
 | `namePrefix` / `nameHexDigits` | `NULL_` / `8` | Legacy compatibility fields; this release never generates a random fallback name |
-| `testUseTeamTargeting` | `false` | `true` makes `/nullcannon test` use the real team targeting |
+| `testUseTeamTargeting` | `true` | Legacy compatibility key; `/nullcannon test` always uses the real team targeting/movement/attack path |
 | `testAutoFinishTicks` | `200` | Test sessions always end after this many ticks |
 | `retreat` | `minecraft:overworld, 0, 300, 0` | Where soldiers are teleported before removal |
 | `commands` | see below | Every VexBot/vanilla command as a template |
@@ -110,7 +110,7 @@ cd nullcannon-mod
 ### Test checklist
 
 1. **Clean start.** Put the jar in `mods/` and start the server. `latest.log` shows `nullcannon 1.3.7`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces.
-2. **`/nullcannon test`.** As an OP run `/nullcannon test`, cast the rod and reel it in. Expect: the rod is used up, 1 pearl drops from Y+50, a soldier with an ordinary scrambled NULL name from the documented pool spawns and gets netherite and a totem, 10 seconds later the full cleanup runs, the soldier is gone from `vexbot list` and `done` arrives last.
+2. **`/nullcannon test`.** As an OP run `/nullcannon test`, cast the rod and reel it in while another player is nearby and visible. Expect: the rod is used up, 1 pearl drops from Y+50, a soldier with an ordinary scrambled NULL name from the documented pool spawns and gets netherite and a totem, then the same targeting path as a real shot issues movement and attack commands. After 10 seconds the full cleanup runs, the soldier is gone from `vexbot list` and `done` arrives last.
 3. **Full drop.** `/nullcannon` and fire once: 25 pearls, 25 soldiers. `vexbot team <team> targets list` shows `mode = specific`; a nearby unobstructed player is added, while the owner, soldiers, distant/unloaded and occluded players are not. The radius-35 / diameter-70 trajectory and this new visibility filter still need a fresh live-server run; the previous live test covered the Bedrock connection and the earlier radius-75 build.
 4. **Control totem loss.** During a session run `clear <owner>` (or throw the totem away). The session logs `control totem lost`, performs the full cleanup and sends `done`.
 5. **No loot.** After `done`, `vexbot list` does not show any session bot and there are no dropped items near the retreat point (`/execute if entity @e[type=item,distance=..5]` around `0 300 0`).
@@ -164,7 +164,7 @@ cd nullcannon-mod
 | Команда | Права | Что делает |
 |---|---|---|
 | `/nullcannon` или `/nullcannon give` | OP уровень 2 | Выдаёт удочку и контрольный тотем, запускает «взведённую» сессию |
-| `/nullcannon test` | OP уровень 2 | То же, но 1 жемчужина, 1 солдат, без целей команды, авто-завершение через 10 с |
+| `/nullcannon test` | OP уровень 2 | То же, но 1 жемчужина и 1 солдат; используется настоящий путь выбора цели, движения и атаки, авто-завершение через 10 с |
 | `/nullcannon stop` | OP уровень 2 | Завершает собственную сессию с полной очисткой |
 | `/nullcannon status` | OP уровень 2 | Список живых сессий (владелец, фаза, солдаты) |
 | `/nullcannon reload` | OP уровень 2 | Перечитывает `config/nullcannon.json` |
@@ -197,7 +197,7 @@ cd nullcannon-mod
 | `lootSweepRadius` | `4.0` | Радиус удаления выпавших предметов у солдата и в точке отхода |
 | `targetVisibilityRange` | `70.0` | Максимальная серверная дистанция добавления видимого игрока в список целей VexBot; меняется без пересборки |
 | `namePrefix` / `nameHexDigits` | `NULL_` / `8` | Поля совместимости; эта версия никогда не создаёт случайный запасной ник |
-| `testUseTeamTargeting` | `false` | `true` включает реальные цели команды и в `/nullcannon test` |
+| `testUseTeamTargeting` | `true` | Устаревший ключ совместимости; `/nullcannon test` всегда использует настоящий путь выбора цели, движения и атаки |
 | `testAutoFinishTicks` | `200` | Тестовая сессия всегда завершается через это число тиков |
 | `retreat` | `minecraft:overworld, 0, 300, 0` | Куда телепортируются солдаты перед удалением |
 | `commands` | см. ниже | Все команды VexBot/ванилла в виде шаблонов |
@@ -240,7 +240,7 @@ cd nullcannon-mod
 ### Чек-лист проверки
 
 1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. В `latest.log` есть `nullcannon 1.3.7`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет.
-2. **`/nullcannon test`.** Будучи оператором, введите `/nullcannon test`, забросьте и смотайте удочку. Ожидаемо: удочка тратится, падает 1 жемчужина с Y+50, появляется солдат с одним из обычных scrambled-ников из пула NULL, получает незерит и тотем, через 10 секунд идёт полная очистка, солдата нет в `vexbot list`, последним приходит `done`.
+2. **`/nullcannon test`.** Будучи оператором, введите `/nullcannon test`, забросьте и смотайте удочку, пока рядом находится видимый другой игрок. Ожидаемо: удочка тратится, падает 1 жемчужина с Y+50, появляется солдат с одним из обычных scrambled-ников из пула NULL, получает незерит и тотем, затем по тому же пути, что и в настоящем залпе, получает команды движения и атаки. Через 10 секунд идёт полная очистка, солдата нет в `vexbot list`, последним приходит `done`.
 3. **Полный залп.** `/nullcannon` и один выстрел: 25 жемчужин, 25 солдат. `vexbot team <team> targets list` показывает `mode = specific`: ближайший игрок без препятствия добавляется, а владелец, солдаты, дальние/незагруженные игроки и игроки за стеной — нет. Траекторию радиуса 35 (диаметра 70) и новый фильтр видимости ещё нужно отдельно прогнать на живом сервере; предыдущий live-тест покрывал подключение Bedrock и сборку с радиусом 75.
 4. **Потеря контрольного тотема.** Во время сессии выполните `clear <owner>` (или выбросьте тотем). В логе `control totem lost`, идёт полная очистка, приходит `done`.
 5. **Без лута.** После `done` в `vexbot list` нет ботов сессии, рядом с точкой отхода нет выпавших предметов (`/execute if entity @e[type=item,distance=..5]` вокруг `0 300 0`).
