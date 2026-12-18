@@ -64,6 +64,7 @@
 			"follow": "vexbot follow {name} {target}",
 			"stopFollow": "vexbot follow {name} stop",
 			"goTo": "vexbot goto {name} {target}",
+				"goToPosition": "vexbot goto {name} pos {x} {y} {z}",
 			"stopGoTo": "vexbot goto {name} stop",
 			"equip": [
 			"item replace entity {name} armor.head with minecraft:netherite_helmet[minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",

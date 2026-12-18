@@ -422,13 +422,13 @@ public final class CannonSession {
 		}
 
 			ServerLevel level = (ServerLevel) commandSource.level();
-			Map<String, String> desiredByBot = new HashMap<>();
+			Map<String, ServerPlayer> desiredByBot = new HashMap<>();
 			for (Bot bot : bots) {
 				ServerPlayer botPlayer = onlineBot(server, bot);
 				if (botPlayer == null || bot.failed) {
 					continue;
 				}
-				String selected = null;
+				ServerPlayer selected = null;
 				double bestDistance = Double.MAX_VALUE;
 				for (ServerPlayer target : server.getPlayerList().getPlayers()) {
 					if (target.getUUID().equals(ownerUuid) || isSessionBot(target) || target.isSpectator()
@@ -441,7 +441,7 @@ public final class CannonSession {
 					double distance = botPlayer.distanceToSqr(target);
 					if (distance < bestDistance) {
 						bestDistance = distance;
-						selected = target.getName().getString();
+						selected = target;
 					}
 				}
 				if (selected != null) {
@@ -451,7 +451,8 @@ public final class CannonSession {
 			for (Bot bot : bots) {
 				String oldTarget = botAttackTargets.get(bot.name);
 				String oldFollowTarget = botFollowTargets.get(bot.name);
-				String newTarget = desiredByBot.get(bot.name);
+				ServerPlayer selectedTarget = desiredByBot.get(bot.name);
+				String newTarget = selectedTarget == null ? null : selectedTarget.getName().getString();
 				if (oldTarget != null && !oldTarget.equalsIgnoreCase(newTarget == null ? "" : newTarget)) {
 					Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, commandSource.position());
 					CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.stopAttack);
@@ -462,19 +463,23 @@ public final class CannonSession {
 						CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.stopGoTo);
 					botFollowTargets.remove(bot.name);
 				}
-				if (newTarget != null && (!newTarget.equalsIgnoreCase(oldTarget == null ? "" : oldTarget)
-					|| !newTarget.equalsIgnoreCase(oldFollowTarget == null ? "" : oldFollowTarget))) {
+				if (newTarget != null) {
 					Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, commandSource.position());
 					vars.put("target", newTarget);
-						int followResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.goTo);
-					int attackResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.attack);
-					if (followResult > 0) {
+					vars.put("x", CommandRunner.coord(selectedTarget.getX()));
+					vars.put("y", CommandRunner.coord(selectedTarget.getY()));
+					vars.put("z", CommandRunner.coord(selectedTarget.getZ()));
+					int moveResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.goToPosition);
+					if (moveResult > 0) {
 						botFollowTargets.put(bot.name, newTarget);
 					} else {
-						NullCannon.LOG.warn("[NULL Cannon] follow command for {} -> {} returned {}", bot.name, newTarget, followResult);
+						NullCannon.LOG.warn("[NULL Cannon] goto position for {} -> {} returned {}", bot.name, newTarget, moveResult);
 					}
-					if (attackResult > 0) {
-						botAttackTargets.put(bot.name, newTarget);
+					if (!newTarget.equalsIgnoreCase(oldTarget == null ? "" : oldTarget)) {
+						int attackResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.attack);
+						if (attackResult > 0) {
+							botAttackTargets.put(bot.name, newTarget);
+						}
 					}
 				}
 			}
