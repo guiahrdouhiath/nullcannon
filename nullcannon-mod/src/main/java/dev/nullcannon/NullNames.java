@@ -21,7 +21,7 @@ public final class NullNames {
 			"2UQW9A8SYFIJ290", "2Y9QAHW9AUSFOIUH", "92IU0QUSDFOUH", "B2UQWAO8SY",
 			"D128S12UW1NSOK", "J280QYWAFH", "OI12UQWAYSHFIU", "WJASO8Y2A0IFX92",
 				"SISWGY0", "SPF2UROSG", "TTDQYNHN2", "18HWFXTDL2", "YTIHW9CKVO42L",
-				"5pcDuzfuloPu2W", "efgue8JiP", "ARCyo", "ZlatysaNs"
+				"5pcDuzfuloPu2W", "efgue8JiP"
 	};
 
 	private NullNames() {
