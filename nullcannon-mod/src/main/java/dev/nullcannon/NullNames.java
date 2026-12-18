@@ -12,15 +12,15 @@ import net.minecraft.server.MinecraftServer;
 public final class NullNames {
 	private static final SecureRandom RANDOM = new SecureRandom();
 	private static final String[] CANONICAL_NAMES = {
-		"0234jkska029kz", "0s2j1192sj1", "120sia0i2n21k3", "1u29sj12sjki3",
-		"193uand3dahjhci2", "2139xa92u9a", "219s21hns12k", "2198sj9oap23kmjn",
-		"2489uahnij2jmz", "8u2498qyhaeuhd", "903dkfasda9j2", "913hajndiu29e8az",
-		"9ooi3q9c4muqi", "j2oiuqadhfj08nf", "kjfiu398ajnf", "0is123js12ns",
-		"27uqwyaisuhd", "289uqwa98syhfi", "29hjs2921js", "298waysiufhfjh",
-		"298uqy98weasfh", "298yawis7yh", "2u908waysiufh", "2uiwyasiufhal20",
-		"2uqw9a8syfij290", "2y9qahw9ausfoiuh", "92iu0qusdfouh", "b2uqwao8sy",
-		"d128s12uw1nsok", "j280qywafh", "oi12uqwayshfiu", "wjaso8y2a0ifx92",
-		"SIswgy0", "SPF2UroSG", "TTdqynHN2", "18HWfxtDL2", "Ytihw9CkvO42l"
+			"0234JKSKA029KZ", "0S2J1192SJ1", "120SIA0I2N21K3", "1U29SJ12SJKI3",
+			"193UAND3DAHJHCI2", "2139XA92U9A", "219S21HNS12K", "2198SJ9OAP23KMJN",
+			"2489UAHNIJ2JMZ", "8U2498QYHAEUHD", "903DKFASDA9J2", "913HAJNDIU29E8AZ",
+			"9OOI3Q9C4MUQI", "J2OIUQADHFJ08NF", "KJFIU398AJNF", "0IS123JS12NS",
+			"27UQWYAISUHD", "289UQWA98SYHFI", "29HJS2921JS", "298WAYSIUFHFJH",
+			"298UQY98WEASFH", "298YAWIS7YH", "2U908WAYSIUFH", "2UIWYASIUFHAL20",
+			"2UQW9A8SYFIJ290", "2Y9QAHW9AUSFOIUH", "92IU0QUSDFOUH", "B2UQWAO8SY",
+			"D128S12UW1NSOK", "J280QYWAFH", "OI12UQWAYSHFIU", "WJASO8Y2A0IFX92",
+			"SISWGY0", "SPF2UROSG", "TTDQYNHN2", "18HWFXTDL2", "YTIHW9CKVO42L"
 	};
 
 	private NullNames() {
@@ -47,13 +47,14 @@ public final class NullNames {
 			} else if (hex.length() > digits) {
 				hex = hex.substring(hex.length() - digits);
 			}
-			String name = cfg.namePrefix + hex;
+			String name = (cfg.namePrefix + hex).toUpperCase(java.util.Locale.ROOT);
 			if (used.contains(name) || server.getPlayerList().getPlayerByName(name) != null) {
 				continue;
 			}
 			return name;
 		}
 		// Practically unreachable: fall back to a timestamp based hash.
-		return cfg.namePrefix + Long.toHexString(System.nanoTime()).toUpperCase(java.util.Locale.ROOT).substring(0, digits);
+		return (cfg.namePrefix + Long.toHexString(System.nanoTime()).toUpperCase(java.util.Locale.ROOT).substring(0, digits))
+			.toUpperCase(java.util.Locale.ROOT);
 	}
 }
