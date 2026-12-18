@@ -386,6 +386,8 @@ public final class CannonSession {
 		}
 		lastTargetSyncTick = now;
 
+		Config cfg = Config.get();
+		double targetRangeSquared = cfg.targetVisibilityRange * cfg.targetVisibilityRange;
 		ServerPlayer commandSource = null;
 		Set<String> eligible = new HashSet<>();
 		for (Bot bot : bots) {
@@ -400,7 +402,7 @@ public final class CannonSession {
 				if (target.getUUID().equals(ownerUuid) || isSessionBot(target) || target.isSpectator()
 					|| eliminated.contains(target.getUUID()) || target.level() != botPlayer.level()
 					|| !botPlayer.level().hasChunkAt(target.blockPosition())
-						|| botPlayer.distanceToSqr(target) > 64.0 * 64.0
+						|| botPlayer.distanceToSqr(target) > targetRangeSquared
 						|| !botPlayer.hasLineOfSight(target)) {
 					continue;
 				}
@@ -411,7 +413,6 @@ public final class CannonSession {
 			return;
 		}
 
-		Config cfg = Config.get();
 		ServerLevel level = (ServerLevel) commandSource.level();
 		Set<String> removed = new HashSet<>(targetedPlayers);
 		removed.removeAll(eligible);

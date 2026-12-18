@@ -44,8 +44,9 @@ public final class Config {
 	public int equipDelayTicks = 10;
 	public int completionGraceTicks = 60;
 	public int sessionTimeoutTicks = 12000;
-	public boolean abortIfOwnerOffline = true;
-	public double lootSweepRadius = 4.0;
+		public boolean abortIfOwnerOffline = true;
+		public double lootSweepRadius = 4.0;
+		public double targetVisibilityRange = 70.0;
 
 	public String namePrefix = "NULL_";
 	public int nameHexDigits = 8;
@@ -130,6 +131,8 @@ public final class Config {
 			if (ringRadius < 0) ringRadius = 0;
 			if (pearlLaunchSpeed <= 0.0) pearlLaunchSpeed = 1.15;
 			if (lootSweepRadius < 1) lootSweepRadius = 1;
+			if (targetVisibilityRange < 1.0) targetVisibilityRange = 1.0;
+			if (targetVisibilityRange > 256.0) targetVisibilityRange = 256.0;
 		if (retreat == null) retreat = new Retreat();
 		if (retreat.dimension == null || retreat.dimension.isBlank()) retreat.dimension = "minecraft:overworld";
 		if (commands == null) commands = new Commands();

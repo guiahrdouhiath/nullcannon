@@ -24,6 +24,7 @@
 	"sessionTimeoutTicks": 12000,
 	"abortIfOwnerOffline": true,
 	"lootSweepRadius": 4.0,
+	"targetVisibilityRange": 70.0,
 	"namePrefix": "NULL_",
 	"nameHexDigits": 8,
 	"testUseTeamTargeting": false,
