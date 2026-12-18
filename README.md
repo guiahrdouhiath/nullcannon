@@ -41,7 +41,7 @@ Because everything happens on the server with plain vanilla items, sounds and pa
 
 ### Installation
 
-1. Download `nullcannon-1.3.6.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
+1. Download `nullcannon-1.3.7.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
 2. The server needs Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 and VexBot 3.3.29+mc26.3 in `mods/` as well.
 3. Set `pause-when-empty-seconds=0` in `server.properties` (a paused server never places bots).
 4. Start the server once. `config/nullcannon.json` is created next to the other mods' configs; edit it, then `/nullcannon reload`.
@@ -102,14 +102,14 @@ Requirements: JDK 25. Minecraft 26.3 is shipped unobfuscated, so the build uses 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# result: nullcannon-mod/build/libs/nullcannon-1.3.6.jar
+# result: nullcannon-mod/build/libs/nullcannon-1.3.7.jar
 ```
 
 (Windows: `gradlew.bat build`. The Gradle wrapper downloads Gradle 9.9.4, Minecraft 26.3 and Fabric API from the Fabric/Mojang Maven repositories.)
 
 ### Test checklist
 
-1. **Clean start.** Put the jar in `mods/` and start the server. `latest.log` shows `nullcannon 1.3.6`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces.
+1. **Clean start.** Put the jar in `mods/` and start the server. `latest.log` shows `nullcannon 1.3.7`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces.
 2. **`/nullcannon test`.** As an OP run `/nullcannon test`, cast the rod and reel it in. Expect: the rod is used up, 1 pearl drops from Y+50, a soldier with an ordinary scrambled NULL name from the documented pool spawns and gets netherite and a totem, 10 seconds later the full cleanup runs, the soldier is gone from `vexbot list` and `done` arrives last.
 3. **Full drop.** `/nullcannon` and fire once: 25 pearls, 25 soldiers. `vexbot team <team> targets list` shows `mode = specific`; a nearby unobstructed player is added, while the owner, soldiers, distant/unloaded and occluded players are not. The radius-35 / diameter-70 trajectory and this new visibility filter still need a fresh live-server run; the previous live test covered the Bedrock connection and the earlier radius-75 build.
 4. **Control totem loss.** During a session run `clear <owner>` (or throw the totem away). The session logs `control totem lost`, performs the full cleanup and sends `done`.
@@ -148,7 +148,7 @@ cd nullcannon-mod
 2. Оператор забрасывает удочку. Мод запоминает поплавок на серверном тике (заброс и сматывание одинаково видны для Java и Bedrock). Когда поплавок смотан, упал или заменён, пушка стреляет в его позицию.
 3. Все **25 эндер-жемчугов** (1 в `/nullcannon test`) появляются в одной точке прямо над местом удара удочкой на высоте `Y + 50`, каждая отслеживается по UUID каждый тик. Оттуда они сразу расходятся веером наружу и вниз по разным радиальным направлениям к окружности радиусом **35 блоков** — то есть диаметром 70 блоков; они больше не стартуют с большой орбитальной окружности.
 4. В точке приземления мод вызывает `vexbot spawn` для одного солдата с обычным каноническим scrambled-ником NULL из списка Minor Characters: NULL, например `0234jkska029kz` или `SPF2UroSG`, добавляет его в команду VexBot и выдаёт полный зачарованный незерит, незеритовый меч, тотем и баффы.
-5. Команде выставляется `targets mode specific`, владелец добавлен в её ростер. Когда игрок проходит проверенный серверный фильтр видимости, мод каждые 10 тиков вызывает подтверждённую команду VexBot `vexbot goto <bot> <x> <y> <z>` с текущими координатами цели и одновременно `vexbot attack playerName <target> botName <bot>` для боя, чтобы боты действительно шли к цели, а не только били подошедшего игрока. Каждые 10 тиков мод синхронизирует только онлайн-игроков, находящихся с ботом в одной загруженной области чанков, в пределах настраиваемого `targetVisibilityRange` (по умолчанию 70 блоков) и без препятствия по линии видимости: теперь она проверяется геометрическим серверным raycast от глаз бота к глазам цели, а не текущим направлением взгляда fake-player. Владелец, боты сессии, зрители, уже устранённые игроки, игроки в другом измерении, вне загрузки/дистанции или за стеной удаляются из списка целей. Собственный подтверждённый предел команды VexBot `attackrange` остаётся равным 64 блокам. На время сессии мод включает глобальные настройки VexBot `autotarget`, `targetplayers` и `targetbots` (иначе боты стоят на месте) и восстанавливает их в конце.
+5. Команде выставляется `targets mode specific`, владелец добавлен в её ростер. Когда игрок проходит проверенный серверный фильтр видимости, мод автоматически мигрирует старый шаблон конфигурации и каждые 10 тиков вызывает подтверждённую команду VexBot `vexbot goto <bot> <x> <y> <z>` с текущими координатами цели и одновременно `vexbot attack playerName <target> botName <bot>` для боя, чтобы боты действительно шли к цели, а не только били подошедшего игрока. Каждые 10 тиков мод синхронизирует только онлайн-игроков, находящихся с ботом в одной загруженной области чанков, в пределах настраиваемого `targetVisibilityRange` (по умолчанию 70 блоков) и без препятствия по линии видимости: теперь она проверяется геометрическим серверным raycast от глаз бота к глазам цели, а не текущим направлением взгляда fake-player. Владелец, боты сессии, зрители, уже устранённые игроки, игроки в другом измерении, вне загрузки/дистанции или за стеной удаляются из списка целей. Собственный подтверждённый предел команды VexBot `attackrange` остаётся равным 64 блокам. На время сессии мод включает глобальные настройки VexBot `autotarget`, `targetplayers` и `targetbots` (иначе боты стоят на месте) и восстанавливает их в конце.
 6. Сессия заканчивается, когда убиты все целевые игроки (отслеживается событие смерти на сервере, без перебора сущностей), по `/nullcannon stop`, при потере контрольного тотема, выходе владельца или по таймауту. `/nullcannon test` всегда заканчивается через 10 секунд.
 
 ### Очистка (строгий порядок)
@@ -171,7 +171,7 @@ cd nullcannon-mod
 
 ### Установка
 
-1. Возьмите `nullcannon-1.3.6.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
+1. Возьмите `nullcannon-1.3.7.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
 2. На сервере должны быть Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 и VexBot 3.3.29+mc26.3.
 3. В `server.properties` поставьте `pause-when-empty-seconds=0` (на сервере в паузе боты не ставятся).
 4. Запустите сервер один раз. Создастся `config/nullcannon.json`; отредактируйте его и выполните `/nullcannon reload`.
@@ -232,14 +232,14 @@ cd nullcannon-mod
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# результат: nullcannon-mod/build/libs/nullcannon-1.3.6.jar
+# результат: nullcannon-mod/build/libs/nullcannon-1.3.7.jar
 ```
 
 (На Windows: `gradlew.bat build`. Gradle wrapper сам скачает Gradle 9.9.4, Minecraft 26.3 и Fabric API с Maven-репозиториев Fabric/Mojang.)
 
 ### Чек-лист проверки
 
-1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. В `latest.log` есть `nullcannon 1.3.6`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет.
+1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. В `latest.log` есть `nullcannon 1.3.7`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет.
 2. **`/nullcannon test`.** Будучи оператором, введите `/nullcannon test`, забросьте и смотайте удочку. Ожидаемо: удочка тратится, падает 1 жемчужина с Y+50, появляется солдат с одним из обычных scrambled-ников из пула NULL, получает незерит и тотем, через 10 секунд идёт полная очистка, солдата нет в `vexbot list`, последним приходит `done`.
 3. **Полный залп.** `/nullcannon` и один выстрел: 25 жемчужин, 25 солдат. `vexbot team <team> targets list` показывает `mode = specific`: ближайший игрок без препятствия добавляется, а владелец, солдаты, дальние/незагруженные игроки и игроки за стеной — нет. Траекторию радиуса 35 (диаметра 70) и новый фильтр видимости ещё нужно отдельно прогнать на живом сервере; предыдущий live-тест покрывал подключение Bedrock и сборку с радиусом 75.
 4. **Потеря контрольного тотема.** Во время сессии выполните `clear <owner>` (или выбросьте тотем). В логе `control totem lost`, идёт полная очистка, приходит `done`.

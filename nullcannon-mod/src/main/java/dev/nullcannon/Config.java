@@ -111,9 +111,15 @@ public final class Config {
 					}
 				} catch (Exception e) {
 					NullCannon.LOG.error("[NULL Cannon] config/nullcannon.json is broken, using defaults: {}", e.toString());
+					}
 				}
-			}
-			Config loaded = GSON.fromJson(merged, Config.class);
+				JsonObject commands = merged.getAsJsonObject("commands");
+				if (commands != null && commands.has("goToPosition")
+					&& "vexbot goto {name} pos {x} {y} {z}".equals(commands.get("goToPosition").getAsString())) {
+					commands.addProperty("goToPosition", "vexbot goto {name} {x} {y} {z}");
+					NullCannon.LOG.info("[NULL Cannon] migrated commands.goToPosition to VexBot 3.3.29 coordinate syntax");
+				}
+				Config loaded = GSON.fromJson(merged, Config.class);
 			instance = loaded == null ? new Config() : loaded;
 			instance.sanitize();
 			// Always write the merged result back so new keys show up in the file.
