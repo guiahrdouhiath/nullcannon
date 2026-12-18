@@ -61,6 +61,8 @@
 			"teamAddBot": "vexbot team create {team} addbot {name}",
 			"attack": "vexbot attack playerName {target} botName {name}",
 			"stopAttack": "vexbot attack stop botName {name}",
+			"follow": "vexbot follow {name} {target}",
+			"stopFollow": "vexbot follow {name} stop",
 			"equip": [
 			"item replace entity {name} armor.head with minecraft:netherite_helmet[minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
 			"item replace entity {name} armor.chest with minecraft:netherite_chestplate[minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",

@@ -73,6 +73,8 @@ public final class Config {
 		public String teamAddBot = "vexbot team create {team} addbot {name}";
 		public String attack = "vexbot attack playerName {target} botName {name}";
 		public String stopAttack = "vexbot attack stop botName {name}";
+		public String follow = "vexbot follow {name} {target}";
+		public String stopFollow = "vexbot follow {name} stop";
 		public List<String> equip = new ArrayList<>();
 		public List<String> effects = new ArrayList<>();
 		public String clear = "clear {name}";

@@ -66,10 +66,11 @@ public final class CannonSession {
 
 	// SPAWNING / ACTIVE
 	private final List<Bot> bots = new ArrayList<>();
-	private final Set<UUID> eliminated = new HashSet<>();
-	private final Set<String> targetedPlayers = new HashSet<>();
-	private final Map<String, String> botAttackTargets = new HashMap<>();
-	private int spawnFailures;
+		private final Set<UUID> eliminated = new HashSet<>();
+		private final Set<String> targetedPlayers = new HashSet<>();
+		private final Map<String, String> botAttackTargets = new HashMap<>();
+		private final Map<String, String> botFollowTargets = new HashMap<>();
+		private int spawnFailures;
 	private long lastTargetSyncTick = Long.MIN_VALUE;
 
 	// FINISHING
@@ -447,17 +448,30 @@ public final class CannonSession {
 			}
 			for (Bot bot : bots) {
 				String oldTarget = botAttackTargets.get(bot.name);
+				String oldFollowTarget = botFollowTargets.get(bot.name);
 				String newTarget = desiredByBot.get(bot.name);
 				if (oldTarget != null && !oldTarget.equalsIgnoreCase(newTarget == null ? "" : newTarget)) {
 					Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, commandSource.position());
 					CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.stopAttack);
 					botAttackTargets.remove(bot.name);
 				}
-				if (newTarget != null && !newTarget.equalsIgnoreCase(oldTarget == null ? "" : oldTarget)) {
+				if (oldFollowTarget != null && !oldFollowTarget.equalsIgnoreCase(newTarget == null ? "" : newTarget)) {
+					Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, commandSource.position());
+					CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.stopFollow);
+					botFollowTargets.remove(bot.name);
+				}
+				if (newTarget != null && (!newTarget.equalsIgnoreCase(oldTarget == null ? "" : oldTarget)
+					|| !newTarget.equalsIgnoreCase(oldFollowTarget == null ? "" : oldFollowTarget))) {
 					Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, commandSource.position());
 					vars.put("target", newTarget);
-					int result = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.attack);
-					if (result > 0) {
+					int followResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.follow);
+					int attackResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.attack);
+					if (followResult > 0) {
+						botFollowTargets.put(bot.name, newTarget);
+					} else {
+						NullCannon.LOG.warn("[NULL Cannon] follow command for {} -> {} returned {}", bot.name, newTarget, followResult);
+					}
+					if (attackResult > 0) {
 						botAttackTargets.put(bot.name, newTarget);
 					}
 				}
@@ -612,16 +626,17 @@ public final class CannonSession {
 					NullCannon.LOG.info("[NULL Cannon] cleared soldier {} ({})", bot.name, r);
 				}
 			}
-			case 1 -> {
-				// 2) teleport every active soldier to the retreat point, 3) call VexBot's remove command right away
-				for (Bot bot : bots) {
+				case 1 -> {
+					// 2) teleport every active soldier to the retreat point, 3) call VexBot's remove command right away
+					for (Bot bot : bots) {
 					ServerPlayer p = onlineBot(server, bot);
 					if (p == null) {
 						continue;
 					}
-					ServerLevel level = (ServerLevel) p.level();
-					Map<String, String> vars = retreatVars(cfg, bot.name, level);
-					int r = CommandRunner.run(server, level, p.position(), vars, cfg.commands.teleport);
+						ServerLevel level = (ServerLevel) p.level();
+						Map<String, String> vars = retreatVars(cfg, bot.name, level);
+						CommandRunner.run(server, level, p.position(), vars, cfg.commands.stopFollow);
+						int r = CommandRunner.run(server, level, p.position(), vars, cfg.commands.teleport);
 					NullCannon.LOG.info("[NULL Cannon] teleported soldier {} ({})", bot.name, r);
 				}
 				for (Bot bot : bots) {
@@ -635,7 +650,7 @@ public final class CannonSession {
 					NullCannon.LOG.info("[NULL Cannon] removed soldier {} ({})", bot.name, r);
 				}
 			}
-				case 2 -> {
+			case 2 -> {
 				// 4) wipe tracked pearls, stray drops and the whole session state
 				for (Pearl pearl : pearls) {
 					if (!pearl.entity.isRemoved()) {
@@ -658,10 +673,11 @@ public final class CannonSession {
 						NullCannon.LOG.info("[NULL Cannon] teardown '{}' ({})", CommandRunner.apply(template, vars), r);
 					}
 				}
-					bots.clear();
-					eliminated.clear();
-					targetedPlayers.clear();
-					botAttackTargets.clear();
+				bots.clear();
+				eliminated.clear();
+				targetedPlayers.clear();
+				botAttackTargets.clear();
+				botFollowTargets.clear();
 			}
 			case 3 -> {
 				// 5) strictly the last step: the owner tells himself "done"
