@@ -71,6 +71,8 @@ public final class Config {
 		public List<String> teardown = new ArrayList<>();
 		public String spawn = "execute in {dim} run vexbot spawn {name} {x} {y} {z}";
 		public String teamAddBot = "vexbot team create {team} addbot {name}";
+		public String attack = "vexbot attack playerName {target} botName {name}";
+		public String stopAttack = "vexbot attack stop botName {name}";
 		public List<String> equip = new ArrayList<>();
 		public List<String> effects = new ArrayList<>();
 		public String clear = "clear {name}";

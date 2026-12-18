@@ -70,6 +70,7 @@ public final class CannonSession {
 	private final List<Bot> bots = new ArrayList<>();
 	private final Set<UUID> eliminated = new HashSet<>();
 	private final Set<String> targetedPlayers = new HashSet<>();
+	private final Map<String, String> botAttackTargets = new HashMap<>();
 	private int spawnFailures;
 	private long lastTargetSyncTick = Long.MIN_VALUE;
 
@@ -336,6 +337,10 @@ public final class CannonSession {
 		}
 		for (int attempt = 0; attempt < 3; attempt++) {
 			String name = NullNames.generate(server, cfg, used);
+			if (name == null) {
+				NullCannon.LOG.warn("[NULL Cannon] documented NULL name pool is exhausted; no random fallback will be used");
+				return false;
+			}
 			Map<String, String> vars = baseVars(cfg, ownerName, name, landing.level, landing.pos);
 			int result = CommandRunner.run(server, landing.level, landing.pos, vars, cfg.commands.spawn);
 			if (result > 0) {
@@ -413,8 +418,51 @@ public final class CannonSession {
 			return;
 		}
 
-		ServerLevel level = (ServerLevel) commandSource.level();
-		Set<String> removed = new HashSet<>(targetedPlayers);
+			ServerLevel level = (ServerLevel) commandSource.level();
+			Map<String, String> desiredByBot = new HashMap<>();
+			for (Bot bot : bots) {
+				ServerPlayer botPlayer = onlineBot(server, bot);
+				if (botPlayer == null || bot.failed) {
+					continue;
+				}
+				String selected = null;
+				double bestDistance = Double.MAX_VALUE;
+				for (ServerPlayer target : server.getPlayerList().getPlayers()) {
+					if (target.getUUID().equals(ownerUuid) || isSessionBot(target) || target.isSpectator()
+						|| eliminated.contains(target.getUUID()) || target.level() != botPlayer.level()
+						|| !botPlayer.level().hasChunkAt(target.blockPosition())
+						|| botPlayer.distanceToSqr(target) > targetRangeSquared
+						|| !botPlayer.hasLineOfSight(target)) {
+						continue;
+					}
+					double distance = botPlayer.distanceToSqr(target);
+					if (distance < bestDistance) {
+						bestDistance = distance;
+						selected = target.getName().getString();
+					}
+				}
+				if (selected != null) {
+					desiredByBot.put(bot.name, selected);
+				}
+			}
+			for (Bot bot : bots) {
+				String oldTarget = botAttackTargets.get(bot.name);
+				String newTarget = desiredByBot.get(bot.name);
+				if (oldTarget != null && !oldTarget.equalsIgnoreCase(newTarget == null ? "" : newTarget)) {
+					Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, commandSource.position());
+					CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.stopAttack);
+					botAttackTargets.remove(bot.name);
+				}
+				if (newTarget != null && !newTarget.equalsIgnoreCase(oldTarget == null ? "" : oldTarget)) {
+					Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, commandSource.position());
+					vars.put("target", newTarget);
+					int result = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.attack);
+					if (result > 0) {
+						botAttackTargets.put(bot.name, newTarget);
+					}
+				}
+			}
+			Set<String> removed = new HashSet<>(targetedPlayers);
 		removed.removeAll(eligible);
 		for (String target : removed) {
 			Map<String, String> vars = baseVars(cfg, ownerName, "", level, commandSource.position());
@@ -587,7 +635,7 @@ public final class CannonSession {
 					NullCannon.LOG.info("[NULL Cannon] removed soldier {} ({})", bot.name, r);
 				}
 			}
-			case 2 -> {
+				case 2 -> {
 				// 4) wipe tracked pearls, stray drops and the whole session state
 				for (Pearl pearl : pearls) {
 					if (!pearl.entity.isRemoved()) {
@@ -610,9 +658,10 @@ public final class CannonSession {
 						NullCannon.LOG.info("[NULL Cannon] teardown '{}' ({})", CommandRunner.apply(template, vars), r);
 					}
 				}
-				bots.clear();
-				eliminated.clear();
-				targetedPlayers.clear();
+					bots.clear();
+					eliminated.clear();
+					targetedPlayers.clear();
+					botAttackTargets.clear();
 			}
 			case 3 -> {
 				// 5) strictly the last step: the owner tells himself "done"
