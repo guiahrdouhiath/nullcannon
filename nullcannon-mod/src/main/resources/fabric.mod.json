@@ -3,7 +3,7 @@
 	"id": "${mod_id}",
 	"version": "${version}",
 	"name": "${mod_name}",
-	"description": "Server-side orbital ender-pearl NULL cannon. Drops a ring of ender pearls from Y+50, turns every landing into a VexBot NULL soldier (netherite, totem, buffs) and wipes the server except the owner. No client mod required: Bedrock players (Geyser + Hydraulic) are fully supported.",
+	"description": "Server-side orbital ender-pearl NULL cannon. Drops a fan of ender pearls from Y+50, turns every landing into a VexBot NULL soldier (netherite, totem, buffs). NULL is neutral to players until one attacks the army or the commander, and obeys chat orders such as null kill \"nick\" / нулл убейте «ник». No client mod required: Bedrock players (Geyser + Hydraulic) are fully supported.",
 	"authors": [
 		"al_cull"
 	],
@@ -15,6 +15,9 @@
 			"dev.nullcannon.NullCannon"
 		]
 	},
+	"mixins": [
+		"nullcannon.mixins.json"
+	],
 	"depends": {
 		"fabricloader": ">=0.20.1",
 		"minecraft": "~26.3",

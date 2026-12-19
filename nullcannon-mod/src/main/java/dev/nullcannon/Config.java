@@ -47,6 +47,8 @@ public final class Config {
 		public boolean abortIfOwnerOffline = true;
 		public double lootSweepRadius = 4.0;
 		public double targetVisibilityRange = 70.0;
+		/** true: soldiers ignore players until one attacks the commander or a soldier (default). */
+		public boolean neutralUntilAttacked = true;
 
 	public String namePrefix = "NULL_";
 	public int nameHexDigits = 8;
@@ -71,8 +73,9 @@ public final class Config {
 		public List<String> teardown = new ArrayList<>();
 		public String spawn = "execute in {dim} run vexbot spawn {name} {x} {y} {z}";
 		public String teamAddBot = "vexbot team create {team} addbot {name}";
-		public String attack = "vexbot attack playerName {target} botName {name}";
-		public String stopAttack = "vexbot attack stop botName {name}";
+		// VexBot 3.3.29 Brigadier tree: attack <botName> <playerName>, attack stop <botName>.
+		public String attack = "vexbot attack {name} {target}";
+		public String stopAttack = "vexbot attack stop {name}";
 		public String follow = "vexbot follow {name} {target}";
 		public String stopFollow = "vexbot follow {name} stop";
 		public String goTo = "vexbot goto {name} {target}";
@@ -113,12 +116,22 @@ public final class Config {
 					NullCannon.LOG.error("[NULL Cannon] config/nullcannon.json is broken, using defaults: {}", e.toString());
 					}
 				}
-				JsonObject commands = merged.getAsJsonObject("commands");
-				if (commands != null && commands.has("goToPosition")
-					&& "vexbot goto {name} pos {x} {y} {z}".equals(commands.get("goToPosition").getAsString())) {
-					commands.addProperty("goToPosition", "vexbot goto {name} {x} {y} {z}");
-					NullCannon.LOG.info("[NULL Cannon] migrated commands.goToPosition to VexBot 3.3.29 coordinate syntax");
-				}
+					JsonObject commands = merged.getAsJsonObject("commands");
+					if (commands != null && commands.has("goToPosition")
+						&& "vexbot goto {name} pos {x} {y} {z}".equals(commands.get("goToPosition").getAsString())) {
+						commands.addProperty("goToPosition", "vexbot goto {name} {x} {y} {z}");
+						NullCannon.LOG.info("[NULL Cannon] migrated commands.goToPosition to VexBot 3.3.29 coordinate syntax");
+					}
+					if (commands != null && commands.has("attack")
+						&& "vexbot attack playerName {target} botName {name}".equals(commands.get("attack").getAsString())) {
+						commands.addProperty("attack", "vexbot attack {name} {target}");
+						NullCannon.LOG.info("[NULL Cannon] migrated commands.attack to VexBot 3.3.29 syntax 'vexbot attack <bot> <player>'");
+					}
+					if (commands != null && commands.has("stopAttack")
+						&& "vexbot attack stop botName {name}".equals(commands.get("stopAttack").getAsString())) {
+						commands.addProperty("stopAttack", "vexbot attack stop {name}");
+						NullCannon.LOG.info("[NULL Cannon] migrated commands.stopAttack to VexBot 3.3.29 syntax 'vexbot attack stop <bot>'");
+					}
 				Config loaded = GSON.fromJson(merged, Config.class);
 			instance = loaded == null ? new Config() : loaded;
 			instance.sanitize();

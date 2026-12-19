@@ -62,10 +62,23 @@ public final class CannonManager {
 			return false;
 		}
 		boolean handled = false;
+		boolean own = false;
 		for (CannonSession session : List.copyOf(SESSIONS.values())) {
 			if (session.ownerUuid().equals(sender.getUUID())) {
-				handled |= session.handleCommanderCommand(server, message);
+				own = true;
+				CannonSession.Phase phase = session.phase();
+				if (phase != CannonSession.Phase.DONE && phase != CannonSession.Phase.FINISHING) {
+					handled |= session.handleCommanderCommand(server, message);
+				}
 			}
+		}
+		NullCannon.LOG.info("[NULL Cannon] chat order from {}: '{}' (handled={})", sender.getName().getString(), message, handled);
+		if (!handled) {
+			String reason = own
+				? "The army is busy with the cleanup. Wait for 'done'."
+				: "No active NULL army of yours. Run /nullcannon first, then cast the rod.";
+			sender.sendSystemMessage(net.minecraft.network.chat.Component.literal("[NULL] ").withStyle(net.minecraft.ChatFormatting.DARK_PURPLE)
+				.append(net.minecraft.network.chat.Component.literal(reason + " Commands: null kill \"nick\", null guard \"nick\", null neutral, null thanks.").withStyle(net.minecraft.ChatFormatting.GRAY)));
 		}
 		return handled;
 	}

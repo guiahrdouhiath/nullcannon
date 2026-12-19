@@ -38,14 +38,10 @@ public final class NullCannon implements ModInitializer {
 		});
 		ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, amount, protectedAmount, blocked) ->
 			CannonManager.onDamage(entity, source));
-		ServerMessageEvents.CHAT_MESSAGE.register((message, sender, type) -> {
-				String text = message.signedContent().trim();
-				if (text.regionMatches(true, 0, "нулл", 0, 4)) {
-					CannonManager.handleCommanderChat(sender.level().getServer(), sender, text.substring(4).trim());
-				} else if (text.regionMatches(true, 0, "null", 0, 4)) {
-					CannonManager.handleCommanderChat(sender.level().getServer(), sender, text.substring(4).trim());
-				}
-		});
+		// Fallback only: the raw chat packet is handled by dev.nullcannon.mixin.ServerGamePacketListenerImplMixin,
+		// which works even when chat decorators or other chat mods block CHAT_MESSAGE. CommanderChat de-duplicates.
+		ServerMessageEvents.CHAT_MESSAGE.register((message, sender, type) ->
+			CommanderChat.onBroadcastChat(sender, message.signedContent()));
 		ServerLifecycleEvents.SERVER_STARTED.register(server -> Config.load());
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> CannonManager.shutdown());
 		LOG.info("[NULL Cannon] loaded (server side only)");

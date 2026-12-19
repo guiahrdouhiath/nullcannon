@@ -73,17 +73,23 @@ public final class CannonSession {
 	private final List<Bot> bots = new ArrayList<>();
 		private final Set<UUID> eliminated = new HashSet<>();
 		private final Set<String> targetedPlayers = new HashSet<>();
+		/** Players who hit the commander or a NULL soldier first; they lose their neutral status. */
+		private final Map<UUID, String> hostilePlayers = new java.util.LinkedHashMap<>();
 		private final Map<String, String> botAttackTargets = new HashMap<>();
 		private final Map<String, String> botFollowTargets = new HashMap<>();
 		private int spawnFailures;
 	private long lastTargetSyncTick = Long.MIN_VALUE;
-	private Order order = Order.HUNT;
+	private Order order;
 	private String orderTarget;
-		private UUID orderTargetUuid;
-		private boolean targetDoneSent;
+			private UUID orderTargetUuid;
+			private boolean targetDoneSent;
 
 	private enum Order {
-		HUNT, GUARD, KILL, FOLLOW, APPROACH, RETREAT, HOLD
+		/** Neutral: players are ignored until they attack the commander or a soldier. */
+		NEUTRAL,
+		/** Hunt every eligible player (null "destroy everyone"). */
+		HUNT,
+		GUARD, KILL, FOLLOW, APPROACH, RETREAT, HOLD
 	}
 
 	// FINISHING
@@ -96,6 +102,7 @@ public final class CannonSession {
 		this.test = test;
 		this.startedAt = now;
 		this.phaseSince = now;
+		this.order = Config.get().neutralUntilAttacked ? Order.NEUTRAL : Order.HUNT;
 	}
 
 	public UUID ownerUuid() {
@@ -395,66 +402,141 @@ public final class CannonSession {
 	}
 
 	public boolean handleCommanderCommand(MinecraftServer server, String raw) {
-		String command = stripQuotes(raw.trim());
-		if (command.isEmpty()) return false;
-		String lower = command.toLowerCase(java.util.Locale.ROOT);
-		if (lower.equals("спасибо") || lower.equals("thanks")) {
+		java.util.List<String> tokens = CommanderChat.tokenize(stripQuotes(raw.strip()));
+		if (tokens.isEmpty()) return false;
+		String verb = tokens.get(0).toLowerCase(java.util.Locale.ROOT);
+		String joined = CommanderChat.joinLower(tokens, 0);
+
+		if (joined.equals("спасибо") || joined.equals("спс") || joined.equals("thanks") || joined.equals("thank you") || joined.equals("thx")) {
 			server.getPlayerList().broadcastSystemMessage(Component.literal("[NULL] Commander dismissed the army."), false);
 			finish(server, "commander thanks", server.getTickCount());
 			return true;
 		}
-		if (lower.equals("уничтожьте всех") || lower.equals("destroy everyone")) {
-			order = Order.HUNT;
-			orderTarget = null;
-			orderTargetUuid = null;
+		if (joined.equals("нейтрально") || joined.equals("нейтральный") || joined.equals("нейтрален") || joined.equals("нейтралитет")
+			|| joined.equals("neutral") || joined.equals("neutral mode") || joined.equals("passive")) {
+			switchTo(server, Order.NEUTRAL, null);
+			commanderMessage(server, "Order accepted: neutral. NULL ignores players until one attacks the army or you.");
+			return true;
+		}
+		if (joined.equals("никого не трогать") || joined.equals("никого") || joined.equals("стойте смирно") || joined.equals("стойте")
+			|| joined.equals("стой") || joined.equals("hold position") || joined.equals("hold") || joined.equals("ignore everyone")) {
+			switchTo(server, Order.HOLD, null);
+			commanderMessage(server, "Order accepted: hold position. Players are ignored.");
+			return true;
+		}
+		if (joined.equals("уничтожьте всех") || joined.equals("убейте всех") || joined.equals("атакуйте всех") || joined.equals("всех")
+			|| joined.equals("destroy everyone") || joined.equals("kill everyone") || joined.equals("attack everyone") || joined.equals("kill all")) {
+			switchTo(server, Order.HUNT, null);
 			commanderMessage(server, "Order accepted: destroy everyone.");
 			return true;
 		}
-		if (lower.equals("никого не трогать") || lower.equals("ignore everyone")
-			|| lower.equals("стойте смирно") || lower.equals("hold position")) {
-			order = Order.HOLD;
-			orderTarget = null;
-			orderTargetUuid = null;
-			stopAll(server);
-			commanderMessage(server, "Order accepted: hold position.");
-			return true;
-		}
-		if (lower.equals("следуйте за мной") || lower.equals("follow me")) {
+		if (joined.equals("следуйте за мной") || joined.equals("следуй за мной") || joined.equals("за мной")
+			|| joined.equals("follow me") || joined.equals("follow")) {
 			ServerPlayer commander = owner(server);
 			if (commander == null) return false;
-			order = Order.FOLLOW;
-			orderTarget = commander.getName().getString();
-			orderTargetUuid = commander.getUUID();
-			commanderMessage(server, "Order accepted: " + command + ".");
+			switchTo(server, Order.FOLLOW, commander);
+			commanderMessage(server, "Order accepted: follow me.");
 			return true;
 		}
-		String[] split = command.split("\\s+", 2);
-		if (split.length < 2) return false;
-		String verb = split[0].toLowerCase(java.util.Locale.ROOT);
-		String targetName = stripQuotes(split[1].trim());
+		if (joined.equals("помощь") || joined.equals("команды") || joined.equals("help") || joined.equals("commands")) {
+			sendHelp(server);
+			return true;
+		}
+		if (tokens.size() < 2) {
+			unknownCommand(server, joined);
+			return true;
+		}
+
+		Order next;
+		if (verb.equals("охраняйте") || verb.equals("охраняй") || verb.equals("охрана") || verb.equals("guard") || verb.equals("protect")) {
+			next = Order.GUARD;
+		} else if (verb.equals("убейте") || verb.equals("убей") || verb.equals("убить") || verb.equals("атакуйте") || verb.equals("атакуй")
+			|| verb.equals("kill") || verb.equals("attack") || verb.equals("hit")) {
+			next = Order.KILL;
+		} else if (verb.equals("к") || verb.equals("to")) {
+			next = Order.APPROACH;
+		} else if (verb.equals("от") || verb.equals("from")) {
+			next = Order.RETREAT;
+		} else if (verb.equals("следуйте") || verb.equals("следуй") || verb.equals("follow") || verb.equals("за")) {
+			next = Order.FOLLOW;
+		} else {
+			unknownCommand(server, joined);
+			return true;
+		}
+		int targetFrom = 1;
+		if (tokens.size() > 2 && (next == Order.FOLLOW || next == Order.GUARD)
+			&& (tokens.get(1).equalsIgnoreCase("за") || tokens.get(1).equalsIgnoreCase("for"))) {
+			// "следуйте за Nick" / "follow for Nick"
+			targetFrom = 2;
+		}
+		String targetName = String.join(" ", tokens.subList(targetFrom, tokens.size()));
 		ServerPlayer target = server.getPlayerList().getPlayerByName(targetName);
 		if (target == null) {
-			commanderMessage(server, "Target is not online or not loaded: " + targetName);
+			commanderMessage(server, "Player '" + targetName + "' is not online.");
 			return true;
 		}
-		if (verb.equals("охраняйте") || verb.equals("guard")) {
-			order = Order.GUARD;
-		} else if (verb.equals("убейте") || verb.equals("kill")) {
-			order = Order.KILL;
-		} else if (verb.equals("к") || verb.equals("to")) {
-			order = Order.APPROACH;
-			teleportCircle(server, target);
-		} else if (verb.equals("от") || verb.equals("from")) {
-			order = Order.RETREAT;
-		} else if (verb.equals("следуйте") || verb.equals("follow")) {
-			order = Order.FOLLOW;
-		} else {
-			return false;
+		if (target.getUUID().equals(ownerUuid)) {
+			if (next == Order.FOLLOW) {
+				switchTo(server, Order.FOLLOW, target);
+				commanderMessage(server, "Order accepted: follow me.");
+			} else {
+				commanderMessage(server, "NULL never targets its own commander.");
+			}
+			return true;
 		}
-		orderTarget = target.getName().getString();
-		orderTargetUuid = target.getUUID();
-		commanderMessage(server, "Order accepted: " + command + ".");
+		switchTo(server, next, target);
+		if (next == Order.APPROACH) {
+			teleportCircle(server, target);
+		}
+		commanderMessage(server, "Order accepted: " + orderName(next) + " " + target.getName().getString() + ".");
 		return true;
+	}
+
+	private static String orderName(Order order) {
+		return switch (order) {
+			case GUARD -> "guard";
+			case KILL -> "kill";
+			case APPROACH -> "to";
+			case RETREAT -> "from";
+			case FOLLOW -> "follow";
+			case NEUTRAL -> "neutral";
+			case HUNT -> "destroy everyone";
+			case HOLD -> "hold position";
+		};
+	}
+
+	/** Switches the order, drops stale targets and re-synchronises the VexBot target list on the next tick. */
+	private void switchTo(MinecraftServer server, Order next, ServerPlayer target) {
+		order = next;
+		orderTarget = target == null ? null : target.getName().getString();
+		orderTargetUuid = target == null ? null : target.getUUID();
+		if (next == Order.HOLD || next == Order.NEUTRAL) {
+			stopAll(server);
+		}
+		lastTargetSyncTick = Long.MIN_VALUE;
+		NullCannon.LOG.info("[NULL Cannon] {} : order {} (target {})", ownerName, next, orderTarget);
+	}
+
+	private void unknownCommand(MinecraftServer server, String command) {
+		commanderMessage(server, "Unknown order: " + command + ".");
+		sendHelp(server);
+	}
+
+	private void sendHelp(MinecraftServer server) {
+		String[] lines = {
+			"Orders (without slash):",
+			"  null kill \"nick\" / нулл убейте «ник»",
+			"  null guard \"nick\" / нулл охраняйте «ник»",
+			"  null follow \"nick\" / нулл следуйте «ник»",
+			"  null to \"nick\" / нулл к «ник», null from \"nick\" / нулл от «ник»",
+			"  null neutral / нулл нейтрально - ignore players until attacked",
+			"  null destroy everyone / нулл уничтожьте всех",
+			"  null hold position / нулл стойте смирно",
+			"  null thanks / нулл спасибо - withdraw the army"
+		};
+		for (String line : lines) {
+			commanderMessage(server, line);
+		}
 	}
 
 	private static String stripQuotes(String value) {
@@ -465,13 +547,28 @@ public final class CannonSession {
 		return value;
 	}
 
+	/**
+	 * A player who damages the commander or a session soldier first becomes hostile: from then on the army
+	 * treats them as a target even in neutral mode. Players who never attack stay ignored.
+	 */
 	public void onDamage(LivingEntity victim, DamageSource source) {
 		if (!victim.getUUID().equals(ownerUuid) && !isSessionBot(victim)) return;
-		if (!(source.getEntity() instanceof ServerPlayer attacker) || attacker.getUUID().equals(ownerUuid)) return;
-		order = Order.KILL;
-		orderTarget = attacker.getName().getString();
-		orderTargetUuid = attacker.getUUID();
-		NullCannon.LOG.info("[NULL Cannon] army of {} retaliates against {}", ownerName, orderTarget);
+		if (!(source.getEntity() instanceof ServerPlayer attacker)) return;
+		if (attacker.getUUID().equals(ownerUuid) || isSessionBot(attacker) || attacker.isSpectator()) return;
+		String name = attacker.getName().getString();
+		boolean first = !hostilePlayers.containsKey(attacker.getUUID());
+		hostilePlayers.put(attacker.getUUID(), name);
+		lastTargetSyncTick = Long.MIN_VALUE;
+		if (first) {
+			NullCannon.LOG.info("[NULL Cannon] {} attacked the army of {} - now hostile", name, ownerName);
+			MinecraftServer server = attacker.level().getServer();
+			if (server != null) {
+				commanderMessage(server, name + " attacked the army. Retaliation engaged against " + name + ".");
+				if (order == Order.HOLD) {
+					commanderMessage(server, "NULL stays on hold; send null neutral to fight back.");
+				}
+			}
+		}
 	}
 
 	private void commanderMessage(MinecraftServer server, String text) {
@@ -510,16 +607,12 @@ public final class CannonSession {
 	private void tickTargeting(MinecraftServer server, long now) {
 		// VexBot has no command-level visibility/loaded-chunk filter. Keep its
 		// specific target list synchronized with the server's actual player view.
-		if (order == Order.HOLD) {
-			return;
-		}
 		if (lastTargetSyncTick != Long.MIN_VALUE && now - lastTargetSyncTick < 10L) {
 			return;
 		}
 		lastTargetSyncTick = now;
 
 		Config cfg = Config.get();
-		double targetRangeSquared = cfg.targetVisibilityRange * cfg.targetVisibilityRange;
 		ServerPlayer commandSource = null;
 		Set<String> eligible = new HashSet<>();
 		for (Bot bot : bots) {
@@ -531,53 +624,47 @@ public final class CannonSession {
 				commandSource = botPlayer;
 			}
 			for (ServerPlayer target : server.getPlayerList().getPlayers()) {
-					if (target.getUUID().equals(ownerUuid) || isSessionBot(target) || target.isSpectator()
-						|| eliminated.contains(target.getUUID()) || target.level() != botPlayer.level()
-						|| !botPlayer.level().hasChunkAt(target.blockPosition())
-						|| botPlayer.distanceToSqr(target) > targetRangeSquared) {
-						continue;
-					}
-					if (orderTargetUuid != null && order != Order.HUNT && !target.getUUID().equals(orderTargetUuid)) continue;
+				if (isEligibleTarget(target, botPlayer, cfg) && mayTarget(target)) {
 					eligible.add(target.getName().getString());
+				}
 			}
 		}
 		if (commandSource == null) {
 			return;
 		}
 
-			ServerLevel level = (ServerLevel) commandSource.level();
-			Map<String, ServerPlayer> desiredByBot = new HashMap<>();
-			for (Bot bot : bots) {
-				ServerPlayer botPlayer = onlineBot(server, bot);
-				if (botPlayer == null || bot.failed || !bot.equipped) {
-					continue;
-				}
-				ServerPlayer selected = null;
-				double bestDistance = Double.MAX_VALUE;
+		ServerLevel level = (ServerLevel) commandSource.level();
+		Map<String, ServerPlayer> desiredByBot = new HashMap<>();
+		for (Bot bot : bots) {
+			ServerPlayer botPlayer = onlineBot(server, bot);
+			if (botPlayer == null || bot.failed || !bot.equipped) {
+				continue;
+			}
+			ServerPlayer selected = null;
+			double bestDistance = Double.MAX_VALUE;
 				for (ServerPlayer target : server.getPlayerList().getPlayers()) {
-					if (target.getUUID().equals(ownerUuid) || isSessionBot(target) || target.isSpectator()
-						|| eliminated.contains(target.getUUID()) || target.level() != botPlayer.level()
-						|| !botPlayer.level().hasChunkAt(target.blockPosition())
-						|| botPlayer.distanceToSqr(target) > targetRangeSquared) {
+					boolean followOwner = order == Order.FOLLOW && target.getUUID().equals(ownerUuid)
+						&& target.level() == botPlayer.level() && botPlayer.level().hasChunkAt(target.blockPosition());
+					if ((!isEligibleTarget(target, botPlayer, cfg) && !followOwner) || !mayTarget(target)) {
 						continue;
 					}
-					if (orderTargetUuid != null && order != Order.HUNT && !target.getUUID().equals(orderTargetUuid)) continue;
-					double distance = botPlayer.distanceToSqr(target);
-					if (distance < bestDistance) {
-						bestDistance = distance;
-						selected = target;
-					}
-				}
-				if (selected != null) {
-					desiredByBot.put(bot.name, selected);
+				double distance = botPlayer.distanceToSqr(target);
+				if (distance < bestDistance) {
+					bestDistance = distance;
+					selected = target;
 				}
 			}
-			for (Bot bot : bots) {
+			if (selected != null) {
+				desiredByBot.put(bot.name, selected);
+			}
+		}
+				for (Bot bot : bots) {
 				String oldTarget = botAttackTargets.get(bot.name);
-				String oldFollowTarget = botFollowTargets.get(bot.name);
-				ServerPlayer selectedTarget = desiredByBot.get(bot.name);
-				String newTarget = selectedTarget == null ? null : selectedTarget.getName().getString();
-				if (oldTarget != null && !oldTarget.equalsIgnoreCase(newTarget == null ? "" : newTarget)) {
+					String oldFollowTarget = botFollowTargets.get(bot.name);
+					ServerPlayer selectedTarget = desiredByBot.get(bot.name);
+					String newTarget = selectedTarget == null ? null : selectedTarget.getName().getString();
+					boolean attack = selectedTarget != null && attacksTarget(selectedTarget);
+					if (oldTarget != null && (!oldTarget.equalsIgnoreCase(newTarget == null ? "" : newTarget) || !attack)) {
 					Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, commandSource.position());
 					CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.stopAttack);
 					botAttackTargets.remove(bot.name);
@@ -587,33 +674,49 @@ public final class CannonSession {
 						CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.stopGoTo);
 					botFollowTargets.remove(bot.name);
 				}
-				if (newTarget != null) {
-					Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, commandSource.position());
-					vars.put("target", newTarget);
-					vars.put("x", CommandRunner.coord(selectedTarget.getX()));
-					vars.put("y", CommandRunner.coord(selectedTarget.getY()));
-					vars.put("z", CommandRunner.coord(selectedTarget.getZ()));
-					int moveResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.goToPosition);
+					if (newTarget != null) {
+						Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, commandSource.position());
+						vars.put("target", newTarget);
+							double destinationX = selectedTarget.getX();
+						double destinationY = selectedTarget.getY();
+						double destinationZ = selectedTarget.getZ();
+						if (order == Order.RETREAT && !attack) {
+							ServerPlayer botPlayer = onlineBot(server, bot);
+							if (botPlayer != null) {
+								double dx = botPlayer.getX() - selectedTarget.getX();
+								double dz = botPlayer.getZ() - selectedTarget.getZ();
+								if (dx * dx + dz * dz < 0.0001) dx = 1.0;
+								double length = Math.sqrt(dx * dx + dz * dz);
+								destinationX = botPlayer.getX() + dx / length * 16.0;
+								destinationY = botPlayer.getY();
+								destinationZ = botPlayer.getZ() + dz / length * 16.0;
+							}
+						}
+						vars.put("x", CommandRunner.coord(destinationX));
+						vars.put("y", CommandRunner.coord(destinationY));
+						vars.put("z", CommandRunner.coord(destinationZ));
+						int moveResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.goToPosition);
 					if (moveResult > 0) {
 						botFollowTargets.put(bot.name, newTarget);
 						} else {
 							NullCannon.LOG.warn("[NULL Cannon] goto position for {} -> {} returned {}", bot.name, newTarget, moveResult);
 						}
-						// VexBot may accept an attack command during fake-player warmup
-						// without starting combat. Re-send it on every sync tick while
-						// the target remains selected instead of issuing it only once.
-						int attackResult = order == Order.GUARD || order == Order.FOLLOW || order == Order.APPROACH
-							? 1 : CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.attack);
-						if (attackResult > 0) {
-							botAttackTargets.put(bot.name, newTarget);
-						} else {
-							NullCannon.LOG.warn("[NULL Cannon] attack for {} -> {} returned {}", bot.name, newTarget, attackResult);
+							// VexBot may accept an attack command during fake-player warmup
+							// without starting combat. Re-send it on every sync tick while
+							// the target remains selected instead of issuing it only once.
+								int attackResult = attack ? CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.attack) : 1;
+							if (attack && attackResult > 0) {
+								botAttackTargets.put(bot.name, newTarget);
+							} else if (attack) {
+								NullCannon.LOG.warn("[NULL Cannon] attack for {} -> {} returned {}", bot.name, newTarget, attackResult);
+							} else {
+								botAttackTargets.remove(bot.name);
+							}
+							if (!newTarget.equalsIgnoreCase(oldTarget == null ? "" : oldTarget)) {
+								NullCannon.LOG.info("[NULL Cannon] {} selected target {} (goto={}, attack={})", bot.name, newTarget, moveResult, attackResult);
+							}
 						}
-						if (!newTarget.equalsIgnoreCase(oldTarget == null ? "" : oldTarget)) {
-							NullCannon.LOG.info("[NULL Cannon] {} selected target {} (goto={}, attack={})", bot.name, newTarget, moveResult, attackResult);
-						}
-					}
-			}
+				}
 			Set<String> removed = new HashSet<>(targetedPlayers);
 		removed.removeAll(eligible);
 		for (String target : removed) {
@@ -630,12 +733,41 @@ public final class CannonSession {
 		for (String target : added) {
 			Map<String, String> vars = baseVars(cfg, ownerName, "", level, commandSource.position());
 			vars.put("target", target);
-			int result = CommandRunner.run(server, level, commandSource.position(), vars,
-				"vexbot team {team} targets add {target}");
-			if (result > 0) {
-				targetedPlayers.add(target);
+				int result = CommandRunner.run(server, level, commandSource.position(), vars,
+					"vexbot team {team} targets add {target}");
+				if (result > 0) {
+					targetedPlayers.add(target);
+				}
 			}
 		}
+
+	/** A visible, loaded, still-eligible player (owner, soldiers, spectators and dead players never qualify). */
+	private boolean isEligibleTarget(ServerPlayer target, ServerPlayer botPlayer, Config cfg) {
+		double range = cfg.targetVisibilityRange;
+		return !target.getUUID().equals(ownerUuid) && !isSessionBot(target) && !target.isSpectator()
+			&& !eliminated.contains(target.getUUID()) && target.level() == botPlayer.level()
+			&& botPlayer.level().hasChunkAt(target.blockPosition())
+			&& botPlayer.distanceToSqr(target) <= range * range;
+	}
+
+	/** Whether the current order lets NULL consider this player at all. */
+	private boolean mayTarget(ServerPlayer player) {
+		boolean hostile = hostilePlayers.containsKey(player.getUUID());
+		return switch (order) {
+			case HOLD -> false;
+			case NEUTRAL -> hostile;
+			case HUNT -> true;
+			case KILL, GUARD, FOLLOW, APPROACH, RETREAT ->
+				hostile || (orderTargetUuid != null && orderTargetUuid.equals(player.getUUID()));
+		};
+	}
+
+	/** Whether NULL may hit this player: everyone under "kill"/"destroy everyone", hostiles always. */
+	private boolean attacksTarget(ServerPlayer player) {
+		if (order == Order.KILL || order == Order.HUNT) {
+			return true;
+		}
+		return hostilePlayers.containsKey(player.getUUID());
 	}
 
 	private static boolean hasGeometricLineOfSight(ServerPlayer bot, ServerPlayer target) {
@@ -863,6 +995,7 @@ public final class CannonSession {
 				bots.clear();
 				eliminated.clear();
 				targetedPlayers.clear();
+				hostilePlayers.clear();
 				botAttackTargets.clear();
 				botFollowTargets.clear();
 			}

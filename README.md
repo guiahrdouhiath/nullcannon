@@ -18,7 +18,7 @@ Because everything happens on the server with plain vanilla items, sounds and pa
 2. The operator casts the rod. The mod remembers the bobber (cast and reel are detected on the server tick, which works for Java and Bedrock alike). When the bobber is reeled in, lands or is replaced, the cannon fires at the bobber position.
 3. A radial fan of **25 ender pearls** (1 in `/nullcannon test`) is created on a single launch point directly above the target at `Y + 50`, tracked by UUID every server tick. From that common point the pearls fan outward and downward in separate radial directions toward a **35-block radius** landing circle (70-block diameter); they do not start from a large orbital ring.
 4. At every landing the mod runs VexBot's `vexbot spawn` for one soldier with an ordinary canonical scrambled NULL name from the Minor Characters: NULL list, for example `0234jkska029kz` or `SPF2UroSG`, then adds it to a VexBot team, gives it full enchanted netherite armor, a netherite sword, a totem of undying and buffs.
-5. The team is set to `targets mode specific` with the owner on its roster. When a target enters the verified server-side visibility filter, the mod repeatedly uses VexBot's confirmed `vexbot goto <bot> <x> <y> <z>` command with the target's current coordinates every 10 ticks, together with `vexbot attack playerName <target> botName <bot>` for combat, so bots actively move toward the selected player instead of merely hitting a nearby player. Every 10 ticks the mod synchronizes only online players that are in the bot's same loaded chunk area, within the configurable `targetVisibilityRange` (70 blocks by default) and in the bot's loaded chunk area. Owners, session bots, spectators, eliminated players, other dimensions and unloaded/out-of-range players are removed from the target list; VexBot receives the target and handles navigation around terrain. VexBot's own confirmed `attackrange` command remains at its 64-block maximum. The first target sync is performed immediately after the first equipped soldier becomes available; the mod sets the VexBot global `autotarget`, `targetplayers` and `targetbots` settings during a session so the bots actually hunt (VexBot keeps bots idle otherwise) and restores them afterwards.
+5. The team is set to `targets mode specific` with the owner on its roster. By default, `neutralUntilAttacked` makes NULL ignore players until one damages the commander or a soldier. When a target enters the verified server-side visibility filter, the mod repeatedly uses VexBot's confirmed `vexbot goto <bot> <x> <y> <z>` command with the target's current coordinates every 10 ticks, together with `vexbot attack <bot> <target>` for combat. Every 10 ticks the mod synchronizes only online players that are in the bot's same loaded chunk area, within the configurable `targetVisibilityRange` (70 blocks by default) and in the bot's loaded chunk area. Owners, session bots, spectators, eliminated players, other dimensions and unloaded/out-of-range players are removed from the target list; VexBot receives the target and handles navigation around terrain. VexBot's own confirmed `attackrange` command remains at its 64-block maximum. The first target sync is performed immediately after the first equipped soldier becomes available; the mod sets the VexBot global `autotarget`, `targetplayers` and `targetbots` settings during a session and restores them afterwards.
 6. The session ends when every target player is dead (checked through the server death event, not by scanning entities), when the owner runs `/nullcannon stop`, when the owner loses the control totem, when the owner leaves the server, or on a configurable timeout. `/nullcannon test` ends after the target is destroyed, or after the configurable safety timeout (60 seconds by default).
 
 ### Cleanup (strict order)
@@ -42,7 +42,7 @@ Because everything happens on the server with plain vanilla items, sounds and pa
 
 ### Commander chat control
 
-Only the commander who owns the active session may issue these commands. Every OP is a commander. Commands are sent without `/`, using `null "command"` or `нулл «команда»`:
+Only the OP who owns the active session may issue these commands. Send them without `/`, using `null "command"` or `нулл «команда»`:
 
 * `null guard "nick"` / `нулл охраняйте «ник»`
 * `null kill "nick"` / `нулл убейте «ник»`
@@ -52,15 +52,16 @@ Only the commander who owns the active session may issue these commands. Every O
 * `null follow "nick"` / `нулл следуйте «ник»`
 * `null destroy everyone` / `нулл уничтожьте всех`
 * `null ignore everyone` / `нулл никого не трогать`
+* `null neutral` / `нулл нейтрально` — ignores players until one attacks the commander or a NULL soldier
 * `null hold position` / `нулл стойте смирно`
 
-NULL always attacks monsters, ignores neutral and non-monster entities, and the whole army retaliates when the commander or a NULL soldier is damaged.
+By default, NULL is neutral to players: it ignores them until one attacks the commander or a NULL soldier, then the army retaliates. `null neutral` restores this behavior after another order. Monster targeting follows VexBot's configured behavior.
 
 After a target dies, the soldiers remain in the world and the commander receives a private `done` message. They leave only after the commander sends `null "thanks"` / `нулл «спасибо»`.
 
 ### Installation
 
-1. Download `nullcannon-1.3.17.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
+1. Download `nullcannon-1.3.18.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
 2. The server needs Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 and VexBot 3.3.29+mc26.3 in `mods/` as well.
 3. Set `pause-when-empty-seconds=0` in `server.properties` (a paused server never places bots).
 4. Start the server once. `config/nullcannon.json` is created next to the other mods' configs; edit it, then `/nullcannon reload`.
@@ -85,6 +86,7 @@ After a target dies, the soldiers remain in the world and the commander receives
 | `abortIfOwnerOffline` | `true` | Finish the session when the owner disconnects |
 | `lootSweepRadius` | `4.0` | Radius used to delete dropped items around a soldier and the retreat point |
 | `targetVisibilityRange` | `70.0` | Maximum server-side distance for adding a loaded player to the VexBot target list; editable without rebuilding |
+| `neutralUntilAttacked` | `true` | Ignore players until they damage the commander or a NULL soldier |
 | `namePrefix` / `nameHexDigits` | `NULL_` / `8` | Legacy compatibility fields; this release never generates a random fallback name |
 | `testUseTeamTargeting` | `true` | Legacy compatibility key; `/nullcannon test` always uses the real team targeting/movement/attack path |
 | `testAutoFinishTicks` | `1200` | Test safety timeout; values from old configs below 1200 ticks are raised to 1200 |
@@ -105,12 +107,13 @@ The command tree was dumped from Brigadier (`vexbot` root) and checked against t
 | `vexbot team create <team> addbot <bot>` | `team create teamName addbot bot <bot>` | yes |
 | `vexbot team <team> targets mode <none\|all\|specific\|teams>` | `team teamName targets mode mode <mode>` | yes; this mod uses `specific` and synchronizes targets itself |
 | `vexbot team <team> targets add/remove <player>` | `team teamName targets add/remove player <player>` | command verified in the local VexBot 3.3.29 JAR; new radius/filter server test pending |
+| `vexbot attack <bot> <player>` / `vexbot attack stop <bot>` | `attack <botName> <playerName>` / `attack stop <botName>` | verified in the local VexBot 3.3.29 bytecode |
 | `vexbot team <team> settings <setting> <value>` | `team teamName settings setting <setting> value <value>` | yes, including confirmed `attackrange 64` |
 | `vexbot settings <setting> <value>` (global) | `settings setting <setting> value <value>` | yes: `autotarget`, `targetplayers`, `targetbots`, `gamelogs` |
 | `vexbot kill <name>` | `kill name <name>` | yes, drops the inventory, so we `clear` first |
 | `vexbot list`, `vexbot team list`, `vexbot team <team> members list`, `vexbot team <team> targets list` | same tree | used for manual verification |
 
-Also present but not used: `vexbot givekit <kit> [player]`, `vexbot team <team> spawn name pos kit <kit>`, `vexbot team <team> massspawn ...`, `vexbot playstyle ...`, `vexbot movement freeze/unfreeze`. This release uses the confirmed coordinate navigation command `vexbot goto <bot> <x> <y> <z>` and refreshes it every 10 ticks; `vexbot goto <bot> stop` is used for cleanup. the attack commands are issued alongside them because the specific-target list alone did not reliably start pursuit in this VexBot build. Legacy aliases such as `vexbot teamsettings <team> <setting> <value>` exist (`LegacyCommands.rewrite`); they only work through VexBot's own rewrite path, so the mod uses the native `vexbot team <team> settings ...` form.
+Also present but not used: `vexbot givekit <kit> [player]`, `vexbot team <team> spawn name pos kit <kit>`, `vexbot team <team> massspawn ...`, `vexbot playstyle ...`, `vexbot movement freeze/unfreeze`. This release uses the confirmed coordinate navigation command `vexbot goto <bot> <x> <y> <z>` and refreshes it every 10 ticks; `vexbot goto <bot> stop` is used for cleanup. Attacks use `vexbot attack <bot> <player>` and the stop form is `vexbot attack stop <bot>`. Legacy aliases such as `vexbot teamsettings <team> <setting> <value>` exist (`LegacyCommands.rewrite`); they only work through VexBot's own rewrite path, so the mod uses the native `vexbot team <team> settings ...` form.
 
 Vanilla commands used: `item replace entity <bot> armor.<slot> with <item>[enchantments] 1`, `item replace entity <bot> weapon.mainhand|weapon.offhand with ...`, `effect give <bot> <effect> <seconds> <amplifier> true`, `clear <bot>`, `execute in <dim> run tp <bot> <x> <y> <z>`, `execute as <owner> run msg @s done`.
 
@@ -121,19 +124,20 @@ Requirements: JDK 25. Minecraft 26.3 is shipped unobfuscated, so the build uses 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# result: nullcannon-mod/build/libs/nullcannon-1.3.17.jar
+# result: nullcannon-mod/build/libs/nullcannon-1.3.18.jar
 ```
 
 (Windows: `gradlew.bat build`. The Gradle wrapper downloads Gradle 9.9.4, Minecraft 26.3 and Fabric API from the Fabric/Mojang Maven repositories.)
 
 ### Test checklist
 
-1. **Clean start.** Put the jar in `mods/` and start the server. `latest.log` shows `nullcannon 1.3.17`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces.
+1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 1.3.18`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces.
 2. **`/nullcannon test`.** As an OP run `/nullcannon test`, cast the rod and reel it in while another player is nearby and visible. Expect: the rod is used up, 1 pearl drops from Y+50, a soldier with an ordinary scrambled NULL name from the documented pool spawns and gets netherite and a totem, then the same targeting path as a real shot issues movement and attack commands. After the target is destroyed (or after the 60-second safety timeout), the full cleanup runs, the soldier is gone from `vexbot list` and `done` arrives last.
 3. **Full drop.** `/nullcannon` and fire once: 25 pearls, 25 soldiers. `vexbot team <team> targets list` shows `mode = specific`; a nearby loaded player is added, while the owner, soldiers and distant/unloaded players are not. The radius-35 / diameter-70 trajectory and this new target filter still need a fresh live-server run; the previous live test covered the Bedrock connection and the earlier radius-75 build.
 4. **Control totem loss.** During a session run `clear <owner>` (or throw the totem away). The session logs `control totem lost`, performs the full cleanup and sends `done`.
 5. **No loot.** After `done`, `vexbot list` does not show any session bot and there are no dropped items near the retreat point (`/execute if entity @e[type=item,distance=..5]` around `0 300 0`).
 6. **Settings restored.** After a finished session `vexbot settings autotarget` and `vexbot settings targetbots` show `off` again (see `teardown`).
+7. **Chat orders and neutral behavior.** During an active session, send `null neutral` without a slash and verify that players are ignored until one damages the commander or a NULL soldier; then verify that the attacker is targeted. Also check a targeted command such as `null kill "Nick"` with a case-sensitive player name.
 
 ### Notes and limits
 
@@ -167,7 +171,7 @@ cd nullcannon-mod
 2. Оператор забрасывает удочку. Мод запоминает поплавок на серверном тике (заброс и сматывание одинаково видны для Java и Bedrock). Когда поплавок смотан, упал или заменён, пушка стреляет в его позицию.
 3. Все **25 эндер-жемчугов** (1 в `/nullcannon test`) появляются в одной точке прямо над местом удара удочкой на высоте `Y + 50`, каждая отслеживается по UUID каждый тик. Оттуда они сразу расходятся веером наружу и вниз по разным радиальным направлениям к окружности радиусом **35 блоков** — то есть диаметром 70 блоков; они больше не стартуют с большой орбитальной окружности.
 4. В точке приземления мод вызывает `vexbot spawn` для одного солдата с обычным каноническим scrambled-ником NULL из списка Minor Characters: NULL, например `0234jkska029kz` или `SPF2UroSG`, добавляет его в команду VexBot и выдаёт полный зачарованный незерит, незеритовый меч, тотем и баффы.
-5. Команде выставляется `targets mode specific`, владелец добавлен в её ростер. Когда игрок проходит серверный фильтр доступности цели, мод автоматически мигрирует старый шаблон конфигурации и каждые 10 тиков вызывает подтверждённую команду VexBot `vexbot goto <bot> <x> <y> <z>` с текущими координатами цели и одновременно `vexbot attack playerName <target> botName <bot>` для боя, чтобы боты действительно шли к цели, а не только били подошедшего игрока. Каждые 10 тиков мод синхронизирует только онлайн-игроков, находящихся с ботом в одной загруженной области чанков, в пределах настраиваемого `targetVisibilityRange` (по умолчанию 70 блоков) и в загруженной области чанков бота. Владелец, боты сессии, зрители, уже устранённые игроки, игроки в другом измерении или вне загрузки/дистанции удаляются из списка целей; навигацию вокруг terrain после назначения цели выполняет сам VexBot. Собственный подтверждённый предел команды VexBot `attackrange` остаётся равным 64 блокам. Первый sync целей выполняется сразу после появления экипированного солдата; на время сессии мод включает глобальные настройки VexBot `autotarget`, `targetplayers` и `targetbots` (иначе боты стоят на месте) и восстанавливает их в конце.
+5. Команде выставляется `targets mode specific`, владелец добавлен в её ростер. По умолчанию `neutralUntilAttacked` делает NULL нейтральным к игрокам, пока кто-либо не атакует командира или солдата. Когда игрок проходит серверный фильтр доступности цели, мод автоматически мигрирует старые шаблоны и каждые 10 тиков вызывает подтверждённые команды `vexbot goto <bot> <x> <y> <z>` и `vexbot attack <bot> <target>`. Мод синхронизирует только онлайн-игроков из загруженной области в пределах настраиваемого `targetVisibilityRange` (по умолчанию 70 блоков); владельцы, боты сессии, зрители, уже устранённые игроки, игроки в другом измерении или за пределами дистанции удаляются из списка. Навигацию выполняет VexBot, предел `attackrange` — 64 блока. Первый sync целей выполняется после появления экипированного солдата; на время сессии мод включает глобальные настройки VexBot `autotarget`, `targetplayers` и `targetbots` и восстанавливает их в конце.
 6. Сессия заканчивается, когда убиты все целевые игроки (отслеживается событие смерти на сервере, без перебора сущностей), по `/nullcannon stop`, при потере контрольного тотема, выходе владельца или по таймауту. `/nullcannon test` завершается после уничтожения цели либо по настраиваемому защитному таймауту (по умолчанию 60 секунд).
 
 ### Очистка (строгий порядок)
@@ -191,7 +195,7 @@ cd nullcannon-mod
 
 ### Управление армией через чат
 
-Команды принимает только командир — владелец активной сессии. Все OP автоматически являются командирами. Команды вводятся без `/`, в формате `null "command"` или `нулл «команда»`:
+Команды принимает только OP — владелец активной сессии. Команды вводятся без `/`, в формате `null "command"` или `нулл «команда»`:
 
 * `null guard "nick"` / `нулл охраняйте «ник»`
 * `null kill "nick"` / `нулл убейте «ник»`
@@ -201,15 +205,16 @@ cd nullcannon-mod
 * `null follow "nick"` / `нулл следуйте «ник»`
 * `null destroy everyone` / `нулл уничтожьте всех`
 * `null ignore everyone` / `нулл никого не трогать`
+* `null neutral` / `нулл нейтрально` — игнорирует игроков, пока один из них не атакует командира или солдата NULL
 * `null hold position` / `нулл стойте смирно`
 
-NULL всегда уничтожает монстров, игнорирует нейтральных и немонстров, а при ударе по командиру или солдату вся армия атакует нападающего.
+По умолчанию NULL нейтрален к игрокам: игнорирует их, пока кто-либо не атакует командира или солдата NULL; после этого армия отвечает нападающему. Команда `нулл нейтрально` возвращает это поведение после другого приказа. Охота на монстров определяется настройками VexBot.
 
 После смерти цели солдаты остаются в мире, а командир получает личное сообщение `done`. Они уходят только после команды `null "thanks"` / `нулл «спасибо»`.
 
 ### Установка
 
-1. Возьмите `nullcannon-1.3.17.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
+1. Возьмите `nullcannon-1.3.18.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
 2. На сервере должны быть Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 и VexBot 3.3.29+mc26.3.
 3. В `server.properties` поставьте `pause-when-empty-seconds=0` (на сервере в паузе боты не ставятся).
 4. Запустите сервер один раз. Создастся `config/nullcannon.json`; отредактируйте его и выполните `/nullcannon reload`.
@@ -234,6 +239,7 @@ NULL всегда уничтожает монстров, игнорирует н
 | `abortIfOwnerOffline` | `true` | Завершить сессию при выходе владельца |
 | `lootSweepRadius` | `4.0` | Радиус удаления выпавших предметов у солдата и в точке отхода |
 | `targetVisibilityRange` | `70.0` | Максимальная серверная дистанция добавления видимого игрока в список целей VexBot; меняется без пересборки |
+| `neutralUntilAttacked` | `true` | Игнорировать игроков до тех пор, пока они не нанесут урон командиру или солдату NULL |
 | `namePrefix` / `nameHexDigits` | `NULL_` / `8` | Поля совместимости; эта версия никогда не создаёт случайный запасной ник |
 | `testUseTeamTargeting` | `true` | Устаревший ключ совместимости; `/nullcannon test` всегда использует настоящий путь выбора цели, движения и атаки |
 | `testAutoFinishTicks` | `1200` | Таймаут тестовой сессии; значения старых конфигов ниже 1200 тиков повышаются до 1200 |
@@ -259,7 +265,7 @@ NULL всегда уничтожает монстров, игнорирует н
 | `vexbot kill <name>` | `kill name <name>` | да, выпадает инвентарь, поэтому сначала `clear` |
 | `vexbot list`, `vexbot team list`, `vexbot team <team> members list`, `vexbot team <team> targets list` | там же | для ручной проверки |
 
-Есть, но не используются: `vexbot givekit <kit> [player]`, `vexbot team <team> spawn name pos kit <kit>`, `vexbot team <team> massspawn ...`, `vexbot playstyle ...`, `vexbot movement freeze/unfreeze`. В этой версии используется подтверждённая координатная навигация `vexbot goto <bot> <x> <y> <z>`, обновляемая каждые 10 тиков; `vexbot goto <bot> stop` используется при очистке. команды attack вызываются вместе с goto, потому что одного списка specific в этой сборке VexBot было недостаточно для стабильного начала преследования. Старые алиасы вроде `vexbot teamsettings <team> <setting> <value>` существуют (`LegacyCommands.rewrite`), но работают только через собственный путь переписывания VexBot, поэтому мод использует нативную форму `vexbot team <team> settings ...`.
+Есть, но не используются: `vexbot givekit <kit> [player]`, `vexbot team <team> spawn name pos kit <kit>`, `vexbot team <team> massspawn ...`, `vexbot playstyle ...`, `vexbot movement freeze/unfreeze`. В этой версии используется подтверждённая координатная навигация `vexbot goto <bot> <x> <y> <z>`, обновляемая каждые 10 тиков; остановка — `vexbot goto <bot> stop`. Атака задаётся командой `vexbot attack <bot> <player>`, остановка атаки — `vexbot attack stop <bot>`. Старые алиасы вроде `vexbot teamsettings <team> <setting> <value>` существуют (`LegacyCommands.rewrite`), но работают только через собственный путь переписывания VexBot, поэтому мод использует нативную форму `vexbot team <team> settings ...`.
 
 Ванильные команды: `item replace entity <bot> armor.<slot> with <item>[enchantments] 1`, `item replace entity <bot> weapon.mainhand|weapon.offhand with ...`, `effect give <bot> <effect> <seconds> <amplifier> true`, `clear <bot>`, `execute in <dim> run tp <bot> <x> <y> <z>`, `execute as <owner> run msg @s done`.
 
@@ -270,19 +276,20 @@ NULL всегда уничтожает монстров, игнорирует н
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# результат: nullcannon-mod/build/libs/nullcannon-1.3.17.jar
+# результат: nullcannon-mod/build/libs/nullcannon-1.3.18.jar
 ```
 
 (На Windows: `gradlew.bat build`. Gradle wrapper сам скачает Gradle 9.9.4, Minecraft 26.3 и Fabric API с Maven-репозиториев Fabric/Mojang.)
 
 ### Чек-лист проверки
 
-1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. В `latest.log` есть `nullcannon 1.3.17`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет.
+1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 1.3.18`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет.
 2. **`/nullcannon test`.** Будучи оператором, введите `/nullcannon test`, забросьте и смотайте удочку, пока рядом находится видимый другой игрок. Ожидаемо: удочка тратится, падает 1 жемчужина с Y+50, появляется солдат с одним из обычных scrambled-ников из пула NULL, получает незерит и тотем, затем по тому же пути, что и в настоящем залпе, получает команды движения и атаки. После уничтожения цели (или через защитный таймаут 60 секунд) идёт полная очистка, солдата нет в `vexbot list`, последним приходит `done`.
 3. **Полный залп.** `/nullcannon` и один выстрел: 25 жемчужин, 25 солдат. `vexbot team <team> targets list` показывает `mode = specific`: ближайший загруженный игрок добавляется, а владелец, солдаты и дальние/незагруженные игроки — нет. Траекторию радиуса 35 (диаметра 70) и новый фильтр видимости ещё нужно отдельно прогнать на живом сервере; предыдущий live-тест покрывал подключение Bedrock и сборку с радиусом 75.
 4. **Потеря контрольного тотема.** Во время сессии выполните `clear <owner>` (или выбросьте тотем). В логе `control totem lost`, идёт полная очистка, приходит `done`.
 5. **Без лута.** После `done` в `vexbot list` нет ботов сессии, рядом с точкой отхода нет выпавших предметов (`/execute if entity @e[type=item,distance=..5]` вокруг `0 300 0`).
 6. **Настройки восстановлены.** После завершённой сессии `vexbot settings autotarget` и `vexbot settings targetbots` снова показывают `off` (см. `teardown`).
+7. **Чат-команды и нейтралитет.** Во время активной сессии без слеша введите `нулл нейтрально`: игроки игнорируются, пока один из них не атакует командира или солдата NULL; затем проверьте, что нападающий становится целью. Дополнительно проверьте `нулл убейте «Nick»` на нике с заглавными буквами.
 
 ### Примечания и ограничения
 
