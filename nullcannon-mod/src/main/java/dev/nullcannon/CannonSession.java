@@ -23,7 +23,9 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.projectile.FishingHook;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
@@ -75,6 +77,13 @@ public final class CannonSession {
 		private final Map<String, String> botFollowTargets = new HashMap<>();
 		private int spawnFailures;
 	private long lastTargetSyncTick = Long.MIN_VALUE;
+	private Order order = Order.HUNT;
+	private String orderTarget;
+	private UUID orderTargetUuid;
+
+	private enum Order {
+		HUNT, GUARD, KILL, FOLLOW, APPROACH, RETREAT, HOLD
+	}
 
 	// FINISHING
 	private int finishStep;
@@ -384,11 +393,116 @@ public final class CannonSession {
 		NullCannon.LOG.info("[NULL Cannon] soldier {} is ready: team '{}', netherite, totem and buffs", bot.name, cfg.team);
 	}
 
+	public boolean handleCommanderCommand(MinecraftServer server, String raw) {
+		String command = raw.trim();
+		if (command.isEmpty()) return false;
+		String lower = command.toLowerCase(java.util.Locale.ROOT);
+		if (lower.equals("спасибо") || lower.equals("thanks")) {
+			server.getPlayerList().broadcastSystemMessage(Component.literal("[NULL] Commander dismissed the army."), false);
+			finish(server, "commander thanks", server.getTickCount());
+			return true;
+		}
+		if (lower.equals("уничтожьте всех") || lower.equals("destroy everyone")) {
+			order = Order.HUNT;
+			orderTarget = null;
+			orderTargetUuid = null;
+			commanderMessage(server, "Order accepted: destroy everyone.");
+			return true;
+		}
+		if (lower.equals("никого не трогать") || lower.equals("ignore everyone")
+			|| lower.equals("стойте смирно") || lower.equals("hold position")) {
+			order = Order.HOLD;
+			orderTarget = null;
+			orderTargetUuid = null;
+			stopAll(server);
+			commanderMessage(server, "Order accepted: hold position.");
+			return true;
+		}
+		String[] split = command.split("\\s+", 2);
+		if (split.length < 2) return false;
+		String verb = split[0].toLowerCase(java.util.Locale.ROOT);
+		String targetName = stripQuotes(split[1].trim());
+		ServerPlayer target = server.getPlayerList().getPlayerByName(targetName);
+		if (target == null) {
+			commanderMessage(server, "Target is not online or not loaded: " + targetName);
+			return true;
+		}
+		if (verb.equals("охраняйте") || verb.equals("guard")) {
+			order = Order.GUARD;
+		} else if (verb.equals("убейте") || verb.equals("kill")) {
+			order = Order.KILL;
+		} else if (verb.equals("к") || verb.equals("to")) {
+			order = Order.APPROACH;
+			teleportCircle(server, target);
+		} else if (verb.equals("от") || verb.equals("from")) {
+			order = Order.RETREAT;
+		} else if (verb.equals("следуйте") || verb.equals("follow")) {
+			order = Order.FOLLOW;
+		} else {
+			return false;
+		}
+		orderTarget = target.getName().getString();
+		orderTargetUuid = target.getUUID();
+		commanderMessage(server, "Order accepted: " + command + ".");
+		return true;
+	}
+
+	private static String stripQuotes(String value) {
+		if (value.length() >= 2 && ((value.startsWith("\"") && value.endsWith("\""))
+			|| (value.startsWith("«") && value.endsWith("»")))) {
+			return value.substring(1, value.length() - 1).trim();
+		}
+		return value;
+	}
+
+	public void onDamage(LivingEntity victim, DamageSource source) {
+		if (!victim.getUUID().equals(ownerUuid) && !isSessionBot(victim)) return;
+		if (!(source.getEntity() instanceof ServerPlayer attacker) || attacker.getUUID().equals(ownerUuid)) return;
+		order = Order.KILL;
+		orderTarget = attacker.getName().getString();
+		orderTargetUuid = attacker.getUUID();
+		NullCannon.LOG.info("[NULL Cannon] army of {} retaliates against {}", ownerName, orderTarget);
+	}
+
+	private void commanderMessage(MinecraftServer server, String text) {
+		ServerPlayer commander = owner(server);
+		if (commander != null) commander.sendSystemMessage(Component.literal("[NULL] " + text));
+	}
+
+	private void stopAll(MinecraftServer server) {
+		Config cfg = Config.get();
+		for (Bot bot : bots) {
+			ServerPlayer p = onlineBot(server, bot);
+			if (p == null) continue;
+			ServerLevel level = (ServerLevel) p.level();
+			Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, p.position());
+			CommandRunner.run(server, level, p.position(), vars, cfg.commands.stopGoTo);
+			CommandRunner.run(server, level, p.position(), vars, cfg.commands.stopAttack);
+		}
+	}
+
+	private void teleportCircle(MinecraftServer server, ServerPlayer center) {
+		Config cfg = Config.get();
+		int index = 0;
+		for (Bot bot : bots) {
+			ServerPlayer p = onlineBot(server, bot);
+			if (p == null) continue;
+			double angle = 2.0 * Math.PI * index++ / Math.max(1, bots.size());
+			Vec3 pos = center.position().add(Math.cos(angle) * cfg.ringRadius, 0.0, Math.sin(angle) * cfg.ringRadius);
+			ServerLevel level = (ServerLevel) p.level();
+			Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, pos);
+			CommandRunner.run(server, level, p.position(), vars, cfg.commands.teleport);
+		}
+	}
+
 	// ------------------------------------------------------------------ control totem / completion
 
 	private void tickTargeting(MinecraftServer server, long now) {
 		// VexBot has no command-level visibility/loaded-chunk filter. Keep its
 		// specific target list synchronized with the server's actual player view.
+		if (order == Order.HOLD) {
+			return;
+		}
 		if (lastTargetSyncTick != Long.MIN_VALUE && now - lastTargetSyncTick < 10L) {
 			return;
 		}
@@ -407,13 +521,14 @@ public final class CannonSession {
 				commandSource = botPlayer;
 			}
 			for (ServerPlayer target : server.getPlayerList().getPlayers()) {
-				if (target.getUUID().equals(ownerUuid) || isSessionBot(target) || target.isSpectator()
-					|| eliminated.contains(target.getUUID()) || target.level() != botPlayer.level()
-					|| !botPlayer.level().hasChunkAt(target.blockPosition())
+					if (target.getUUID().equals(ownerUuid) || isSessionBot(target) || target.isSpectator()
+						|| eliminated.contains(target.getUUID()) || target.level() != botPlayer.level()
+						|| !botPlayer.level().hasChunkAt(target.blockPosition())
 						|| botPlayer.distanceToSqr(target) > targetRangeSquared) {
-					continue;
-				}
-				eligible.add(target.getName().getString());
+						continue;
+					}
+					if (orderTargetUuid != null && order != Order.HUNT && !target.getUUID().equals(orderTargetUuid)) continue;
+					eligible.add(target.getName().getString());
 			}
 		}
 		if (commandSource == null) {
@@ -436,6 +551,7 @@ public final class CannonSession {
 						|| botPlayer.distanceToSqr(target) > targetRangeSquared) {
 						continue;
 					}
+					if (orderTargetUuid != null && order != Order.HUNT && !target.getUUID().equals(orderTargetUuid)) continue;
 					double distance = botPlayer.distanceToSqr(target);
 					if (distance < bestDistance) {
 						bestDistance = distance;
@@ -476,7 +592,8 @@ public final class CannonSession {
 						// VexBot may accept an attack command during fake-player warmup
 						// without starting combat. Re-send it on every sync tick while
 						// the target remains selected instead of issuing it only once.
-						int attackResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.attack);
+						int attackResult = order == Order.GUARD || order == Order.FOLLOW || order == Order.APPROACH
+							? 1 : CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.attack);
 						if (attackResult > 0) {
 							botAttackTargets.put(bot.name, newTarget);
 						} else {
@@ -621,6 +738,10 @@ public final class CannonSession {
 	}
 
 	public boolean isSessionBot(ServerPlayer player) {
+		return isSessionBot((LivingEntity) player);
+	}
+
+	private boolean isSessionBot(LivingEntity player) {
 		for (Bot bot : bots) {
 			if (bot.uuid != null && bot.uuid.equals(player.getUUID())) {
 				return true;

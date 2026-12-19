@@ -8,6 +8,8 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.LivingEntity;
 
 /** Holds every live {@link CannonSession}, one per operator. */
 public final class CannonManager {
@@ -52,6 +54,28 @@ public final class CannonManager {
 		}
 		for (CannonSession session : List.copyOf(SESSIONS.values())) {
 			session.onDeath(dead);
+		}
+	}
+
+	public static boolean handleCommanderChat(MinecraftServer server, ServerPlayer sender, String message) {
+		if (!server.getPlayerList().isOp(sender.nameAndId())) {
+			return false;
+		}
+		boolean handled = false;
+		for (CannonSession session : List.copyOf(SESSIONS.values())) {
+			if (session.ownerUuid().equals(sender.getUUID())) {
+				handled |= session.handleCommanderCommand(server, message);
+			}
+		}
+		return handled;
+	}
+
+	public static void onDamage(LivingEntity victim, DamageSource source) {
+		if (SESSIONS.isEmpty()) {
+			return;
+		}
+		for (CannonSession session : List.copyOf(SESSIONS.values())) {
+			session.onDamage(victim, source);
 		}
 	}
 

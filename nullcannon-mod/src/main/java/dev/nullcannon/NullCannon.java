@@ -7,6 +7,7 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -34,6 +35,16 @@ public final class NullCannon implements ModInitializer {
 			if (entity instanceof ServerPlayer player) {
 				CannonManager.onDeath(player);
 			}
+		});
+		ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, amount, protectedAmount, blocked) ->
+			CannonManager.onDamage(entity, source));
+		ServerMessageEvents.CHAT_MESSAGE.register((message, sender, type) -> {
+				String text = message.signedContent().trim();
+				if (text.regionMatches(true, 0, "нулл", 0, 4)) {
+					CannonManager.handleCommanderChat(sender.level().getServer(), sender, text.substring(4).trim());
+				} else if (text.regionMatches(true, 0, "null", 0, 4)) {
+					CannonManager.handleCommanderChat(sender.level().getServer(), sender, text.substring(4).trim());
+				}
 		});
 		ServerLifecycleEvents.SERVER_STARTED.register(server -> Config.load());
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> CannonManager.shutdown());
