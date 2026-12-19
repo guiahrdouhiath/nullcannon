@@ -50,6 +50,7 @@ public final class CannonSession {
 
 	private static final String PREFIX = "[NULL Cannon] ";
 	private static final int MAX_SPAWN_FAILURES = 30;
+	private static final int MIN_TEST_TIMEOUT_TICKS = 1200;
 
 	private final UUID ownerUuid;
 	private String ownerName;
@@ -399,7 +400,7 @@ public final class CannonSession {
 		Set<String> eligible = new HashSet<>();
 		for (Bot bot : bots) {
 			ServerPlayer botPlayer = onlineBot(server, bot);
-			if (botPlayer == null || bot.failed) {
+			if (botPlayer == null || bot.failed || !bot.equipped) {
 				continue;
 			}
 			if (commandSource == null) {
@@ -424,7 +425,7 @@ public final class CannonSession {
 			Map<String, ServerPlayer> desiredByBot = new HashMap<>();
 			for (Bot bot : bots) {
 				ServerPlayer botPlayer = onlineBot(server, bot);
-				if (botPlayer == null || bot.failed) {
+				if (botPlayer == null || bot.failed || !bot.equipped) {
 					continue;
 				}
 				ServerPlayer selected = null;
@@ -471,16 +472,22 @@ public final class CannonSession {
 					int moveResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.goToPosition);
 					if (moveResult > 0) {
 						botFollowTargets.put(bot.name, newTarget);
-					} else {
-						NullCannon.LOG.warn("[NULL Cannon] goto position for {} -> {} returned {}", bot.name, newTarget, moveResult);
-					}
-					if (!newTarget.equalsIgnoreCase(oldTarget == null ? "" : oldTarget)) {
+						} else {
+							NullCannon.LOG.warn("[NULL Cannon] goto position for {} -> {} returned {}", bot.name, newTarget, moveResult);
+						}
+						// VexBot may accept an attack command during fake-player warmup
+						// without starting combat. Re-send it on every sync tick while
+						// the target remains selected instead of issuing it only once.
 						int attackResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.attack);
 						if (attackResult > 0) {
 							botAttackTargets.put(bot.name, newTarget);
+						} else {
+							NullCannon.LOG.warn("[NULL Cannon] attack for {} -> {} returned {}", bot.name, newTarget, attackResult);
+						}
+						if (!newTarget.equalsIgnoreCase(oldTarget == null ? "" : oldTarget)) {
+							NullCannon.LOG.info("[NULL Cannon] {} selected target {} (goto={}, attack={})", bot.name, newTarget, moveResult, attackResult);
 						}
 					}
-				}
 			}
 			Set<String> removed = new HashSet<>(targetedPlayers);
 		removed.removeAll(eligible);
@@ -570,7 +577,7 @@ public final class CannonSession {
 			// gone, just like a real session.
 			if (elapsed >= cfg.completionGraceTicks && aliveTargets(server).isEmpty()) {
 				finish(server, "test target destroyed", now);
-			} else if (elapsed >= cfg.testAutoFinishTicks) {
+			} else if (elapsed >= Math.max(cfg.testAutoFinishTicks, MIN_TEST_TIMEOUT_TICKS)) {
 				finish(server, "test timeout", now);
 			}
 			return;
