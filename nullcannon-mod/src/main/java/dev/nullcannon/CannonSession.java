@@ -564,8 +564,14 @@ public final class CannonSession {
 		}
 		long elapsed = now - phaseSince;
 		if (test) {
-			if (elapsed >= cfg.testAutoFinishTicks) {
-				finish(server, "test complete", now);
+			// A test must validate proactive movement and attack. The old fixed
+			// 10-second finish removed the soldier before it could reach a target.
+			// Keep the timeout as a safety net, but finish normally when targets are
+			// gone, just like a real session.
+			if (elapsed >= cfg.completionGraceTicks && aliveTargets(server).isEmpty()) {
+				finish(server, "test target destroyed", now);
+			} else if (elapsed >= cfg.testAutoFinishTicks) {
+				finish(server, "test timeout", now);
 			}
 			return;
 		}

@@ -28,7 +28,7 @@
 	"namePrefix": "NULL_",
 	"nameHexDigits": 8,
 	"testUseTeamTargeting": true,
-	"testAutoFinishTicks": 200,
+		"testAutoFinishTicks": 1200,
 	"retreat": {
 		"dimension": "minecraft:overworld",
 		"x": 0.0,
