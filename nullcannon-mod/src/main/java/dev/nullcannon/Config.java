@@ -204,9 +204,24 @@ public final class Config {
 								}
 							}
 							merged.addProperty("_slowRoamMigrated", true);
-							NullCannon.LOG.info("[NULL Cannon] migrated the default idle movement boost from Speed II to Speed I");
-						}
-						if (!merged.has("_targetBotsFriendlyFireMigrated")) {
+								NullCannon.LOG.info("[NULL Cannon] migrated the default idle movement boost from Speed II to Speed I");
+							}
+							if (!merged.has("_calmRoamMigrated")) {
+								JsonObject mergedCommands = merged.getAsJsonObject("commands");
+								if (mergedCommands != null && mergedCommands.has("effects") && mergedCommands.get("effects").isJsonArray()) {
+									JsonArray effects = mergedCommands.getAsJsonArray("effects");
+									for (int i = effects.size() - 1; i >= 0; i--) {
+										String effect = effects.get(i).getAsString();
+										if ("effect give {name} minecraft:speed 3600 0 true".equals(effect)
+											|| "effect give {name} minecraft:speed 3600 1 true".equals(effect)) {
+											effects.remove(i);
+										}
+									}
+								}
+								merged.addProperty("_calmRoamMigrated", true);
+								NullCannon.LOG.info("[NULL Cannon] removed the default speed effect for calm idle walking");
+							}
+							if (!merged.has("_targetBotsFriendlyFireMigrated")) {
 						JsonObject mergedCommands = merged.getAsJsonObject("commands");
 						if (mergedCommands != null) {
 							appendMissingEntries(mergedCommands, "setup", "vexbot settings targetbots false");

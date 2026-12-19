@@ -114,7 +114,6 @@
     "effects": [
       "effect give {name} minecraft:strength 3600 2 true",
       "effect give {name} minecraft:resistance 3600 1 true",
-      "effect give {name} minecraft:speed 3600 0 true",
       "effect give {name} minecraft:regeneration 3600 1 true",
       "effect give {name} minecraft:fire_resistance 3600 0 true",
       "effect give {name} minecraft:absorption 3600 4 true",

@@ -1218,21 +1218,28 @@ public final class CannonSession {
 			Config cfg = Config.get();
 			ServerPlayer commandSource = null;
 			Set<String> eligible = new HashSet<>();
+			Map<Bot, List<ServerPlayer>> candidatesByBot = new HashMap<>();
 			for (Bot bot : bots) {
 				ServerPlayer botPlayer = onlineBot(server, bot);
 				if (botPlayer == null || bot.failed || !bot.equipped || bot.personalTask != null || bot.returnToMainTeamPending
 					|| !bot.deliveryCargo.isEmpty()) {
 					continue;
 				}
-			if (commandSource == null) {
-				commandSource = botPlayer;
-			}
-			for (ServerPlayer target : server.getPlayerList().getPlayers()) {
-				if (isEligibleTarget(target, botPlayer, cfg) && mayTarget(target)) {
-					eligible.add(target.getName().getString());
+				if (commandSource == null) {
+					commandSource = botPlayer;
 				}
+				List<ServerPlayer> botCandidates = new ArrayList<>();
+				for (ServerPlayer target : server.getPlayerList().getPlayers()) {
+					boolean eligibleTarget = isEligibleTarget(target, botPlayer, cfg);
+					boolean followOwner = (order == Order.FOLLOW || order == Order.FORMATION)
+						&& target.getUUID().equals(ownerUuid) && target.level() == botPlayer.level()
+						&& botPlayer.level().hasChunkAt(target.blockPosition());
+					if ((!eligibleTarget && !followOwner) || !mayTarget(target)) continue;
+					botCandidates.add(target);
+					if (eligibleTarget) eligible.add(target.getName().getString());
+				}
+				candidatesByBot.put(bot, botCandidates);
 			}
-		}
 			if (commandSource == null) {
 				return;
 			}
@@ -1245,31 +1252,9 @@ public final class CannonSession {
 			} else {
 				resetTrackedMovement(null);
 			}
-				Map<String, ServerPlayer> desiredByBot = new HashMap<>();
-				for (Bot bot : bots) {
-					ServerPlayer botPlayer = onlineBot(server, bot);
-				if (botPlayer == null || bot.failed || !bot.equipped || bot.personalTask != null || bot.returnToMainTeamPending
-					|| !bot.deliveryCargo.isEmpty()) {
-						continue;
-					}
-			ServerPlayer selected = null;
-			double bestDistance = Double.MAX_VALUE;
-				for (ServerPlayer target : server.getPlayerList().getPlayers()) {
-					boolean followOwner = (order == Order.FOLLOW || order == Order.FORMATION) && target.getUUID().equals(ownerUuid)
-						&& target.level() == botPlayer.level() && botPlayer.level().hasChunkAt(target.blockPosition());
-					if ((!isEligibleTarget(target, botPlayer, cfg) && !followOwner) || !mayTarget(target)) {
-						continue;
-					}
-				double distance = botPlayer.distanceToSqr(target);
-				if (distance < bestDistance) {
-					bestDistance = distance;
-					selected = target;
-				}
-			}
-			if (selected != null) {
-				desiredByBot.put(bot.name, selected);
-					}
-					}
+			Map<String, ServerPlayer> desiredByBot = order == Order.HUNT
+				? assignBalancedHuntTargets(candidatesByBot)
+				: assignNearestTargets(server, candidatesByBot);
 					Map<UUID, List<Bot>> botsByTarget = new HashMap<>();
 					for (Bot bot : bots) {
 						ServerPlayer selected = desiredByBot.get(bot.name);
@@ -1382,10 +1367,77 @@ public final class CannonSession {
 				if (result > 0) {
 					targetedPlayers.add(target);
 				}
+				}
 			}
+
+		private Map<String, ServerPlayer> assignNearestTargets(MinecraftServer server,
+			Map<Bot, List<ServerPlayer>> candidatesByBot) {
+			Map<String, ServerPlayer> assignments = new HashMap<>();
+			for (Bot bot : bots) {
+				ServerPlayer soldier = onlineBot(server, bot);
+				if (soldier == null) continue;
+				ServerPlayer closest = null;
+				double closestDistance = Double.MAX_VALUE;
+				for (ServerPlayer target : candidatesByBot.getOrDefault(bot, List.of())) {
+					double distance = soldier.distanceToSqr(target);
+					if (distance < closestDistance) {
+						closest = target;
+						closestDistance = distance;
+					}
+				}
+				if (closest != null) assignments.put(bot.name, closest);
+			}
+			return assignments;
 		}
 
-	private void tickPersonalTasks(MinecraftServer server, long now) {
+		/** Splits destroy-everyone squads as evenly as possible and gives the two officers separate targets. */
+		private Map<String, ServerPlayer> assignBalancedHuntTargets(Map<Bot, List<ServerPlayer>> candidatesByBot) {
+			Map<String, ServerPlayer> assignments = new HashMap<>();
+			Map<UUID, Integer> targetLoads = new HashMap<>();
+			Set<UUID> officerTargets = new HashSet<>();
+
+			for (BotRole officerRole : List.of(BotRole.COMMANDER, BotRole.COLONEL)) {
+				for (Bot bot : bots) {
+					if (bot.role != officerRole) continue;
+					List<ServerPlayer> candidates = candidatesByBot.getOrDefault(bot, List.of());
+					ServerPlayer target = leastLoadedTarget(candidates, targetLoads, officerTargets, officerTargets);
+					if (target == null) target = leastLoadedTarget(candidates, targetLoads, Set.of(), officerTargets);
+					if (target == null) continue;
+					assignments.put(bot.name, target);
+					targetLoads.merge(target.getUUID(), 1, Integer::sum);
+					officerTargets.add(target.getUUID());
+				}
+			}
+
+			for (Bot bot : bots) {
+				if (bot.role != BotRole.SOLDIER) continue;
+				ServerPlayer target = leastLoadedTarget(candidatesByBot.getOrDefault(bot, List.of()), targetLoads,
+					Set.of(), officerTargets);
+				if (target == null) continue;
+				assignments.put(bot.name, target);
+				targetLoads.merge(target.getUUID(), 1, Integer::sum);
+			}
+			return assignments;
+		}
+
+		private static ServerPlayer leastLoadedTarget(List<ServerPlayer> candidates,
+			Map<UUID, Integer> targetLoads, Set<UUID> excluded, Set<UUID> officerTargets) {
+			ServerPlayer leastLoaded = null;
+			int lowestLoad = Integer.MAX_VALUE;
+			for (ServerPlayer candidate : candidates) {
+				if (excluded.contains(candidate.getUUID())) continue;
+				int load = targetLoads.getOrDefault(candidate.getUUID(), 0);
+				boolean candidateIsUnled = !officerTargets.contains(candidate.getUUID());
+				boolean selectedIsUnled = leastLoaded != null && !officerTargets.contains(leastLoaded.getUUID());
+				if (load < lowestLoad || (load == lowestLoad && candidateIsUnled && !selectedIsUnled)) {
+					leastLoaded = candidate;
+					lowestLoad = load;
+				}
+			}
+			return leastLoaded;
+		}
+
+		private void tickPersonalTasks(MinecraftServer server, long now) {
 		if (phase != Phase.ACTIVE) return;
 		for (Bot bot : bots) {
 			if (bot.returnToMainTeamPending) {
@@ -1464,8 +1516,7 @@ public final class CannonSession {
 		for (Bot bot : bots) {
 			if (bot.failed || !bot.equipped || bot.personalTask != null || bot.returnToMainTeamPending
 				|| bot.foodForaging || !bot.deliveryCargo.isEmpty() || botAttackTargets.containsKey(bot.name)
-				|| botFollowTargets.containsKey(bot.name) || now < bot.idleWanderNextCheckTick) continue;
-			bot.idleWanderNextCheckTick = now + IDLE_WANDER_CHECK_TICKS;
+				|| botFollowTargets.containsKey(bot.name)) continue;
 			ServerPlayer soldier = onlineBot(server, bot);
 			if (soldier == null || soldier.level() != leaderLevel) {
 				bot.idleWanderTarget = null;
@@ -1476,6 +1527,9 @@ public final class CannonSession {
 				bot.idleWanderTarget = null;
 				continue;
 			}
+			soldier.setSprinting(false);
+			if (now < bot.idleWanderNextCheckTick) continue;
+			bot.idleWanderNextCheckTick = now + IDLE_WANDER_CHECK_TICKS;
 
 			if (bot.idleWanderTarget != null) {
 				if (soldier.position().distanceToSqr(bot.idleWanderTarget) <= 9.0
