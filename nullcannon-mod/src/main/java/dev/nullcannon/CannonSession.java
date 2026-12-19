@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.lang.reflect.Method;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BiPredicate;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -68,6 +69,8 @@ public final class CannonSession {
 	private static final int MINE_VERTICAL_RADIUS = 32;
 	private static final int DEATH_LOOT_TTL_TICKS = 6000;
 	private static final int MAX_DEATH_LOOT_RECORDS = 32;
+	private static final int IDLE_WANDER_CHECK_TICKS = 10;
+	private static final double IDLE_WANDER_RADIUS = 24.0;
 
 	private final UUID ownerUuid;
 	private String ownerName;
@@ -88,6 +91,7 @@ public final class CannonSession {
 	private final List<Bot> bots = new ArrayList<>();
 	private final Set<MineBlockKey> claimedMineBlocks = new HashSet<>();
 	private final Map<UUID, DeathLootRecord> deathLootByPlayer = new HashMap<>();
+	private long lastDeathLootDeliveryTick = Long.MIN_VALUE;
 		private final Set<UUID> eliminated = new HashSet<>();
 		private final Set<String> targetedPlayers = new HashSet<>();
 		/** Players who hit the commander or a NULL soldier first; they lose their neutral status. */
@@ -159,6 +163,9 @@ public final class CannonSession {
 		long now = server.getTickCount();
 		pruneDeathLoot(now);
 		try {
+			if (phase == Phase.SPAWNING || phase == Phase.ACTIVE) {
+				tickDeathLootDelivery(server, now);
+			}
 			switch (phase) {
 				case ARMED -> tickArmed(server, now);
 				case DROPPING -> {
@@ -170,9 +177,11 @@ public final class CannonSession {
 				case SPAWNING, ACTIVE -> {
 					tickPearls();
 					tickBots(server, now);
-					tickPersonalTasks(server, now);
-					tickTargeting(server, now);
-					tickFoodForaging(server, now);
+						tickPersonalTasks(server, now);
+						tickTargeting(server, now);
+						tickFoodForaging(server, now);
+						tickIdleWander(server, now);
+						tickCourierTasks(server, now);
 					if (phase == Phase.SPAWNING || phase == Phase.ACTIVE) {
 						tickControl(server, now);
 					}
@@ -622,16 +631,7 @@ public final class CannonSession {
 				commanderMessage(server, "Order accepted: hold position. Players are ignored.");
 				return true;
 			}
-			if (Set.of("отдайте", "отдай", "передайте", "передай", "give", "loot").contains(verb)) {
-				String targetName = lootTargetName(tokens);
-				if (targetName.isBlank()) {
-					commanderMessage(server, "Use: null give loot from <player> / нулл отдайте вещи которые остались от «ник».");
-				} else {
-					deliverDeathLoot(server, targetName);
-				}
-				return true;
-			}
-			if (joined.equals("уничтожьте всех") || joined.equals("убейте всех") || joined.equals("атакуйте всех") || joined.equals("всех")
+				if (joined.equals("уничтожьте всех") || joined.equals("убейте всех") || joined.equals("атакуйте всех") || joined.equals("всех")
 			|| joined.equals("destroy everyone") || joined.equals("kill everyone") || joined.equals("attack everyone") || joined.equals("kill all")) {
 			switchTo(server, Order.HUNT, null);
 			commanderMessage(server, "Order accepted: destroy everyone.");
@@ -859,6 +859,10 @@ public final class CannonSession {
 		orderTarget = target == null ? null : target.getName().getString();
 		orderTargetUuid = target == null ? null : target.getUUID();
 		ownerTargetEnabled = next == Order.KILL && target != null && target.getUUID().equals(ownerUuid);
+		for (Bot bot : bots) {
+			bot.idleWanderTarget = null;
+			bot.deliveryLastLeaderPosition = null;
+		}
 		botGotoPositions.clear();
 		retreatDirections.clear();
 		retreatDirectionTargets.clear();
@@ -889,7 +893,6 @@ public final class CannonSession {
 			"  null follow \"nick\" / нулл следуйте «ник» - circle while target is still, single file while moving",
 				"  null ranks <1-25> / нулл шеренга <число> - stable rows behind you; null stop cancels",
 				"  null mine <item> [amount] / нулл накопай «предмет» [количество] - shared amount, or mine until tools break",
-				"  null give loot from <player> / нулл отдайте вещи которые остались от «ник» - transfer death drops to the leader",
 				"  null to \"nick\" / нулл к «ник», null from \"nick\" / нулл от «ник»",
 			"  null stop / нулл стоп - stop following and hold position",
 			"  null neutral / нулл нейтрально - ignore players until attacked",
@@ -902,47 +905,62 @@ public final class CannonSession {
 			}
 		}
 
-		private static String lootTargetName(List<String> tokens) {
-			for (int i = 1; i < tokens.size(); i++) {
-				if (tokens.get(i).equalsIgnoreCase("от") || tokens.get(i).equalsIgnoreCase("from")) {
-					return String.join(" ", tokens.subList(i + 1, tokens.size())).strip();
-				}
-			}
-			Set<String> fillers = Set.of("вещи", "предметы", "loot", "items", "drops");
-			int start = 1;
-			while (start < tokens.size() && fillers.contains(tokens.get(start).toLowerCase(java.util.Locale.ROOT))) {
-				start++;
-			}
-			return String.join(" ", tokens.subList(start, tokens.size())).strip();
+	private void pruneDeathLoot(long now) {
+		deathLootByPlayer.entrySet().removeIf(entry -> now - entry.getValue().deathTick > DEATH_LOOT_TTL_TICKS);
+	}
+
+	private void recordDeathLoot(ServerPlayer dead, MinecraftServer server) {
+		if (!(dead.level() instanceof ServerLevel level)) return;
+		List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, dead.getBoundingBox().inflate(2.5),
+			item -> !item.isRemoved() && !item.getItem().isEmpty() && item.getAge() <= 1
+				&& item.distanceToSqr(dead) <= 12.25);
+		if (drops.isEmpty()) return;
+		for (ItemEntity drop : drops) drop.setPickUpDelay(DEATH_LOOT_TTL_TICKS);
+
+		DeathLootRecord record = new DeathLootRecord(dead.getUUID(), dead.getName().getString(),
+			level.dimension(), dead.position(), server.getTickCount(), new ArrayList<>(drops));
+		deathLootByPlayer.put(dead.getUUID(), record);
+		while (deathLootByPlayer.size() > MAX_DEATH_LOOT_RECORDS) {
+			UUID oldest = deathLootByPlayer.values().stream()
+				.min(java.util.Comparator.comparingLong(candidate -> candidate.deathTick))
+				.map(candidate -> candidate.playerUuid).orElse(null);
+			if (oldest == null) break;
+			deathLootByPlayer.remove(oldest);
 		}
+		NullCannon.LOG.debug("[NULL Cannon] recorded {} fresh death-drop stack(s) for {}", drops.size(), dead.getName().getString());
+	}
 
-		private void deliverDeathLoot(MinecraftServer server, String targetName) {
-			DeathLootRecord record = null;
-			for (DeathLootRecord candidate : deathLootByPlayer.values()) {
-				if (candidate.playerName.equalsIgnoreCase(targetName)
-					&& (record == null || candidate.deathTick > record.deathTick)) {
-					record = candidate;
+	/** Assigns fresh death drops to a nearby free soldier, then lets that soldier carry them to the leader. */
+	private void tickDeathLootDelivery(MinecraftServer server, long now) {
+		if (order == Order.HOLD) return;
+		if (lastDeathLootDeliveryTick != Long.MIN_VALUE && now - lastDeathLootDeliveryTick < 10L) return;
+		lastDeathLootDeliveryTick = now;
+		ServerPlayer leader = owner(server);
+		if (leader == null) return;
+
+		for (DeathLootRecord record : new ArrayList<>(deathLootByPlayer.values())) {
+			ServerLevel level = server.getLevel(record.dimension);
+			if (level == null || leader.level() != level || record.drops.isEmpty()) continue;
+
+			Bot courier = null;
+			ServerPlayer courierPlayer = null;
+			double closest = Double.MAX_VALUE;
+			for (Bot bot : bots) {
+				if (bot.failed || !bot.equipped || bot.personalTask != null || bot.returnToMainTeamPending
+					|| !bot.deliveryCargo.isEmpty() || bot.foodForaging || botFollowTargets.containsKey(bot.name)
+					|| botAttackTargets.containsKey(bot.name) || now < bot.deliveryRetryAfter) continue;
+				ServerPlayer candidate = onlineBot(server, bot);
+				if (candidate == null || candidate.level() != level) continue;
+				double distance = candidate.position().distanceToSqr(record.deathPosition);
+				if (distance < closest) {
+					closest = distance;
+					courier = bot;
+					courierPlayer = candidate;
 				}
 			}
-			if (record == null) {
-				commanderMessage(server, "No recent death drops were recorded for " + targetName + ".");
-				return;
-			}
-			long age = server.getTickCount() - record.deathTick;
-			if (age < 0L || age > DEATH_LOOT_TTL_TICKS) {
-				deathLootByPlayer.values().remove(record);
-				commanderMessage(server, "The death drops for " + targetName + " have expired or are no longer available.");
-				return;
-			}
-			ServerPlayer leader = owner(server);
-			ServerLevel level = server.getLevel(record.dimension);
-			if (leader == null || level == null) {
-				commanderMessage(server, "The leader or the death-drop world is not available right now.");
-				return;
-			}
+			if (courier == null || courierPlayer == null) continue;
 
-			int transferred = 0;
-			int remainingStacks = 0;
+			int collected = 0;
 			for (ItemEntity drop : new ArrayList<>(record.drops)) {
 				if (drop.isRemoved() || drop.level() != level || drop.getItem().isEmpty()) {
 					record.drops.remove(drop);
@@ -950,59 +968,120 @@ public final class CannonSession {
 				}
 				ItemStack offered = drop.getItem().copy();
 				int before = offered.getCount();
-				leader.getInventory().add(offered);
-				int moved = before - offered.getCount();
-				if (moved > 0) {
-					transferred += moved;
-					if (offered.isEmpty()) {
-						drop.discard();
-						record.drops.remove(drop);
-					} else {
-						drop.setItem(offered);
-						remainingStacks++;
-					}
+				ItemStack remainder = offered.copy();
+				courierPlayer.getInventory().add(remainder);
+				int moved = before - remainder.getCount();
+				if (moved <= 0) continue;
+
+				ItemStack cargo = offered.copy();
+				cargo.setCount(moved);
+				courier.deliveryCargo.add(cargo);
+				collected += moved;
+				if (remainder.isEmpty()) {
+					drop.discard();
+					record.drops.remove(drop);
 				} else {
-					remainingStacks++;
+					drop.setItem(remainder);
 				}
 			}
-			if (record.drops.isEmpty()) {
-				deathLootByPlayer.remove(record.playerUuid);
+			if (collected > 0) {
+				courier.deliverySource = record.playerName;
+				courier.deliveryNextTick = now;
+				courier.deliveryLastLeaderPosition = null;
+				courier.deliveryLastCommandTick = Long.MIN_VALUE;
+				courier.deliveryRetryAfter = 0L;
+				courier.idleWanderTarget = null;
+				commanderMessage(server, courier.name + " collected " + collected + " item(s) from " + record.playerName
+					+ " and is bringing them to you.");
+			} else if (!record.drops.isEmpty()) {
+				courier.deliveryRetryAfter = now + 20L;
 			}
-			if (transferred == 0) {
-				commanderMessage(server, record.drops.isEmpty()
-					? "No items from " + targetName + "'s death remain on the ground."
-					: "Your inventory is full; the remaining death drops were left where they fell.");
-			} else {
-				commanderMessage(server, "NULL delivered " + transferred + " item(s) from " + targetName
-					+ "'s death to the leader's inventory."
-					+ (remainingStacks == 0 ? "" : " " + remainingStacks + " stack(s) remain at the death site because the inventory is full."));
+			if (record.drops.isEmpty()) deathLootByPlayer.remove(record.playerUuid);
+		}
+	}
+
+	private void tickCourierTasks(MinecraftServer server, long now) {
+		if (order == Order.HOLD) return;
+		ServerPlayer leader = owner(server);
+		if (leader == null) return;
+		for (Bot bot : bots) {
+			if (bot.failed || bot.deliveryCargo.isEmpty() || now < bot.deliveryNextTick) continue;
+			ServerPlayer courier = onlineBot(server, bot);
+			if (courier == null || courier.level() != leader.level() || !(courier.level() instanceof ServerLevel level)) {
+				bot.deliveryLastLeaderPosition = null;
+				continue;
+			}
+			if (courier.distanceToSqr(leader) <= 6.25) {
+				Map<String, String> vars = baseVars(Config.get(), ownerName, bot.name, level, courier.position());
+				CommandRunner.run(server, level, courier.position(), vars, Config.get().commands.stopGoTo);
+				int thrown = throwDeathLoot(level, bot, courier, leader);
+				if (bot.deliveryCargo.isEmpty()) {
+					commanderMessage(server, bot.name + " threw " + thrown + " item(s) from " + bot.deliverySource + " to you.");
+					bot.deliverySource = null;
+					bot.deliveryLastLeaderPosition = null;
+					lastTargetSyncTick = Long.MIN_VALUE;
+				} else {
+					bot.deliveryNextTick = now + 20L;
+				}
+				continue;
+			}
+
+			boolean routeChanged = bot.deliveryLastLeaderPosition == null
+				|| bot.deliveryLastLeaderPosition.distanceToSqr(leader.position()) >= 4.0
+				|| now - bot.deliveryLastCommandTick >= 40L;
+			if (routeChanged) {
+				Map<String, String> vars = baseVars(Config.get(), ownerName, bot.name, level, courier.position());
+				vars.put("x", CommandRunner.coord(leader.getX()));
+				vars.put("y", CommandRunner.coord(leader.getY()));
+				vars.put("z", CommandRunner.coord(leader.getZ()));
+				int result = CommandRunner.run(server, level, courier.position(), vars, Config.get().commands.goToPosition);
+				if (result > 0) {
+					bot.deliveryLastLeaderPosition = leader.position();
+					bot.deliveryLastCommandTick = now;
+				} else {
+					NullCannon.LOG.warn("[NULL Cannon] courier {} could not route to leader (goto returned {})", bot.name, result);
+				}
+			}
+			bot.deliveryNextTick = now + 10L;
+		}
+	}
+
+	/** Removes only the captured cargo from the soldier and throws it toward the leader, who alone may pick it up. */
+	private int throwDeathLoot(ServerLevel level, Bot bot, ServerPlayer courier, ServerPlayer leader) {
+		Inventory inventory = courier.getInventory();
+		List<ItemStack> remainingCargo = new ArrayList<>();
+		int thrownCount = 0;
+		for (ItemStack cargo : bot.deliveryCargo) {
+			int remaining = cargo.getCount();
+			for (int slot = 0; slot < inventory.getContainerSize() && remaining > 0; slot++) {
+				ItemStack held = inventory.getItem(slot);
+				if (held.isEmpty() || !ItemStack.isSameItemSameComponents(held, cargo)) continue;
+				int count = Math.min(remaining, held.getCount());
+				ItemStack stack = held.split(count);
+				if (held.isEmpty()) inventory.setItem(slot, ItemStack.EMPTY);
+				Vec3 direction = leader.position().subtract(courier.position()).normalize();
+				ItemEntity thrown = new ItemEntity(level, courier.getX(), courier.getY() + 0.8, courier.getZ(), stack,
+					direction.x * 0.38, 0.16 + direction.y * 0.18, direction.z * 0.38);
+				thrown.setThrower(courier);
+				thrown.setTarget(leader.getUUID());
+				thrown.setPickUpDelay(4);
+				if (level.addFreshEntity(thrown)) {
+					remaining -= count;
+					thrownCount += count;
+				} else {
+					inventory.add(stack);
+				}
+			}
+			if (remaining > 0) {
+				ItemStack stillHeld = cargo.copy();
+				stillHeld.setCount(remaining);
+				remainingCargo.add(stillHeld);
 			}
 		}
-
-		private void pruneDeathLoot(long now) {
-			deathLootByPlayer.entrySet().removeIf(entry -> now - entry.getValue().deathTick > DEATH_LOOT_TTL_TICKS);
-		}
-
-		private void recordDeathLoot(ServerPlayer dead, MinecraftServer server) {
-			if (!(dead.level() instanceof ServerLevel level)) return;
-			List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, dead.getBoundingBox().inflate(2.5),
-				item -> !item.isRemoved() && !item.getItem().isEmpty() && item.getAge() <= 1
-					&& item.distanceToSqr(dead) <= 12.25);
-			if (drops.isEmpty()) return;
-			for (ItemEntity drop : drops) drop.setPickUpDelay(DEATH_LOOT_TTL_TICKS);
-
-			DeathLootRecord record = new DeathLootRecord(dead.getUUID(), dead.getName().getString(),
-				level.dimension(), server.getTickCount(), new ArrayList<>(drops));
-			deathLootByPlayer.put(dead.getUUID(), record);
-			while (deathLootByPlayer.size() > MAX_DEATH_LOOT_RECORDS) {
-				UUID oldest = deathLootByPlayer.values().stream()
-					.min(java.util.Comparator.comparingLong(candidate -> candidate.deathTick))
-					.map(candidate -> candidate.playerUuid).orElse(null);
-				if (oldest == null) break;
-				deathLootByPlayer.remove(oldest);
-			}
-			NullCannon.LOG.debug("[NULL Cannon] recorded {} fresh death-drop stack(s) for {}", drops.size(), dead.getName().getString());
-		}
+		bot.deliveryCargo.clear();
+		bot.deliveryCargo.addAll(remainingCargo);
+		return thrownCount;
+	}
 
 		private static String stripQuotes(String value) {
 		if (value.length() >= 2 && ((value.startsWith("\"") && value.endsWith("\""))
@@ -1046,6 +1125,8 @@ public final class CannonSession {
 		ServerPlayer commandSource = null;
 		for (Bot bot : bots) {
 			bot.foodForaging = false;
+			bot.idleWanderTarget = null;
+			bot.deliveryLastLeaderPosition = null;
 			ServerPlayer p = onlineBot(server, bot);
 			if (p == null) continue;
 			if (commandSource == null) commandSource = p;
@@ -1083,8 +1164,10 @@ public final class CannonSession {
 		if (commandSource == null) return;
 		ServerLevel level = (ServerLevel) commandSource.level();
 		Map<String, String> vars = baseVars(cfg, ownerName, "", level, commandSource.position());
+		// Keep mob targeting available when active, while custom independent waypoints replace VexBot's random wander.
 		vars.put("value", Boolean.toString(enabled));
 		int mobs = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.teamTargetMobs);
+		vars.put("value", "false");
 		int wander = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.teamWanderWhenIdle);
 		if (mobs < 0 || wander < 0) {
 			NullCannon.LOG.warn("[NULL Cannon] could not set ambient behavior for team '{}' (targetmobs={}, wanderwhenidle={})",
@@ -1137,7 +1220,8 @@ public final class CannonSession {
 			Set<String> eligible = new HashSet<>();
 			for (Bot bot : bots) {
 				ServerPlayer botPlayer = onlineBot(server, bot);
-				if (botPlayer == null || bot.failed || !bot.equipped || bot.personalTask != null || bot.returnToMainTeamPending) {
+				if (botPlayer == null || bot.failed || !bot.equipped || bot.personalTask != null || bot.returnToMainTeamPending
+					|| !bot.deliveryCargo.isEmpty()) {
 					continue;
 				}
 			if (commandSource == null) {
@@ -1164,7 +1248,8 @@ public final class CannonSession {
 				Map<String, ServerPlayer> desiredByBot = new HashMap<>();
 				for (Bot bot : bots) {
 					ServerPlayer botPlayer = onlineBot(server, bot);
-					if (botPlayer == null || bot.failed || !bot.equipped || bot.personalTask != null || bot.returnToMainTeamPending) {
+				if (botPlayer == null || bot.failed || !bot.equipped || bot.personalTask != null || bot.returnToMainTeamPending
+					|| !bot.deliveryCargo.isEmpty()) {
 						continue;
 					}
 			ServerPlayer selected = null;
@@ -1191,7 +1276,7 @@ public final class CannonSession {
 						if (selected != null) botsByTarget.computeIfAbsent(selected.getUUID(), ignored -> new ArrayList<>()).add(bot);
 					}
 						for (Bot bot : bots) {
-						if (bot.personalTask != null || bot.returnToMainTeamPending) {
+						if (bot.personalTask != null || bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty()) {
 							continue;
 						}
 					String oldTarget = botAttackTargets.get(bot.name);
@@ -1338,7 +1423,7 @@ public final class CannonSession {
 			ServerPlayer soldier = onlineBot(server, bot);
 			if (soldier == null || bot.failed || !bot.equipped) continue;
 			boolean needsFood = soldier.getFoodData().getFoodLevel() <= 6 && !hasEdibleFood(soldier);
-			if (!idleHuntMode || bot.personalTask != null || bot.returnToMainTeamPending
+				if (!idleHuntMode || bot.personalTask != null || bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty()
 				|| botAttackTargets.containsKey(bot.name) || !needsFood) {
 				stopFoodForaging(server, bot, soldier);
 				continue;
@@ -1369,6 +1454,76 @@ public final class CannonSession {
 				bot.foodForageNextAt = now + 10L;
 			}
 		}
+	}
+
+	/** Keeps idle soldiers moving on independent, short random routes instead of VexBot's stop-start ambient wander. */
+	private void tickIdleWander(MinecraftServer server, long now) {
+		if (phase != Phase.ACTIVE || (order != Order.NEUTRAL && order != Order.HUNT)) return;
+		ServerPlayer leader = owner(server);
+		if (leader == null || !(leader.level() instanceof ServerLevel leaderLevel)) return;
+		for (Bot bot : bots) {
+			if (bot.failed || !bot.equipped || bot.personalTask != null || bot.returnToMainTeamPending
+				|| bot.foodForaging || !bot.deliveryCargo.isEmpty() || botAttackTargets.containsKey(bot.name)
+				|| botFollowTargets.containsKey(bot.name) || now < bot.idleWanderNextCheckTick) continue;
+			bot.idleWanderNextCheckTick = now + IDLE_WANDER_CHECK_TICKS;
+			ServerPlayer soldier = onlineBot(server, bot);
+			if (soldier == null || soldier.level() != leaderLevel) {
+				bot.idleWanderTarget = null;
+				continue;
+			}
+			Entity lastHurt = soldier.getLastHurtMob();
+			if (lastHurt != null && lastHurt.isAlive() && soldier.distanceToSqr(lastHurt) < 1024.0) {
+				bot.idleWanderTarget = null;
+				continue;
+			}
+
+			if (bot.idleWanderTarget != null) {
+				if (soldier.position().distanceToSqr(bot.idleWanderTarget) <= 9.0
+					|| bot.idleWanderTarget.distanceToSqr(leader.position()) > IDLE_WANDER_RADIUS * IDLE_WANDER_RADIUS * 1.5) {
+					bot.idleWanderTarget = null;
+				} else if (bot.idleWanderLastPosition != null
+					&& soldier.position().distanceToSqr(bot.idleWanderLastPosition) < 0.04) {
+					bot.idleWanderNoProgressTicks += IDLE_WANDER_CHECK_TICKS;
+					if (bot.idleWanderNoProgressTicks >= 100) bot.idleWanderTarget = null;
+				} else {
+					bot.idleWanderNoProgressTicks = 0;
+				}
+			}
+			bot.idleWanderLastPosition = soldier.position();
+			if (bot.idleWanderTarget != null) continue;
+
+			Vec3 destination = chooseIdleWanderTarget(leaderLevel, leader, bot);
+			if (destination == null) continue;
+			Map<String, String> vars = baseVars(Config.get(), ownerName, bot.name, leaderLevel, soldier.position());
+			vars.put("x", CommandRunner.coord(destination.x));
+			vars.put("y", CommandRunner.coord(destination.y));
+			vars.put("z", CommandRunner.coord(destination.z));
+			int result = CommandRunner.run(server, leaderLevel, soldier.position(), vars, Config.get().commands.goToPosition);
+			if (result > 0) {
+				bot.idleWanderTarget = destination;
+				bot.idleWanderNoProgressTicks = 0;
+			} else {
+				NullCannon.LOG.debug("[NULL Cannon] idle waypoint for {} returned {}; retrying", bot.name, result);
+				bot.idleWanderNextCheckTick = now + 20L;
+			}
+		}
+	}
+
+	private Vec3 chooseIdleWanderTarget(ServerLevel level, ServerPlayer leader, Bot bot) {
+		ThreadLocalRandom random = ThreadLocalRandom.current();
+		for (int attempt = 0; attempt < 12; attempt++) {
+			double angle = random.nextDouble(0.0, Math.PI * 2.0);
+			double radius = random.nextDouble(8.0, IDLE_WANDER_RADIUS);
+			double x = leader.getX() + Math.cos(angle) * radius;
+			double z = leader.getZ() + Math.sin(angle) * radius;
+			BlockPos hint = BlockPos.containing(x, leader.getY(), z);
+			if (!level.hasChunkAt(hint)) continue;
+			Vec3 candidate = WorldUtil.standable(level, x, leader.getY(), z);
+			boolean crowded = bots.stream().anyMatch(other -> other != bot && other.idleWanderTarget != null
+				&& other.idleWanderTarget.distanceToSqr(candidate) < 36.0);
+			if (!crowded) return candidate;
+		}
+		return null;
 	}
 
 	private void stopFoodForaging(MinecraftServer server, Bot bot, ServerPlayer soldier) {
@@ -1886,8 +2041,9 @@ public final class CannonSession {
 						finish(server, "no soldier could be spawned", now);
 						return;
 					}
-					applyTeamPlayStyle(server, cfg);
-					enter(Phase.ACTIVE, now);
+						applyTeamPlayStyle(server, cfg);
+						setTeamAmbientBehavior(server, true);
+						enter(Phase.ACTIVE, now);
 					message(server, Component.literal(ok + (ok == 1 ? " soldier is" : " soldiers are") + " on the ground.").withStyle(ChatFormatting.DARK_PURPLE));
 			}
 			return;
@@ -1959,13 +2115,32 @@ public final class CannonSession {
 		return false;
 	}
 
-		/** Called for every death from the server event; only real players other than the owner count as targets. */
-		public void onDeath(ServerPlayer dead, MinecraftServer server) {
+		public boolean canCaptureDeathLoot(ServerPlayer dead) {
+			return !test && (phase == Phase.SPAWNING || phase == Phase.ACTIVE)
+				&& !dead.getUUID().equals(ownerUuid) && !isSessionBot(dead);
+		}
+
+		public double deathLootDistance(ServerPlayer dead, MinecraftServer server) {
+			if (!canCaptureDeathLoot(dead)) return Double.MAX_VALUE;
+			double closest = Double.MAX_VALUE;
+			ServerPlayer leader = owner(server);
+			if (leader != null && leader.level() == dead.level()) closest = leader.distanceToSqr(dead);
+			for (Bot bot : bots) {
+				ServerPlayer soldier = onlineBot(server, bot);
+				if (soldier != null && soldier.level() == dead.level()) {
+					closest = Math.min(closest, soldier.distanceToSqr(dead));
+				}
+			}
+			return closest;
+		}
+
+		/** Called for every death from the server event; only the selected session captures its fresh drops. */
+		public void onDeath(ServerPlayer dead, MinecraftServer server, boolean captureLoot) {
 			if (dead.getUUID().equals(ownerUuid) || isSessionBot(dead)) {
 				return;
 			}
 			eliminated.add(dead.getUUID());
-			recordDeathLoot(dead, server);
+			if (captureLoot) recordDeathLoot(dead, server);
 			NullCannon.LOG.info("[NULL Cannon] target {} was destroyed", dead.getName().getString());
 			if (!targetDoneSent) {
 				targetDoneSent = true;
@@ -2221,13 +2396,15 @@ public final class CannonSession {
 		final UUID playerUuid;
 		final String playerName;
 		final ResourceKey<Level> dimension;
+		final Vec3 deathPosition;
 		final long deathTick;
 		final List<ItemEntity> drops;
 
-		DeathLootRecord(UUID playerUuid, String playerName, ResourceKey<Level> dimension, long deathTick, List<ItemEntity> drops) {
+		DeathLootRecord(UUID playerUuid, String playerName, ResourceKey<Level> dimension, Vec3 deathPosition, long deathTick, List<ItemEntity> drops) {
 			this.playerUuid = playerUuid;
 			this.playerName = playerName;
 			this.dimension = dimension;
+			this.deathPosition = deathPosition;
 			this.deathTick = deathTick;
 			this.drops = drops;
 		}
@@ -2299,6 +2476,16 @@ public final class CannonSession {
 		String returnTeamNotice;
 		boolean foodForaging;
 		long foodForageNextAt;
+		final List<ItemStack> deliveryCargo = new ArrayList<>();
+		String deliverySource;
+		long deliveryNextTick;
+		long deliveryRetryAfter;
+		long deliveryLastCommandTick = Long.MIN_VALUE;
+		Vec3 deliveryLastLeaderPosition;
+		Vec3 idleWanderTarget;
+		Vec3 idleWanderLastPosition;
+		long idleWanderNextCheckTick;
+		int idleWanderNoProgressTicks;
 
 		Bot(String name, BotRole role, long joinDeadline) {
 			this.name = name;

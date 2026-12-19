@@ -72,8 +72,22 @@ public final class CannonManager {
 		if (SESSIONS.isEmpty()) {
 			return;
 		}
-		for (CannonSession session : List.copyOf(SESSIONS.values())) {
-			session.onDeath(dead, server);
+		List<CannonSession> sessions = List.copyOf(SESSIONS.values());
+		CannonSession lootReceiver = null;
+		double closest = Double.MAX_VALUE;
+		for (CannonSession session : sessions) {
+			if (!session.canCaptureDeathLoot(dead)) continue;
+			double distance = session.deathLootDistance(dead, server);
+			if (distance < closest) {
+				closest = distance;
+				lootReceiver = session;
+			}
+		}
+		if (lootReceiver == null) {
+			lootReceiver = sessions.stream().filter(session -> session.canCaptureDeathLoot(dead)).findFirst().orElse(null);
+		}
+		for (CannonSession session : sessions) {
+			session.onDeath(dead, server, session == lootReceiver);
 		}
 	}
 
