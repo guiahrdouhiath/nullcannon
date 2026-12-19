@@ -7,6 +7,7 @@ import net.minecraft.server.MinecraftServer;
 /** Explicitly named NULL players documented by the Unstable Universe wiki. */
 public final class NullNames {
 	private static final SecureRandom RANDOM = new SecureRandom();
+	private static final String ROLE_NAME_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789";
 	private static final String[] CANONICAL_NAMES = {
 		"0234jkska029kz", "0s2j1192sj1", "120sia0i2n21k3", "1u29sj12sjki3",
 		"193uand3dahjhci2", "2139xa92u9a", "219s21hns12k", "2198sj9oap23kmjn",
@@ -20,6 +21,31 @@ public final class NullNames {
 	};
 
 	private NullNames() {
+	}
+
+	/** The fixed NULL commander name requested by the server owner. */
+	public static String commanderName(MinecraftServer server, Set<String> used) {
+		String name = "___________";
+		return available(server, used, name) ? name : null;
+	}
+
+	/** Returns a unique, randomized 4+2+4-character Colonel name with exactly two underscores. */
+	public static String colonelName(MinecraftServer server, Set<String> used) {
+		for (int attempt = 0; attempt < 1000; attempt++) {
+			String name = randomRolePart(4) + "__" + randomRolePart(4);
+			if (available(server, used, name)) {
+				return name;
+			}
+		}
+		return null;
+	}
+
+	private static String randomRolePart(int length) {
+		StringBuilder out = new StringBuilder(length);
+		for (int i = 0; i < length; i++) {
+			out.append(ROLE_NAME_CHARS.charAt(RANDOM.nextInt(ROLE_NAME_CHARS.length())));
+		}
+		return out.toString();
 	}
 
 	/** Returns an unused documented NULL name, or null when the documented pool is exhausted. */

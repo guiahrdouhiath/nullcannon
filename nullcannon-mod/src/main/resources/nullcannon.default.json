@@ -1,98 +1,120 @@
 {
-	"_readme": [
-		"NULL Cannon config. This file is copied to config/nullcannon.json on first start.",
-		"VexBot command templates live in \"commands\". Every VexBot update that changes its command syntax can be fixed here, without rebuilding the mod jar.",
-		"Placeholders: {name} bot name, {x} {y} {z} coordinates, {owner} owner player name, {team} VexBot team name, {dim} dimension id (minecraft:overworld, ...).",
-		"Every entry of \"setup\", \"equip\", \"effects\" and the other templates is one full command line run through the server command dispatcher (no leading slash).",
-			"The command tree below was verified against vexbot-3.3.29+mc26.3; the radius-92 and visibility-filter combination still needs a fresh live-server test. See README.md."
-	],
-	"team": "nullcannon",
-	"pearlCount": 25,
-	"testPearlCount": 1,
-	"dropHeight": 50.0,
-			"ringRadius": 35.0,
-		"ringStartAngleDegrees": 0.0,
-		"pearlVerticalJitter": 0.8,
-		"pearlLaunchSpeed": 1.15,
-		"pearlVelocityY": -0.15,
-	"pearlMaxFlightTicks": 400,
-	"spawnPerTick": 3,
-	"equipPerTick": 1,
-	"botJoinTimeoutTicks": 300,
-	"equipDelayTicks": 10,
-	"completionGraceTicks": 60,
-	"sessionTimeoutTicks": 12000,
-	"abortIfOwnerOffline": true,
-	"lootSweepRadius": 4.0,
-	"targetVisibilityRange": 70.0,
-		"neutralUntilAttacked": true,
-	"namePrefix": "NULL_",
-	"nameHexDigits": 8,
-	"testUseTeamTargeting": true,
-		"testAutoFinishTicks": 1200,
-	"retreat": {
-		"dimension": "minecraft:overworld",
-		"x": 0.0,
-		"y": 300.0,
-		"z": 0.0
-	},
-	"commands": {
-		"vexbotRoot": "vexbot",
-		"setup": [
-			"vexbot team create {team}",
-			"vexbot team create {team} addplayer {owner}",
-			"vexbot team {team} targets mode specific",
-			"vexbot team {team} settings targetmobs true",
-			"vexbot team {team} settings attackrange 64",
-			"vexbot team {team} settings buildup true",
-			"vexbot team {team} settings buildupminheight 1",
-			"vexbot team {team} settings placeblocksmoving true",
-			"vexbot settings autotarget true",
-			"vexbot settings targetplayers true",
-			"vexbot settings targetbots true"
-		],
-		"setupTest": [
-			"vexbot team create {team}",
-			"vexbot team create {team} addplayer {owner}",
-			"vexbot team {team} targets mode none",
-			"vexbot team {team} settings targetmobs false"
-		],
-		"teardown": [
-			"vexbot settings autotarget false",
-			"vexbot settings targetbots false"
-		],
-			"spawn": "execute in {dim} run vexbot spawn {name} {x} {y} {z}",
-			"teamAddBot": "vexbot team create {team} addbot {name}",
-			"teamPlayStyle": "vexbot teamplaystyle {team} aggressive",
-			"attack": "vexbot attack {name} {target}",
-			"stopAttack": "vexbot attack stop {name}",
-			"follow": "vexbot follow {name} {target}",
-			"stopFollow": "vexbot follow {name} stop",
-			"goTo": "vexbot goto {name} {target}",
-				"goToPosition": "vexbot goto {name} {x} {y} {z}",
-			"stopGoTo": "vexbot goto {name} stop",
-			"equip": [
-			"item replace entity {name} armor.head with minecraft:netherite_helmet[minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
-			"item replace entity {name} armor.chest with minecraft:netherite_chestplate[minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
-			"item replace entity {name} armor.legs with minecraft:netherite_leggings[minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
-			"item replace entity {name} armor.feet with minecraft:netherite_boots[minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1,\"minecraft:feather_falling\":4}] 1",
-			"item replace entity {name} weapon.mainhand with minecraft:netherite_sword[minecraft:enchantments={\"minecraft:sharpness\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1,\"minecraft:fire_aspect\":2,\"minecraft:looting\":3}] 1",
-			"item replace entity {name} weapon.offhand with minecraft:totem_of_undying 1",
-			"item replace entity {name} inventory.9 with minecraft:cobblestone 64",
-			"item replace entity {name} inventory.10 with minecraft:cobblestone 64"
-		],
-		"effects": [
-			"effect give {name} minecraft:strength 3600 2 true",
-			"effect give {name} minecraft:resistance 3600 1 true",
-			"effect give {name} minecraft:speed 3600 1 true",
-			"effect give {name} minecraft:regeneration 3600 1 true",
-			"effect give {name} minecraft:fire_resistance 3600 0 true",
-			"effect give {name} minecraft:absorption 3600 4 true",
-			"effect give {name} minecraft:night_vision 3600 0 true"
-		],
-		"clear": "clear {name}",
-		"teleport": "execute in {dim} run tp {name} {x} {y} {z}",
-		"remove": "vexbot kill {name}",
-		"done": "execute as {owner} run msg @s done"
-	}
+  "_readme": [
+    "NULL Cannon config. This file is copied to config/nullcannon.json on first start.",
+    "VexBot command templates live in commands. Missing keys are merged into existing configurations.",
+    "sessionTimeoutTicks and testAutoFinishTicks use 0 for no timeout; abortIfOwnerOffline defaults to false.",
+    "VexBot commands were checked against vexbot-3.3.29+mc26.3; TeamMine is invoked through its public API.",
+    "See README.md for /nullsay syntax, roles, supported mining items, and limitations."
+  ],
+  "team": "nullcannon",
+  "pearlCount": 25,
+  "testPearlCount": 1,
+  "dropHeight": 50.0,
+  "ringRadius": 35.0,
+  "ringStartAngleDegrees": 0.0,
+  "pearlVerticalJitter": 0.8,
+  "pearlLaunchSpeed": 1.15,
+  "pearlVelocityY": -0.15,
+  "pearlMaxFlightTicks": 400,
+  "spawnPerTick": 3,
+  "equipPerTick": 1,
+  "botJoinTimeoutTicks": 300,
+  "equipDelayTicks": 10,
+  "completionGraceTicks": 60,
+  "sessionTimeoutTicks": 0,
+  "abortIfOwnerOffline": false,
+  "lootSweepRadius": 4.0,
+  "targetVisibilityRange": 70.0,
+  "neutralUntilAttacked": true,
+  "namePrefix": "NULL_",
+  "nameHexDigits": 8,
+  "testUseTeamTargeting": true,
+  "testAutoFinishTicks": 0,
+  "retreat": {
+    "dimension": "minecraft:overworld",
+    "x": 0.0,
+    "y": 300.0,
+    "z": 0.0
+  },
+  "commands": {
+    "vexbotRoot": "vexbot",
+    "setup": [
+      "vexbot team create {team}",
+      "vexbot team create {team} addplayer {owner}",
+      "vexbot team {team} targets mode specific",
+      "vexbot team {team} settings targetmobs true",
+      "vexbot team {team} settings attackrange 64",
+      "vexbot team {team} settings buildup true",
+      "vexbot team {team} settings buildupminheight 1",
+      "vexbot team {team} settings placeblocksmoving true",
+      "vexbot settings autotarget true",
+      "vexbot settings targetplayers true",
+      "vexbot settings targetbots true"
+    ],
+    "setupTest": [
+      "vexbot team create {team}",
+      "vexbot team create {team} addplayer {owner}",
+      "vexbot team {team} targets mode none",
+      "vexbot team {team} settings targetmobs false"
+    ],
+    "teardown": [
+      "vexbot settings autotarget false",
+      "vexbot settings targetbots false"
+    ],
+    "spawn": "execute in {dim} run vexbot spawn {name} {x} {y} {z}",
+    "teamAddBot": "vexbot team create {team} addbot {name}",
+    "teamPlayStyle": "vexbot teamplaystyle {team} aggressive",
+    "attack": "vexbot attack {name} {target}",
+    "stopAttack": "vexbot attack stop {name}",
+    "follow": "vexbot follow {name} {target}",
+    "stopFollow": "vexbot follow {name} stop",
+    "goTo": "vexbot goto {name} {target}",
+    "goToPosition": "vexbot goto {name} {x} {y} {z}",
+    "stopGoTo": "vexbot goto {name} stop",
+    "equip": [
+      "item replace entity {name} armor.head with minecraft:netherite_helmet[minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+      "item replace entity {name} armor.chest with minecraft:netherite_chestplate[minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+      "item replace entity {name} armor.legs with minecraft:netherite_leggings[minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+      "item replace entity {name} armor.feet with minecraft:netherite_boots[minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1,\"minecraft:feather_falling\":4}] 1",
+      "item replace entity {name} weapon.mainhand with minecraft:netherite_sword[minecraft:enchantments={\"minecraft:sharpness\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1,\"minecraft:fire_aspect\":2,\"minecraft:looting\":3}] 1",
+      "item replace entity {name} weapon.offhand with minecraft:totem_of_undying 1",
+      "item replace entity {name} inventory.0 with minecraft:netherite_pickaxe[minecraft:enchantments={\"minecraft:efficiency\":5,\"minecraft:fortune\":3,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+      "item replace entity {name} inventory.1 with minecraft:netherite_shovel[minecraft:enchantments={\"minecraft:efficiency\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+      "item replace entity {name} inventory.2 with minecraft:netherite_axe[minecraft:enchantments={\"minecraft:efficiency\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+      "item replace entity {name} inventory.3 with minecraft:netherite_hoe[minecraft:enchantments={\"minecraft:efficiency\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+      "item replace entity {name} inventory.4 with minecraft:torch 64",
+      "item replace entity {name} inventory.5 with minecraft:golden_carrot 64",
+      "item replace entity {name} inventory.9 with minecraft:cobblestone 64",
+      "item replace entity {name} inventory.10 with minecraft:cobblestone 64"
+    ],
+    "commanderEquip": [
+      "item replace entity {name} weapon.mainhand with minecraft:mace[minecraft:enchantments={\"minecraft:density\":5,\"minecraft:wind_burst\":3,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+      "item replace entity {name} armor.chest with minecraft:elytra[minecraft:enchantments={\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+      "item replace entity {name} inventory.12 with minecraft:netherite_sword 1",
+      "item replace entity {name} inventory.13 with minecraft:netherite_chestplate[minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+      "item replace entity {name} inventory.14 with minecraft:wind_charge 64",
+      "item replace entity {name} inventory.15 with minecraft:firework_rocket 64",
+      "item replace entity {name} inventory.16 with minecraft:netherite_spear[minecraft:enchantments={\"minecraft:lunge\":5,\"minecraft:sharpness\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1"
+    ],
+    "colonelEquip": [
+      "item replace entity {name} weapon.mainhand with minecraft:netherite_spear[minecraft:enchantments={\"minecraft:lunge\":5,\"minecraft:sharpness\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+      "item replace entity {name} inventory.12 with minecraft:netherite_sword 1"
+    ],
+    "commanderSetup": [
+      "vexbot difficulty player {name} knob elytramace 5"
+    ],
+    "effects": [
+      "effect give {name} minecraft:strength 3600 2 true",
+      "effect give {name} minecraft:resistance 3600 1 true",
+      "effect give {name} minecraft:speed 3600 1 true",
+      "effect give {name} minecraft:regeneration 3600 1 true",
+      "effect give {name} minecraft:fire_resistance 3600 0 true",
+      "effect give {name} minecraft:absorption 3600 4 true",
+      "effect give {name} minecraft:night_vision 3600 0 true"
+    ],
+    "clear": "clear {name}",
+    "teleport": "execute in {dim} run tp {name} {x} {y} {z}",
+    "remove": "vexbot kill {name}",
+    "done": "execute as {owner} run msg @s done"
+  }
 }

@@ -83,6 +83,26 @@ public final class CannonManager {
 		return handled;
 	}
 
+	/** Routes an addressed /nullsay request only to the OP's own active army. */
+	public static int handleNullSay(net.minecraft.commands.CommandSourceStack source, String botName, String request) {
+		ServerPlayer sender = source.getPlayer();
+		if (sender == null) {
+			source.sendFailure(net.minecraft.network.chat.Component.literal("Only an online operator can address a NULL soldier."));
+			return 0;
+		}
+		MinecraftServer server = source.getServer();
+		if (!server.getPlayerList().isOp(sender.nameAndId())) {
+			source.sendFailure(net.minecraft.network.chat.Component.literal("Only an operator can use /nullsay."));
+			return 0;
+		}
+		CannonSession session = SESSIONS.get(sender.getUUID());
+		if (session == null || session.phase() != CannonSession.Phase.ACTIVE) {
+			sender.sendSystemMessage(net.minecraft.network.chat.Component.literal("[NULL] No active army of yours. Use /nullcannon first."));
+			return 0;
+		}
+		return session.handleNullSay(server, botName, request) ? 1 : 0;
+	}
+
 	public static void onDamage(LivingEntity victim, DamageSource source) {
 		if (SESSIONS.isEmpty()) {
 			return;

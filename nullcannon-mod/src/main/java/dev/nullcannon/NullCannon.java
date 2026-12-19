@@ -1,6 +1,7 @@
 package dev.nullcannon;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import java.util.UUID;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -48,6 +49,12 @@ public final class NullCannon implements ModInitializer {
 	}
 
 	private static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+		dispatcher.register(Commands.literal("nullsay")
+			.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+			.then(Commands.argument("bot", StringArgumentType.word())
+				.then(Commands.argument("request", StringArgumentType.greedyString())
+					.executes(ctx -> CannonManager.handleNullSay(ctx.getSource(),
+						StringArgumentType.getString(ctx, "bot"), StringArgumentType.getString(ctx, "request"))))));
 		dispatcher.register(Commands.literal(MOD_ID)
 			.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 			.executes(ctx -> give(ctx.getSource(), false))

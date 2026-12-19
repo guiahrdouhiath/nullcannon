@@ -9,7 +9,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.lang.reflect.Method;
+import java.util.function.BiPredicate;
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -28,6 +32,8 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.projectile.FishingHook;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.HitResult;
@@ -39,7 +45,7 @@ import net.minecraft.world.phys.Vec3;
  * ARMED     rod handed out, waiting for the bobber cast/reel
  * DROPPING  ender pearls are falling, every landing queues one VexBot soldier
  * SPAWNING  soldiers are joining the server one by one and getting gear
- * ACTIVE    soldiers hunt; session ends when every target is gone (or on stop/timeout)
+ * ACTIVE    soldiers persist after targets die; session ends on explicit stop, lost totem, or configured timeout
  * FINISHING strict cleanup: clear -> teleport -> vexbot kill -> wipe state -> msg @s done
  * DONE      removed from {@link CannonManager}
  * </pre>
@@ -52,7 +58,9 @@ public final class CannonSession {
 
 	private static final String PREFIX = "[NULL Cannon] ";
 	private static final int MAX_SPAWN_FAILURES = 30;
-	private static final int MIN_TEST_TIMEOUT_TICKS = 1200;
+	private static final int MINE_SCAN_BUDGET_PER_TICK = 1024;
+	private static final int MINE_HORIZONTAL_RADIUS = 16;
+	private static final int MINE_VERTICAL_RADIUS = 32;
 
 	private final UUID ownerUuid;
 	private String ownerName;
@@ -139,11 +147,12 @@ public final class CannonSession {
 						enter(Phase.SPAWNING, now);
 					}
 				}
-				case SPAWNING, ACTIVE -> {
-					tickPearls();
-					tickBots(server, now);
-					tickTargeting(server, now);
-					if (phase == Phase.SPAWNING || phase == Phase.ACTIVE) {
+					case SPAWNING, ACTIVE -> {
+						tickPearls();
+						tickBots(server, now);
+						tickPersonalTasks(server, now);
+						tickTargeting(server, now);
+						if (phase == Phase.SPAWNING || phase == Phase.ACTIVE) {
 						tickControl(server, now);
 					}
 					if (phase == Phase.SPAWNING || phase == Phase.ACTIVE) {
@@ -359,17 +368,22 @@ public final class CannonSession {
 		for (Bot bot : bots) {
 			used.add(bot.name);
 		}
+		BotRole role = nextRole();
 		for (int attempt = 0; attempt < 3; attempt++) {
-			String name = NullNames.generate(server, cfg, used);
+			String name = switch (role) {
+				case COMMANDER -> NullNames.commanderName(server, used);
+				case COLONEL -> NullNames.colonelName(server, used);
+				case SOLDIER -> NullNames.generate(server, cfg, used);
+			};
 			if (name == null) {
-				NullCannon.LOG.warn("[NULL Cannon] documented NULL name pool is exhausted; no random fallback will be used");
+				NullCannon.LOG.warn("[NULL Cannon] no available username for role {}; no spawn fallback will be used", role);
 				return false;
 			}
 			Map<String, String> vars = baseVars(cfg, ownerName, name, landing.level, landing.pos);
 			int result = CommandRunner.run(server, landing.level, landing.pos, vars, cfg.commands.spawn);
 			if (result > 0) {
-				bots.add(new Bot(name, now + cfg.botJoinTimeoutTicks));
-				NullCannon.LOG.info("[NULL Cannon] soldier {} spawned at {} {} {}", name, landing.pos.x, landing.pos.y, landing.pos.z);
+				bots.add(new Bot(name, role, now + cfg.botJoinTimeoutTicks));
+				NullCannon.LOG.info("[NULL Cannon] {} {} spawned at {} {} {}", role, name, landing.pos.x, landing.pos.y, landing.pos.z);
 				return true;
 			}
 			used.add(name);
@@ -392,6 +406,25 @@ public final class CannonSession {
 				NullCannon.LOG.warn("[NULL Cannon] equip '{}' failed ({})", CommandRunner.apply(template, vars), r);
 			}
 		}
+		List<String> roleGear = switch (bot.role) {
+			case COMMANDER -> cfg.commands.commanderEquip;
+			case COLONEL -> cfg.commands.colonelEquip;
+			case SOLDIER -> List.of();
+		};
+		for (String template : roleGear) {
+			int r = CommandRunner.run(server, level, player.position(), vars, template);
+			if (r < 0) {
+				NullCannon.LOG.warn("[NULL Cannon] {} equipment '{}' failed ({})", bot.role, CommandRunner.apply(template, vars), r);
+			}
+		}
+		if (bot.role == BotRole.COMMANDER) {
+			for (String template : cfg.commands.commanderSetup) {
+				int r = CommandRunner.run(server, level, player.position(), vars, template);
+				if (r < 0) {
+					NullCannon.LOG.warn("[NULL Cannon] Commander setup '{}' failed ({})", CommandRunner.apply(template, vars), r);
+				}
+			}
+		}
 		for (String template : cfg.commands.effects) {
 			int r = CommandRunner.run(server, level, player.position(), vars, template);
 			if (r < 0) {
@@ -399,7 +432,103 @@ public final class CannonSession {
 			}
 			}
 			bot.equipped = true;
-			NullCannon.LOG.info("[NULL Cannon] soldier {} is ready: team '{}', netherite sword, totem, 128 cobblestone blocks and buffs", bot.name, cfg.team);
+			NullCannon.LOG.info("[NULL Cannon] {} {} is ready in team '{}'", bot.role, bot.name, cfg.team);
+	}
+
+	private BotRole nextRole() {
+		if (bots.stream().noneMatch(bot -> bot.role == BotRole.COMMANDER)) return BotRole.COMMANDER;
+		if (bots.stream().noneMatch(bot -> bot.role == BotRole.COLONEL)) return BotRole.COLONEL;
+		return BotRole.SOLDIER;
+	}
+
+	public boolean handleNullSay(MinecraftServer server, String botName, String request) {
+			if (phase != Phase.ACTIVE) {
+				commanderMessage(server, "Wait until the army is fully deployed before sending /nullsay.");
+				return true;
+			}
+			Bot bot = bots.stream().filter(candidate -> candidate.name.equalsIgnoreCase(botName)).findFirst().orElse(null);
+			if (bot != null && bot.returnToMainTeamPending) {
+				commanderMessage(server, bot.name + " is still being returned to the main team; retry this request shortly.");
+				return true;
+			}
+			if (bot == null || bot.failed || !bot.equipped || onlineBot(server, bot) == null) {
+			commanderMessage(server, "Soldier '" + botName + "' is not currently available in your army.");
+			return true;
+		}
+		List<String> tokens = CommanderChat.tokenize(request == null ? "" : request.strip());
+		if (tokens.size() < 2) {
+			commanderMessage(server, "Use /nullsay <soldier> <kill|find|mine> <target or item> [amount].");
+			return true;
+		}
+		String verb = tokens.get(0).toLowerCase(java.util.Locale.ROOT);
+		boolean kill = verb.equals("убить") || verb.equals("убей") || verb.equals("убейте") || verb.equals("kill");
+		boolean find = verb.equals("найти") || verb.equals("найди") || verb.equals("ищи") || verb.equals("find");
+		boolean mine = verb.equals("накопать") || verb.equals("добыть") || verb.equals("mine") || verb.equals("dig");
+		if (kill || find) {
+			String targetName = String.join(" ", tokens.subList(1, tokens.size()));
+			ServerPlayer target = server.getPlayerList().getPlayerByName(targetName);
+			if (target == null || !target.isAlive()) {
+				commanderMessage(server, "Target player '" + targetName + "' is not online and alive.");
+				return true;
+			}
+			if (target.getUUID().equals(ownerUuid) || isSessionBot(target) || target.isSpectator()) {
+				commanderMessage(server, "That player cannot be selected as an individual target.");
+				return true;
+			}
+			ServerPlayer soldier = onlineBot(server, bot);
+			if (target.level() != soldier.level()) {
+				commanderMessage(server, "The soldier and target must be in the same dimension.");
+					return true;
+				}
+				clearPersonalTask(server, bot, null);
+				if (bot.returnToMainTeamPending) return true;
+				stopBotOrders(server, bot, soldier);
+			bot.personalTask = new PersonalTask(kill ? PersonalOrder.KILL : PersonalOrder.FIND,
+				target.getUUID(), target.getName().getString());
+			commanderMessage(server, bot.name + " received the order to " + (kill ? "kill " : "find ") + target.getName().getString() + ".");
+			return true;
+		}
+		if (mine) {
+			if (tokens.size() != 3) {
+				commanderMessage(server, "Use: /nullsay <soldier> накопать <item-or-block> <amount>.");
+				return true;
+			}
+			int amount;
+			try {
+				amount = Integer.parseInt(tokens.get(2));
+			} catch (NumberFormatException e) {
+				commanderMessage(server, "Mining amount must be a whole number from 1 to 256.");
+				return true;
+			}
+			if (amount < 1 || amount > 256) {
+				commanderMessage(server, "Mining amount must be from 1 to 256 items.");
+				return true;
+			}
+			MineSpec spec = resolveMineSpec(tokens.get(1));
+			if (spec == null) {
+				commanderMessage(server, "Unsupported mining item '" + tokens.get(1) + "'. Use a vanilla item or block id such as dirt, cobblestone, raw_iron, or minecraft:diamond.");
+				return true;
+			}
+				ServerPlayer soldier = onlineBot(server, bot);
+				clearPersonalTask(server, bot, null);
+				if (bot.returnToMainTeamPending) return true;
+				stopBotOrders(server, bot, soldier);
+			int before = countItem(soldier, spec.item);
+			PersonalTask task = new PersonalTask(PersonalOrder.MINE, null, spec.displayName);
+			task.mineSpec = spec;
+			task.targetItemCount = before + amount;
+			task.mineTeam = "nc_m_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+				bot.personalTask = task;
+				if (!assignBotTeam(task.mineTeam, bot.name)) {
+					bot.personalTask = null;
+					commanderMessage(server, "Could not isolate the soldier in a mining team; VexBot TeamMine is unavailable.");
+					return true;
+			}
+			commanderMessage(server, bot.name + " will mine " + amount + " " + spec.displayName + " item(s); VexBot will select the suitable tool.");
+			return true;
+		}
+		commanderMessage(server, "Unknown /nullsay request. Use: убить <ник>, найти <ник>, or накопать <предмет> <количество>.");
+		return true;
 	}
 
 	public boolean handleCommanderCommand(MinecraftServer server, String raw) {
@@ -646,14 +775,14 @@ public final class CannonSession {
 		}
 		lastTargetSyncTick = now;
 
-		Config cfg = Config.get();
-		ServerPlayer commandSource = null;
-		Set<String> eligible = new HashSet<>();
-		for (Bot bot : bots) {
-			ServerPlayer botPlayer = onlineBot(server, bot);
-			if (botPlayer == null || bot.failed || !bot.equipped) {
-				continue;
-			}
+			Config cfg = Config.get();
+			ServerPlayer commandSource = null;
+			Set<String> eligible = new HashSet<>();
+			for (Bot bot : bots) {
+				ServerPlayer botPlayer = onlineBot(server, bot);
+				if (botPlayer == null || bot.failed || !bot.equipped || bot.personalTask != null || bot.returnToMainTeamPending) {
+					continue;
+				}
 			if (commandSource == null) {
 				commandSource = botPlayer;
 			}
@@ -667,13 +796,13 @@ public final class CannonSession {
 			return;
 		}
 
-		ServerLevel level = (ServerLevel) commandSource.level();
-		Map<String, ServerPlayer> desiredByBot = new HashMap<>();
-		for (Bot bot : bots) {
-			ServerPlayer botPlayer = onlineBot(server, bot);
-			if (botPlayer == null || bot.failed || !bot.equipped) {
-				continue;
-			}
+			ServerLevel level = (ServerLevel) commandSource.level();
+				Map<String, ServerPlayer> desiredByBot = new HashMap<>();
+				for (Bot bot : bots) {
+					ServerPlayer botPlayer = onlineBot(server, bot);
+					if (botPlayer == null || bot.failed || !bot.equipped || bot.personalTask != null || bot.returnToMainTeamPending) {
+						continue;
+					}
 			ServerPlayer selected = null;
 			double bestDistance = Double.MAX_VALUE;
 				for (ServerPlayer target : server.getPlayerList().getPlayers()) {
@@ -691,9 +820,12 @@ public final class CannonSession {
 			if (selected != null) {
 				desiredByBot.put(bot.name, selected);
 			}
-		}
-				for (Bot bot : bots) {
-				String oldTarget = botAttackTargets.get(bot.name);
+				}
+					for (Bot bot : bots) {
+						if (bot.personalTask != null || bot.returnToMainTeamPending) {
+							continue;
+						}
+					String oldTarget = botAttackTargets.get(bot.name);
 					String oldFollowTarget = botFollowTargets.get(bot.name);
 					ServerPlayer selectedTarget = desiredByBot.get(bot.name);
 					String newTarget = selectedTarget == null ? null : selectedTarget.getName().getString();
@@ -781,6 +913,263 @@ public final class CannonSession {
 			}
 		}
 
+		private void tickPersonalTasks(MinecraftServer server, long now) {
+			if (phase != Phase.ACTIVE) return;
+			for (Bot bot : bots) {
+				if (bot.returnToMainTeamPending) {
+					if (now >= bot.teamRestoreRetryAt) {
+						if (assignBotTeam(Config.get().team, bot.name)) {
+							bot.returnToMainTeamPending = false;
+							bot.teamRestoreRetryAt = 0L;
+							lastTargetSyncTick = Long.MIN_VALUE;
+							if (bot.returnTeamNotice != null) commanderMessage(server, bot.returnTeamNotice);
+							bot.returnTeamNotice = null;
+						} else {
+							bot.teamRestoreRetryAt = now + 20L;
+							NullCannon.LOG.warn("[NULL Cannon] retrying return of {} to main team '{}'", bot.name, Config.get().team);
+						}
+					}
+					continue;
+				}
+				PersonalTask task = bot.personalTask;
+			if (task == null || bot.failed || !bot.equipped) continue;
+			ServerPlayer soldier = onlineBot(server, bot);
+			if (soldier == null) continue;
+			if (task.order == PersonalOrder.MINE) {
+				tickMineTask(server, bot, soldier, task, now);
+			} else if (now >= task.nextUpdateTick) {
+				tickPlayerTask(server, bot, soldier, task, now);
+			}
+		}
+	}
+
+	private void tickPlayerTask(MinecraftServer server, Bot bot, ServerPlayer soldier, PersonalTask task, long now) {
+		task.nextUpdateTick = now + 10L;
+		ServerPlayer target = server.getPlayerList().getPlayer(task.targetUuid);
+		if (target == null || !target.isAlive()) {
+			clearPersonalTask(server, bot, bot.name + " completed the individual order; target " + task.targetName + " is no longer online/alive.");
+			return;
+		}
+		if (target.level() != soldier.level()) {
+			clearPersonalTask(server, bot, bot.name + " stopped: target " + task.targetName + " moved to another dimension.");
+			return;
+		}
+		if (task.order == PersonalOrder.FIND && soldier.distanceToSqr(target) <= 4.0) {
+			clearPersonalTask(server, bot, bot.name + " found " + task.targetName + ".");
+			return;
+		}
+		Config cfg = Config.get();
+		ServerLevel level = (ServerLevel) soldier.level();
+		Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, soldier.position());
+		vars.put("target", target.getName().getString());
+		vars.put("x", CommandRunner.coord(target.getX()));
+		vars.put("y", CommandRunner.coord(target.getY()));
+		vars.put("z", CommandRunner.coord(target.getZ()));
+		CommandRunner.run(server, level, soldier.position(), vars, cfg.commands.goToPosition);
+		if (task.order == PersonalOrder.KILL) {
+			CommandRunner.run(server, level, soldier.position(), vars, cfg.commands.attack);
+		}
+	}
+
+	private void tickMineTask(MinecraftServer server, Bot bot, ServerPlayer soldier, PersonalTask task, long now) {
+		if (countItem(soldier, task.mineSpec.item) >= task.targetItemCount) {
+			clearPersonalTask(server, bot, bot.name + " collected the requested " + task.mineSpec.displayName + " amount.");
+			return;
+		}
+		if (task.currentBlock != null) {
+			if (teamMineActive(task.mineTeam)) {
+				if (now - task.currentBlockStartedAt < 1200L) return;
+				stopTeamMine(task.mineTeam);
+				NullCannon.LOG.warn("[NULL Cannon] mining attempt timed out for {} at {}", bot.name, task.currentBlock);
+			}
+			task.currentBlock = null;
+		}
+		ServerLevel level = (ServerLevel) soldier.level();
+		if (!task.scanInitialized) {
+			BlockPos center = soldier.blockPosition();
+			task.scanMinX = center.getX() - MINE_HORIZONTAL_RADIUS;
+			task.scanMinZ = center.getZ() - MINE_HORIZONTAL_RADIUS;
+			task.scanMinY = Math.max(level.getMinY(), center.getY() - MINE_VERTICAL_RADIUS);
+			task.scanMaxY = Math.min(level.getMaxY() - 1, center.getY() + MINE_VERTICAL_RADIUS);
+			task.scanWidth = MINE_HORIZONTAL_RADIUS * 2 + 1;
+			task.scanDepth = MINE_HORIZONTAL_RADIUS * 2 + 1;
+			task.scanHeight = task.scanMaxY - task.scanMinY + 1;
+			task.scanVolume = task.scanWidth * task.scanDepth * task.scanHeight;
+			task.scanInitialized = true;
+		}
+		for (int checked = 0; checked < MINE_SCAN_BUDGET_PER_TICK && task.scanCursor < task.scanVolume; checked++) {
+			int cursor = task.scanCursor++;
+			int x = task.scanMinX + cursor % task.scanWidth;
+			int z = task.scanMinZ + (cursor / task.scanWidth) % task.scanDepth;
+			int y = task.scanMinY + cursor / (task.scanWidth * task.scanDepth);
+			BlockPos pos = new BlockPos(x, y, z);
+			if (!level.hasChunkAt(pos) || task.attemptedBlocks.contains(pos.asLong())) continue;
+			if (!task.mineSpec.blocks.contains(level.getBlockState(pos).getBlock())) continue;
+			task.attemptedBlocks.add(pos.asLong());
+			if (startTeamMine(task, level, pos, now)) return;
+		}
+		if (task.scanCursor >= task.scanVolume) {
+			if (task.scanPasses++ == 0) {
+				task.scanCursor = 0;
+				task.attemptedBlocks.clear();
+				return;
+			}
+			clearPersonalTask(server, bot, "No matching " + task.mineSpec.displayName + " blocks were found in loaded chunks near " + bot.name + ". Move the soldier closer and retry.");
+		}
+	}
+
+	private boolean startTeamMine(PersonalTask task, ServerLevel level, BlockPos pos, long now) {
+		try {
+			Class<?> teamMine = Class.forName("vexbot.march.TeamMine");
+			Method start = teamMine.getMethod("startFiltered", String.class, ServerLevel.class, BlockPos.class,
+				BlockPos.class, BiPredicate.class);
+			BiPredicate<ServerLevel, BlockPos> filter = (candidateLevel, candidatePos) ->
+				candidatePos.equals(pos) && task.mineSpec.blocks.contains(candidateLevel.getBlockState(candidatePos).getBlock());
+			Object job = start.invoke(null, task.mineTeam, level, pos, pos, filter);
+			if (job == null) return false;
+			task.currentBlock = pos;
+			task.currentBlockStartedAt = now;
+			return true;
+		} catch (ReflectiveOperationException | LinkageError e) {
+			NullCannon.LOG.error("[NULL Cannon] could not start VexBot TeamMine for team {}", task.mineTeam, e);
+			return false;
+		}
+	}
+
+	private static boolean teamMineActive(String team) {
+		try {
+			Class<?> teamMine = Class.forName("vexbot.march.TeamMine");
+			return teamMine.getMethod("get", String.class).invoke(null, team) != null;
+		} catch (ReflectiveOperationException | LinkageError e) {
+			NullCannon.LOG.error("[NULL Cannon] could not inspect VexBot TeamMine state for {}", team, e);
+			return false;
+		}
+	}
+
+	private static void stopTeamMine(String team) {
+		try {
+			Class<?> teamMine = Class.forName("vexbot.march.TeamMine");
+			teamMine.getMethod("stop", String.class).invoke(null, team);
+		} catch (ReflectiveOperationException | LinkageError e) {
+			NullCannon.LOG.warn("[NULL Cannon] could not stop VexBot TeamMine for {}: {}", team, e.toString());
+		}
+	}
+
+	private static boolean assignBotTeam(String team, String botName) {
+		try {
+			Class<?> teamManager = Class.forName("vexbot.team.TeamManager");
+			Object result = teamManager.getMethod("addBotsToTeam", String.class, java.util.Collection.class)
+				.invoke(null, team, List.of(botName));
+			return result instanceof Number number && number.intValue() > 0;
+		} catch (ReflectiveOperationException | LinkageError e) {
+			NullCannon.LOG.error("[NULL Cannon] could not move {} into VexBot team {}", botName, team, e);
+			return false;
+		}
+	}
+
+	private void stopBotOrders(MinecraftServer server, Bot bot, ServerPlayer player) {
+		Config cfg = Config.get();
+		ServerLevel level = (ServerLevel) player.level();
+		Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, player.position());
+		CommandRunner.run(server, level, player.position(), vars, cfg.commands.stopAttack);
+		CommandRunner.run(server, level, player.position(), vars, cfg.commands.stopGoTo);
+		botAttackTargets.remove(bot.name);
+		botFollowTargets.remove(bot.name);
+	}
+
+	private void clearPersonalTask(MinecraftServer server, Bot bot, String notice) {
+		PersonalTask task = bot.personalTask;
+		if (task == null) return;
+			if (task.order == PersonalOrder.MINE) {
+				stopTeamMine(task.mineTeam);
+				if (!assignBotTeam(Config.get().team, bot.name)) {
+					bot.returnToMainTeamPending = true;
+					bot.teamRestoreRetryAt = server.getTickCount() + 20L;
+					bot.returnTeamNotice = notice;
+					NullCannon.LOG.warn("[NULL Cannon] return of {} to main team '{}' failed; retry scheduled", bot.name, Config.get().team);
+				} else {
+					bot.returnToMainTeamPending = false;
+					bot.teamRestoreRetryAt = 0L;
+					bot.returnTeamNotice = null;
+				}
+			}
+		ServerPlayer soldier = onlineBot(server, bot);
+		if (soldier != null) stopBotOrders(server, bot, soldier);
+		bot.personalTask = null;
+		lastTargetSyncTick = Long.MIN_VALUE;
+			if (notice != null && !bot.returnToMainTeamPending) commanderMessage(server, notice);
+	}
+
+	private MineSpec resolveMineSpec(String rawName) {
+		String name = rawName.toLowerCase(java.util.Locale.ROOT);
+		if (name.startsWith("minecraft:")) name = name.substring("minecraft:".length());
+			name = switch (name) {
+				case "земля", "грунт" -> "dirt";
+				case "песок" -> "sand";
+				case "гравий" -> "gravel";
+				case "камень", "булыжник", "булыжники", "stone" -> "cobblestone";
+				case "железо" -> "raw_iron";
+				case "медь" -> "raw_copper";
+				case "золото" -> "raw_gold";
+				case "алмаз", "алмазы" -> "diamond";
+				case "уголь" -> "coal";
+				case "редстоун" -> "redstone";
+				case "лазурит" -> "lapis_lazuli";
+				case "изумруд" -> "emerald";
+				case "iron_ore", "deepslate_iron_ore" -> "raw_iron";
+				case "copper_ore", "deepslate_copper_ore" -> "raw_copper";
+				case "gold_ore", "deepslate_gold_ore" -> "raw_gold";
+				case "nether_gold_ore" -> "gold_nugget";
+				case "diamond_ore", "deepslate_diamond_ore" -> "diamond";
+				case "coal_ore", "deepslate_coal_ore" -> "coal";
+				case "emerald_ore", "deepslate_emerald_ore" -> "emerald";
+				case "lapis_ore", "deepslate_lapis_ore" -> "lapis_lazuli";
+				case "redstone_ore", "deepslate_redstone_ore" -> "redstone";
+				case "grass_block" -> "dirt";
+				default -> name;
+			};
+		Identifier itemId;
+		try {
+			itemId = Identifier.parse("minecraft:" + name);
+		} catch (RuntimeException e) {
+			return null;
+		}
+			Item item = BuiltInRegistries.ITEM.getOptional(itemId).orElse(null);
+			if (item == null || item == BuiltInRegistries.ITEM.getValue(Identifier.parse("minecraft:air"))) return null;
+		List<String> blockIds = switch (name) {
+			case "cobblestone" -> List.of("stone", "cobblestone");
+			case "raw_iron" -> List.of("iron_ore", "deepslate_iron_ore");
+			case "raw_copper" -> List.of("copper_ore", "deepslate_copper_ore");
+				case "raw_gold" -> List.of("gold_ore", "deepslate_gold_ore");
+				case "gold_nugget" -> List.of("nether_gold_ore");
+			case "diamond" -> List.of("diamond_ore", "deepslate_diamond_ore");
+			case "coal" -> List.of("coal_ore", "deepslate_coal_ore");
+			case "emerald" -> List.of("emerald_ore", "deepslate_emerald_ore");
+			case "lapis_lazuli" -> List.of("lapis_ore", "deepslate_lapis_ore");
+			case "redstone" -> List.of("redstone_ore", "deepslate_redstone_ore");
+				case "dirt" -> List.of("dirt", "grass_block");
+				case "sand" -> List.of("sand");
+			default -> List.of(name);
+		};
+		Set<Block> blocks = new HashSet<>();
+			Block air = BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:air"));
+			for (String blockId : blockIds) {
+				Block block = BuiltInRegistries.BLOCK.getOptional(Identifier.parse("minecraft:" + blockId)).orElse(air);
+				if (block != air) blocks.add(block);
+		}
+		return blocks.isEmpty() ? null : new MineSpec(item, blocks, name);
+	}
+
+	private static int countItem(ServerPlayer player, Item item) {
+		Inventory inventory = player.getInventory();
+		int total = 0;
+		for (int i = 0; i < inventory.getContainerSize(); i++) {
+			ItemStack stack = inventory.getItem(i);
+			if (!stack.isEmpty() && stack.getItem() == item) total += stack.getCount();
+		}
+		return total;
+	}
+
 	/** A visible, loaded, still-eligible player (owner, soldiers, spectators and dead players never qualify). */
 	private boolean isEligibleTarget(ServerPlayer target, ServerPlayer botPlayer, Config cfg) {
 		double range = cfg.targetVisibilityRange;
@@ -805,11 +1194,17 @@ public final class CannonSession {
 
 	/** Calculates a centered row slot behind the commander, with rows oriented to their look direction. */
 	private Vec3 formationPosition(ServerPlayer commander, Bot bot) {
-		int index = bots.indexOf(bot);
-		if (index < 0) index = 0;
-		int row = index / formationWidth;
-		int column = index % formationWidth;
-		int soldiersInRow = Math.min(formationWidth, bots.size() - row * formationWidth);
+		int soldierIndex = 0;
+		int soldierCount = 0;
+		for (Bot candidate : bots) {
+			if (candidate.role == BotRole.SOLDIER) {
+				if (candidate == bot) soldierIndex = soldierCount;
+				soldierCount++;
+			}
+		}
+		int row = soldierIndex / formationWidth;
+		int column = soldierIndex % formationWidth;
+		int soldiersInRow = Math.min(formationWidth, Math.max(1, soldierCount - row * formationWidth));
 		double lateralOffset = (column - (soldiersInRow - 1) / 2.0) * 2.25;
 		Vec3 forward = new Vec3(commander.getLookAngle().x, 0.0, commander.getLookAngle().z);
 		if (forward.lengthSqr() < 1.0E-6) {
@@ -818,8 +1213,14 @@ public final class CannonSession {
 			forward = forward.normalize();
 		}
 		Vec3 right = new Vec3(forward.z, 0.0, -forward.x);
+		if (bot.role == BotRole.COMMANDER) {
+			return commander.position().add(forward.scale(-2.75));
+		}
+		if (bot.role == BotRole.COLONEL) {
+			return commander.position().add(forward.scale(-5.0));
+		}
 		return commander.position()
-			.add(forward.scale(-(3.0 + row * 2.25)))
+			.add(forward.scale(-(7.25 + row * 2.25)))
 			.add(right.scale(lateralOffset));
 	}
 
@@ -872,7 +1273,7 @@ public final class CannonSession {
 		if (owner == null) {
 			if (cfg.abortIfOwnerOffline) {
 				finish(server, "owner left the server", now);
-			} else if (now - startedAt > cfg.sessionTimeoutTicks) {
+			} else if (cfg.sessionTimeoutTicks > 0 && now - startedAt > cfg.sessionTimeoutTicks) {
 				finish(server, "session timeout", now);
 			}
 			return;
@@ -903,12 +1304,12 @@ public final class CannonSession {
 		}
 		long elapsed = now - phaseSince;
 			if (test) {
-				if (elapsed >= Math.max(cfg.testAutoFinishTicks, MIN_TEST_TIMEOUT_TICKS)) {
+				if (cfg.testAutoFinishTicks > 0 && elapsed >= cfg.testAutoFinishTicks) {
 					finish(server, "test timeout", now);
 				}
 				return;
 			}
-			if (now - startedAt > cfg.sessionTimeoutTicks) {
+			if (cfg.sessionTimeoutTicks > 0 && now - startedAt > cfg.sessionTimeoutTicks) {
 				finish(server, "session timeout", now);
 			}
 		}
@@ -998,6 +1399,9 @@ public final class CannonSession {
 		if (phase == Phase.ARMED) {
 			cancelArmed(server, reason);
 			return;
+		}
+		for (Bot bot : bots) {
+			clearPersonalTask(server, bot, null);
 		}
 		enter(Phase.FINISHING, now);
 		finishStep = 0;
@@ -1110,8 +1514,20 @@ public final class CannonSession {
 		finishNextAt = now + 1L;
 	}
 
-	/** Called when the server stops: drops tracked pearls and forgets the session without running bot commands. */
+	/** Called when the server stops: drops tracked pearls and best-effort restores isolated miners. */
 	public void shutdown() {
+		for (Bot bot : bots) {
+			PersonalTask task = bot.personalTask;
+			if (task != null && task.order == PersonalOrder.MINE) {
+				stopTeamMine(task.mineTeam);
+			}
+			if (bot.returnToMainTeamPending || (task != null && task.order == PersonalOrder.MINE)) {
+				if (!assignBotTeam(Config.get().team, bot.name)) {
+					NullCannon.LOG.warn("[NULL Cannon] could not restore {} to main team '{}' during shutdown", bot.name, Config.get().team);
+				}
+			}
+			bot.personalTask = null;
+		}
 		for (Pearl pearl : pearls) {
 			if (!pearl.entity.isRemoved()) {
 				pearl.entity.discard();
@@ -1211,17 +1627,64 @@ public final class CannonSession {
 	private record Landing(ServerLevel level, Vec3 pos) {
 	}
 
+	private enum BotRole {
+		COMMANDER, COLONEL, SOLDIER
+	}
+
+	private enum PersonalOrder {
+		KILL, FIND, MINE
+	}
+
+	private record MineSpec(Item item, Set<Block> blocks, String displayName) {
+	}
+
+	private static final class PersonalTask {
+		final PersonalOrder order;
+		final UUID targetUuid;
+		final String targetName;
+		MineSpec mineSpec;
+		String mineTeam;
+		long nextUpdateTick;
+		int targetItemCount;
+		int scanMinX;
+		int scanMinY;
+		int scanMinZ;
+		int scanMaxY;
+		int scanWidth;
+		int scanDepth;
+		int scanHeight;
+		int scanVolume;
+		int scanCursor;
+		int scanPasses;
+		boolean scanInitialized;
+		final Set<Long> attemptedBlocks = new HashSet<>();
+		BlockPos currentBlock;
+		long currentBlockStartedAt;
+
+		PersonalTask(PersonalOrder order, UUID targetUuid, String targetName) {
+			this.order = order;
+			this.targetUuid = targetUuid;
+			this.targetName = targetName;
+		}
+	}
+
 	private static final class Bot {
 		final String name;
+		final BotRole role;
 		UUID uuid;
 		boolean joined;
 		boolean equipped;
 		boolean failed;
 		long joinDeadline;
 		long equipAt;
+		PersonalTask personalTask;
+		boolean returnToMainTeamPending;
+		long teamRestoreRetryAt;
+		String returnTeamNotice;
 
-		Bot(String name, long joinDeadline) {
+		Bot(String name, BotRole role, long joinDeadline) {
 			this.name = name;
+			this.role = role;
 			this.joinDeadline = joinDeadline;
 		}
 	}

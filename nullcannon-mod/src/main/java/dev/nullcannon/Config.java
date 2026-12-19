@@ -44,8 +44,8 @@ public final class Config {
 	public int botJoinTimeoutTicks = 300;
 	public int equipDelayTicks = 10;
 	public int completionGraceTicks = 60;
-	public int sessionTimeoutTicks = 12000;
-		public boolean abortIfOwnerOffline = true;
+		public int sessionTimeoutTicks = 0;
+			public boolean abortIfOwnerOffline = false;
 		public double lootSweepRadius = 4.0;
 		public double targetVisibilityRange = 70.0;
 		/** true: soldiers ignore players until one attacks the commander or a soldier (default). */
@@ -55,7 +55,7 @@ public final class Config {
 	public int nameHexDigits = 8;
 
 	public boolean testUseTeamTargeting = false;
-	public int testAutoFinishTicks = 200;
+	public int testAutoFinishTicks = 0;
 
 	public Retreat retreat = new Retreat();
 	public Commands commands = new Commands();
@@ -84,6 +84,9 @@ public final class Config {
 		public String goToPosition = "vexbot goto {name} {x} {y} {z}";
 		public String stopGoTo = "vexbot goto {name} stop";
 		public List<String> equip = new ArrayList<>();
+		public List<String> commanderEquip = new ArrayList<>();
+		public List<String> colonelEquip = new ArrayList<>();
+		public List<String> commanderSetup = new ArrayList<>();
 		public List<String> effects = new ArrayList<>();
 		public String clear = "clear {name}";
 		public String teleport = "execute in {dim} run tp {name} {x} {y} {z}";
@@ -119,8 +122,47 @@ public final class Config {
 				} catch (Exception e) {
 					NullCannon.LOG.error("[NULL Cannon] config/nullcannon.json is broken, using defaults: {}", e.toString());
 					}
-					}
-					if (!merged.has("_movementCombatSetupMigrated")) {
+						}
+						if (!merged.has("_persistentSessionsMigrated")) {
+							if (merged.has("sessionTimeoutTicks") && merged.get("sessionTimeoutTicks").getAsInt() == 12000) {
+								merged.addProperty("sessionTimeoutTicks", 0);
+							}
+							if (merged.has("testAutoFinishTicks") && (merged.get("testAutoFinishTicks").getAsInt() == 1200
+								|| merged.get("testAutoFinishTicks").getAsInt() == 200)) {
+								merged.addProperty("testAutoFinishTicks", 0);
+							}
+							if (merged.has("abortIfOwnerOffline") && merged.get("abortIfOwnerOffline").getAsBoolean()) {
+								merged.addProperty("abortIfOwnerOffline", false);
+							}
+							merged.addProperty("_persistentSessionsMigrated", true);
+							NullCannon.LOG.info("[NULL Cannon] migrated legacy session timeout defaults to persistent sessions");
+						}
+						if (!merged.has("_roleEquipmentMigrated")) {
+							JsonObject mergedCommands = merged.getAsJsonObject("commands");
+							if (mergedCommands != null) {
+								appendMissingEntries(mergedCommands, "equip",
+									"item replace entity {name} inventory.0 with minecraft:netherite_pickaxe[minecraft:enchantments={\"minecraft:efficiency\":5,\"minecraft:fortune\":3,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+									"item replace entity {name} inventory.1 with minecraft:netherite_shovel[minecraft:enchantments={\"minecraft:efficiency\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+									"item replace entity {name} inventory.2 with minecraft:netherite_axe[minecraft:enchantments={\"minecraft:efficiency\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+									"item replace entity {name} inventory.3 with minecraft:netherite_hoe[minecraft:enchantments={\"minecraft:efficiency\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+									"item replace entity {name} inventory.4 with minecraft:torch 64",
+									"item replace entity {name} inventory.5 with minecraft:golden_carrot 64");
+								appendMissingEntries(mergedCommands, "commanderEquip",
+									"item replace entity {name} weapon.mainhand with minecraft:mace[minecraft:enchantments={\"minecraft:density\":5,\"minecraft:wind_burst\":3,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+									"item replace entity {name} armor.chest with minecraft:elytra[minecraft:enchantments={\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+									"item replace entity {name} inventory.12 with minecraft:netherite_sword 1",
+									"item replace entity {name} inventory.13 with minecraft:netherite_chestplate[minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+									"item replace entity {name} inventory.14 with minecraft:wind_charge 64",
+									"item replace entity {name} inventory.15 with minecraft:firework_rocket 64",
+									"item replace entity {name} inventory.16 with minecraft:netherite_spear[minecraft:enchantments={\"minecraft:lunge\":5,\"minecraft:sharpness\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1");
+								appendMissingEntries(mergedCommands, "colonelEquip",
+									"item replace entity {name} weapon.mainhand with minecraft:netherite_spear[minecraft:enchantments={\"minecraft:lunge\":5,\"minecraft:sharpness\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+									"item replace entity {name} inventory.12 with minecraft:netherite_sword 1");
+								appendMissingEntries(mergedCommands, "commanderSetup", "vexbot difficulty player {name} knob elytramace 5");
+							}
+							merged.addProperty("_roleEquipmentMigrated", true);
+						}
+						if (!merged.has("_movementCombatSetupMigrated")) {
 						if (userConfig != null) {
 							JsonObject mergedCommands = merged.getAsJsonObject("commands");
 							if (mergedCommands != null) {
@@ -174,6 +216,8 @@ public final class Config {
 		if (pearlMaxFlightTicks < 20) pearlMaxFlightTicks = 20;
 		if (spawnPerTick < 1) spawnPerTick = 1;
 		if (equipPerTick < 1) equipPerTick = 1;
+		if (sessionTimeoutTicks < 0) sessionTimeoutTicks = 0;
+		if (testAutoFinishTicks < 0) testAutoFinishTicks = 0;
 			if (ringRadius < 0) ringRadius = 0;
 			if (pearlLaunchSpeed <= 0.0) pearlLaunchSpeed = 1.15;
 			if (lootSweepRadius < 1) lootSweepRadius = 1;
@@ -187,8 +231,11 @@ public final class Config {
 		if (commands.setup == null) commands.setup = new ArrayList<>();
 		if (commands.setupTest == null) commands.setupTest = new ArrayList<>();
 		if (commands.teardown == null) commands.teardown = new ArrayList<>();
-		if (commands.equip == null) commands.equip = new ArrayList<>();
-		if (commands.effects == null) commands.effects = new ArrayList<>();
+				if (commands.equip == null) commands.equip = new ArrayList<>();
+				if (commands.commanderEquip == null) commands.commanderEquip = new ArrayList<>();
+				if (commands.colonelEquip == null) commands.colonelEquip = new ArrayList<>();
+				if (commands.commanderSetup == null) commands.commanderSetup = new ArrayList<>();
+			if (commands.effects == null) commands.effects = new ArrayList<>();
 		if (namePrefix == null) namePrefix = "NULL_";
 		if (nameHexDigits < 4) nameHexDigits = 4;
 		if (nameHexDigits > 10) nameHexDigits = 10;

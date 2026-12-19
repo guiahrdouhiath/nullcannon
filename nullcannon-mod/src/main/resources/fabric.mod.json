@@ -3,7 +3,7 @@
 	"id": "${mod_id}",
 	"version": "${version}",
 	"name": "${mod_name}",
-	"description": "Server-side orbital ender-pearl NULL cannon. Creates VexBot soldiers with enchanted netherite swords, totems, buffs and cobblestone; uses VexNav, scaffold/tower building and aggressive team playstyle to pursue targets. NULL is neutral to players until one attacks the army or commander. No client mod required; Bedrock players are supported.",
+	"description": "Server-side NULL Cannon with Commander, Colonel, soldiers, officer gear and addressed /nullsay tasks. Sessions persist by default; NULL stays neutral until attacked. Requires VexBot; no client mod needed, Bedrock players supported.",
 	"authors": [
 		"al_cull"
 	],
