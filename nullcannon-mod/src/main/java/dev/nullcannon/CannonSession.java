@@ -82,6 +82,7 @@ public final class CannonSession {
 
 	// SPAWNING / ACTIVE
 	private final List<Bot> bots = new ArrayList<>();
+	private final Set<MineBlockKey> claimedMineBlocks = new HashSet<>();
 		private final Set<UUID> eliminated = new HashSet<>();
 		private final Set<String> targetedPlayers = new HashSet<>();
 		/** Players who hit the commander or a NULL soldier first; they lose their neutral status. */
@@ -610,6 +611,36 @@ public final class CannonSession {
 			sendHelp(server);
 			return true;
 		}
+		if (verb.equals("накопай") || verb.equals("накопайте") || verb.equals("накопать")
+			|| verb.equals("добыть") || verb.equals("mine") || verb.equals("dig")) {
+			if (phase != Phase.ACTIVE) {
+				commanderMessage(server, "Wait until the army is fully deployed before assigning a group mining order.");
+				return true;
+			}
+			if (tokens.size() < 3) {
+				commanderMessage(server, "Use: null накопай <предмет> <количество> (quote multi-word item names; the amount is shared across available soldiers).");
+				return true;
+			}
+			String itemName = String.join(" ", tokens.subList(1, tokens.size() - 1));
+			int amount;
+			try {
+				amount = Integer.parseInt(tokens.get(tokens.size() - 1));
+			} catch (NumberFormatException e) {
+				commanderMessage(server, "Mining amount must be a whole number from 1 to 256.");
+				return true;
+			}
+			if (amount < 1 || amount > 256) {
+				commanderMessage(server, "Mining amount must be from 1 to 256 items.");
+				return true;
+			}
+			MineSpec spec = resolveMineSpec(itemName);
+			if (spec == null) {
+				commanderMessage(server, "Unsupported mining item '" + itemName + "'. Use a vanilla item or block id such as dirt, cobblestone, raw_iron, or minecraft:diamond.");
+				return true;
+			}
+			orderArmyMine(server, spec, amount);
+			return true;
+		}
 		if (tokens.size() < 2) {
 			unknownCommand(server, joined);
 			return true;
@@ -664,19 +695,64 @@ public final class CannonSession {
 		return true;
 	}
 
-	private static String orderName(Order order) {
-		return switch (order) {
-			case GUARD -> "guard";
-			case KILL -> "kill";
-			case APPROACH -> "to";
-			case RETREAT -> "from";
-			case FOLLOW -> "follow";
-			case FORMATION -> "formation";
-			case NEUTRAL -> "neutral";
-			case HUNT -> "destroy everyone";
-			case HOLD -> "hold position";
-		};
+	private void orderArmyMine(MinecraftServer server, MineSpec spec, int amount) {
+		List<Bot> candidates = bots.stream()
+			.filter(bot -> !bot.failed && bot.equipped && !bot.returnToMainTeamPending && onlineBot(server, bot) != null)
+			.toList();
+		if (candidates.isEmpty()) {
+			commanderMessage(server, "No available soldiers can take the group mining order right now.");
+			return;
+		}
+
+		int remaining = amount;
+		int assigned = 0;
+		for (int i = 0; i < candidates.size() && remaining > 0; i++) {
+			Bot bot = candidates.get(i);
+			int share = (remaining + candidates.size() - i - 1) / (candidates.size() - i);
+			ServerPlayer soldier = onlineBot(server, bot);
+			if (soldier == null || bot.failed || !bot.equipped) continue;
+			clearPersonalTask(server, bot, null);
+			if (bot.returnToMainTeamPending) continue;
+			stopBotOrders(server, bot, soldier);
+
+			PersonalTask task = new PersonalTask(PersonalOrder.MINE, null, spec.displayName);
+			task.mineSpec = spec;
+			task.targetItemCount = countItem(soldier, spec.item) + share;
+			task.mineTeam = "nc_m_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+			bot.personalTask = task;
+			if (!assignBotTeam(task.mineTeam, bot.name)) {
+				bot.personalTask = null;
+				continue;
+			}
+			remaining -= share;
+			assigned++;
+		}
+
+		int allocated = amount - remaining;
+		if (assigned == 0) {
+			commanderMessage(server, "Could not assign any soldiers to mine; VexBot mining teams may be unavailable.");
+		} else if (remaining > 0) {
+			commanderMessage(server, "Group mining partially assigned: " + assigned + " soldier(s) will collect " + allocated
+				+ " of " + amount + " requested " + spec.displayName + " item(s); " + remaining + " could not be assigned.");
+		} else {
+			commanderMessage(server, "Group mining order issued to " + assigned + " soldier(s): collect " + amount + " "
+				+ spec.displayName + " item(s) total, divided across the assigned soldiers.");
+		}
 	}
+
+	private static String orderName(Order order) {
+	return switch (order) {
+		case GUARD -> "guard";
+		case KILL -> "kill";
+		case APPROACH -> "to";
+		case RETREAT -> "from";
+		case FOLLOW -> "follow";
+		case FORMATION -> "formation";
+		case NEUTRAL -> "neutral";
+		case HUNT -> "destroy everyone";
+		case HOLD -> "hold position";
+	};
+}
 
 	/** Switches the order, drops stale targets and re-synchronises the VexBot target list on the next tick. */
 	private void switchTo(MinecraftServer server, Order next, ServerPlayer target) {
@@ -707,6 +783,7 @@ public final class CannonSession {
 			"  null guard \"nick\" / нулл охраняйте «ник»",
 			"  null follow \"nick\" / нулл следуйте «ник»",
 			"  null ranks <1-25> / нулл шеренга <число> - follow you in rows; null stop cancels",
+			"  null mine <item> <amount> / нулл накопай «предмет» «количество» - shared total across soldiers",
 			"  null to \"nick\" / нулл к «ник», null from \"nick\" / нулл от «ник»",
 			"  null stop / нулл стоп - stop following and hold position",
 			"  null neutral / нулл нейтрально - ignore players until attacked",
@@ -1138,7 +1215,7 @@ public final class CannonSession {
 				stopTeamMine(task.mineTeam);
 				NullCannon.LOG.warn("[NULL Cannon] mining attempt timed out for {} at {}", bot.name, task.currentBlock);
 			}
-			task.currentBlock = null;
+			releaseMineBlockClaim(task);
 		}
 		ServerLevel level = (ServerLevel) soldier.level();
 		if (!task.scanInitialized) {
@@ -1162,7 +1239,10 @@ public final class CannonSession {
 			if (!level.hasChunkAt(pos) || task.attemptedBlocks.contains(pos.asLong())) continue;
 			if (!task.mineSpec.blocks.contains(level.getBlockState(pos).getBlock())) continue;
 			task.attemptedBlocks.add(pos.asLong());
+			MineBlockKey claim = new MineBlockKey(level.dimension(), pos.asLong());
+			if (!claimedMineBlocks.add(claim)) continue;
 			if (startTeamMine(task, level, pos, now)) return;
+			claimedMineBlocks.remove(claim);
 		}
 		if (task.scanCursor >= task.scanVolume) {
 			if (task.scanPasses++ == 0) {
@@ -1184,12 +1264,21 @@ public final class CannonSession {
 			Object job = start.invoke(null, task.mineTeam, level, pos, pos, filter);
 			if (job == null) return false;
 			task.currentBlock = pos;
+			task.currentBlockDimension = level.dimension();
 			task.currentBlockStartedAt = now;
 			return true;
 		} catch (ReflectiveOperationException | LinkageError e) {
 			NullCannon.LOG.error("[NULL Cannon] could not start VexBot TeamMine for team {}", task.mineTeam, e);
 			return false;
 		}
+	}
+
+	private void releaseMineBlockClaim(PersonalTask task) {
+		if (task.currentBlock != null && task.currentBlockDimension != null) {
+			claimedMineBlocks.remove(new MineBlockKey(task.currentBlockDimension, task.currentBlock.asLong()));
+		}
+		task.currentBlock = null;
+		task.currentBlockDimension = null;
 	}
 
 	private static boolean teamMineActive(String team) {
@@ -1236,86 +1325,88 @@ public final class CannonSession {
 	private void clearPersonalTask(MinecraftServer server, Bot bot, String notice) {
 		PersonalTask task = bot.personalTask;
 		if (task == null) return;
-			if (task.order == PersonalOrder.MINE) {
-				stopTeamMine(task.mineTeam);
-				if (!assignBotTeam(Config.get().team, bot.name)) {
-					bot.returnToMainTeamPending = true;
-					bot.teamRestoreRetryAt = server.getTickCount() + 20L;
-					bot.returnTeamNotice = notice;
-					NullCannon.LOG.warn("[NULL Cannon] return of {} to main team '{}' failed; retry scheduled", bot.name, Config.get().team);
-				} else {
-					bot.returnToMainTeamPending = false;
-					bot.teamRestoreRetryAt = 0L;
-					bot.returnTeamNotice = null;
-				}
+		if (task.order == PersonalOrder.MINE) {
+			stopTeamMine(task.mineTeam);
+			releaseMineBlockClaim(task);
+			if (!assignBotTeam(Config.get().team, bot.name)) {
+				bot.returnToMainTeamPending = true;
+				bot.teamRestoreRetryAt = server.getTickCount() + 20L;
+				bot.returnTeamNotice = notice;
+				NullCannon.LOG.warn("[NULL Cannon] return of {} to main team '{}' failed; retry scheduled", bot.name, Config.get().team);
+			} else {
+				bot.returnToMainTeamPending = false;
+				bot.teamRestoreRetryAt = 0L;
+				bot.returnTeamNotice = null;
 			}
+		}
 		ServerPlayer soldier = onlineBot(server, bot);
 		if (soldier != null) stopBotOrders(server, bot, soldier);
 		bot.personalTask = null;
 		lastTargetSyncTick = Long.MIN_VALUE;
-			if (notice != null && !bot.returnToMainTeamPending) commanderMessage(server, notice);
+		if (notice != null && !bot.returnToMainTeamPending) commanderMessage(server, notice);
 	}
 
 	private MineSpec resolveMineSpec(String rawName) {
-		String name = rawName.toLowerCase(java.util.Locale.ROOT);
-		if (name.startsWith("minecraft:")) name = name.substring("minecraft:".length());
-			name = switch (name) {
-				case "земля", "грунт" -> "dirt";
-				case "песок" -> "sand";
-				case "гравий" -> "gravel";
-				case "камень", "булыжник", "булыжники", "stone" -> "cobblestone";
-				case "железо" -> "raw_iron";
-				case "медь" -> "raw_copper";
-				case "золото" -> "raw_gold";
-				case "алмаз", "алмазы" -> "diamond";
-				case "уголь" -> "coal";
-				case "редстоун" -> "redstone";
-				case "лазурит" -> "lapis_lazuli";
-				case "изумруд" -> "emerald";
-				case "iron_ore", "deepslate_iron_ore" -> "raw_iron";
-				case "copper_ore", "deepslate_copper_ore" -> "raw_copper";
-				case "gold_ore", "deepslate_gold_ore" -> "raw_gold";
-				case "nether_gold_ore" -> "gold_nugget";
-				case "diamond_ore", "deepslate_diamond_ore" -> "diamond";
-				case "coal_ore", "deepslate_coal_ore" -> "coal";
-				case "emerald_ore", "deepslate_emerald_ore" -> "emerald";
-				case "lapis_ore", "deepslate_lapis_ore" -> "lapis_lazuli";
-				case "redstone_ore", "deepslate_redstone_ore" -> "redstone";
-				case "grass_block" -> "dirt";
-				default -> name;
-			};
+		String requestedName = rawName.strip().toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", "_");
+		if (requestedName.startsWith("minecraft:")) requestedName = requestedName.substring("minecraft:".length());
+		boolean cobblestoneBlockOnly = Set.of("булыжник", "булыжники", "cobblestone").contains(requestedName);
+		String name = switch (requestedName) {
+			case "земля", "грунт" -> "dirt";
+			case "песок" -> "sand";
+			case "гравий" -> "gravel";
+			case "камень", "булыжник", "булыжники", "stone" -> "cobblestone";
+			case "железо" -> "raw_iron";
+			case "медь" -> "raw_copper";
+			case "золото" -> "raw_gold";
+			case "алмаз", "алмазы" -> "diamond";
+			case "уголь" -> "coal";
+			case "редстоун" -> "redstone";
+			case "лазурит" -> "lapis_lazuli";
+			case "изумруд" -> "emerald";
+			case "колотый_глубинный_сланец", "колотого_глубинного_сланца", "cobbled_deepslate" -> "cobbled_deepslate";
+			case "iron_ore", "deepslate_iron_ore" -> "raw_iron";
+			case "copper_ore", "deepslate_copper_ore" -> "raw_copper";
+			case "gold_ore", "deepslate_gold_ore" -> "raw_gold";
+			case "nether_gold_ore" -> "gold_nugget";
+			case "diamond_ore", "deepslate_diamond_ore" -> "diamond";
+			case "coal_ore", "deepslate_coal_ore" -> "coal";
+			case "emerald_ore", "deepslate_emerald_ore" -> "emerald";
+			case "lapis_ore", "deepslate_lapis_ore" -> "lapis_lazuli";
+			case "redstone_ore", "deepslate_redstone_ore" -> "redstone";
+			case "grass_block" -> "dirt";
+			default -> requestedName;
+		};
 		Identifier itemId;
 		try {
 			itemId = Identifier.parse("minecraft:" + name);
 		} catch (RuntimeException e) {
 			return null;
 		}
-			Item item = BuiltInRegistries.ITEM.getOptional(itemId).orElse(null);
-			if (item == null || item == BuiltInRegistries.ITEM.getValue(Identifier.parse("minecraft:air"))) return null;
+		Item item = BuiltInRegistries.ITEM.getOptional(itemId).orElse(null);
+		if (item == null || item == BuiltInRegistries.ITEM.getValue(Identifier.parse("minecraft:air"))) return null;
 		List<String> blockIds = switch (name) {
-			case "cobblestone" -> List.of("stone", "cobblestone");
+			case "cobblestone" -> cobblestoneBlockOnly ? List.of("cobblestone") : List.of("stone", "cobblestone");
 			case "raw_iron" -> List.of("iron_ore", "deepslate_iron_ore");
 			case "raw_copper" -> List.of("copper_ore", "deepslate_copper_ore");
-				case "raw_gold" -> List.of("gold_ore", "deepslate_gold_ore");
-				case "gold_nugget" -> List.of("nether_gold_ore");
+			case "raw_gold" -> List.of("gold_ore", "deepslate_gold_ore");
+			case "gold_nugget" -> List.of("nether_gold_ore");
 			case "diamond" -> List.of("diamond_ore", "deepslate_diamond_ore");
 			case "coal" -> List.of("coal_ore", "deepslate_coal_ore");
 			case "emerald" -> List.of("emerald_ore", "deepslate_emerald_ore");
 			case "lapis_lazuli" -> List.of("lapis_ore", "deepslate_lapis_ore");
 			case "redstone" -> List.of("redstone_ore", "deepslate_redstone_ore");
-				case "dirt" -> List.of("dirt", "grass_block");
-				case "sand" -> List.of("sand");
+			case "dirt" -> List.of("dirt", "grass_block");
+			case "sand" -> List.of("sand");
 			default -> List.of(name);
 		};
 		Set<Block> blocks = new HashSet<>();
-			Block air = BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:air"));
-			for (String blockId : blockIds) {
-				Block block = BuiltInRegistries.BLOCK.getOptional(Identifier.parse("minecraft:" + blockId)).orElse(air);
-				if (block != air) blocks.add(block);
+		Block air = BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:air"));
+		for (String blockId : blockIds) {
+			Block block = BuiltInRegistries.BLOCK.getOptional(Identifier.parse("minecraft:" + blockId)).orElse(air);
+			if (block != air) blocks.add(block);
 		}
 		return blocks.isEmpty() ? null : new MineSpec(item, blocks, name);
 	}
-
 	private static int countItem(ServerPlayer player, Item item) {
 		Inventory inventory = player.getInventory();
 		int total = 0;
@@ -1791,6 +1882,9 @@ public final class CannonSession {
 		KILL, FIND, MINE
 	}
 
+	private record MineBlockKey(ResourceKey<Level> dimension, long pos) {
+	}
+
 	private record MineSpec(Item item, Set<Block> blocks, String displayName) {
 	}
 
@@ -1815,6 +1909,7 @@ public final class CannonSession {
 		boolean scanInitialized;
 		final Set<Long> attemptedBlocks = new HashSet<>();
 		BlockPos currentBlock;
+		ResourceKey<Level> currentBlockDimension;
 		long currentBlockStartedAt;
 
 		PersonalTask(PersonalOrder order, UUID targetUuid, String targetName) {
