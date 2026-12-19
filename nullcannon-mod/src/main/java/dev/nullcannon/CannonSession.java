@@ -389,7 +389,7 @@ public final class CannonSession {
 	private void tickTargeting(MinecraftServer server, long now) {
 		// VexBot has no command-level visibility/loaded-chunk filter. Keep its
 		// specific target list synchronized with the server's actual player view.
-		if (now - lastTargetSyncTick < 10L) {
+		if (lastTargetSyncTick != Long.MIN_VALUE && now - lastTargetSyncTick < 10L) {
 			return;
 		}
 		lastTargetSyncTick = now;
