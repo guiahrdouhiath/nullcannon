@@ -412,6 +412,11 @@ public final class CannonSession {
 			finish(server, "commander thanks", server.getTickCount());
 			return true;
 		}
+		if (joined.equals("стоп") || joined.equals("stop")) {
+			switchTo(server, Order.HOLD, null);
+			commanderMessage(server, "Order accepted: stop. NULL will stop moving and hold position.");
+			return true;
+		}
 		if (joined.equals("нейтрально") || joined.equals("нейтральный") || joined.equals("нейтрален") || joined.equals("нейтралитет")
 			|| joined.equals("neutral") || joined.equals("neutral mode") || joined.equals("passive")) {
 			switchTo(server, Order.NEUTRAL, null);
@@ -529,6 +534,7 @@ public final class CannonSession {
 			"  null guard \"nick\" / нулл охраняйте «ник»",
 			"  null follow \"nick\" / нулл следуйте «ник»",
 			"  null to \"nick\" / нулл к «ник», null from \"nick\" / нулл от «ник»",
+			"  null stop / нулл стоп - stop following and hold position",
 			"  null neutral / нулл нейтрально - ignore players until attacked",
 			"  null destroy everyone / нулл уничтожьте всех",
 			"  null hold position / нулл стойте смирно",
@@ -945,19 +951,20 @@ public final class CannonSession {
 					NullCannon.LOG.info("[NULL Cannon] cleared soldier {} ({})", bot.name, r);
 				}
 			}
-				case 1 -> {
-					// 2) teleport every active soldier to the retreat point, 3) call VexBot's remove command right away
-					for (Bot bot : bots) {
+			case 1 -> {
+				// 2) teleport every active soldier to the retreat point, 3) call VexBot's remove command right away
+				for (Bot bot : bots) {
 					ServerPlayer p = onlineBot(server, bot);
 					if (p == null) {
 						continue;
 					}
-						ServerLevel level = (ServerLevel) p.level();
-						Map<String, String> vars = retreatVars(cfg, bot.name, level);
-						CommandRunner.run(server, level, p.position(), vars, cfg.commands.stopGoTo);
-						int r = CommandRunner.run(server, level, p.position(), vars, cfg.commands.teleport);
+					ServerLevel level = (ServerLevel) p.level();
+					Map<String, String> vars = retreatVars(cfg, bot.name, level);
+					CommandRunner.run(server, level, p.position(), vars, cfg.commands.stopGoTo);
+					int r = CommandRunner.run(server, level, p.position(), vars, cfg.commands.teleport);
 					NullCannon.LOG.info("[NULL Cannon] teleported soldier {} ({})", bot.name, r);
 				}
+				boolean anySoldierLeft = false;
 				for (Bot bot : bots) {
 					ServerPlayer p = onlineBot(server, bot);
 					if (p == null) {
@@ -967,6 +974,14 @@ public final class CannonSession {
 					Map<String, String> vars = retreatVars(cfg, bot.name, level);
 					int r = CommandRunner.run(server, level, p.position(), vars, cfg.commands.remove);
 					NullCannon.LOG.info("[NULL Cannon] removed soldier {} ({})", bot.name, r);
+					if (r > 0) {
+						server.getPlayerList().broadcastSystemMessage(
+							Component.translatable("multiplayer.player.left", Component.literal(bot.name)).withStyle(ChatFormatting.YELLOW), false);
+						anySoldierLeft = true;
+					}
+				}
+				if (anySoldierLeft) {
+					server.getPlayerList().broadcastSystemMessage(Component.literal("[NULL] Вся армия NULL покинула игру."), false);
 				}
 			}
 			case 2 -> {

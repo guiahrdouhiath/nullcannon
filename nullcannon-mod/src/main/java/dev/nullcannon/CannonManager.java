@@ -78,7 +78,7 @@ public final class CannonManager {
 				? "The army is busy with the cleanup. Wait for 'done'."
 				: "No active NULL army of yours. Run /nullcannon first, then cast the rod.";
 			sender.sendSystemMessage(net.minecraft.network.chat.Component.literal("[NULL] ").withStyle(net.minecraft.ChatFormatting.DARK_PURPLE)
-				.append(net.minecraft.network.chat.Component.literal(reason + " Commands: null kill \"nick\", null guard \"nick\", null neutral, null thanks.").withStyle(net.minecraft.ChatFormatting.GRAY)));
+				.append(net.minecraft.network.chat.Component.literal(reason + " Commands: null kill \"nick\", null guard \"nick\", null follow \"nick\", null stop, null neutral, null thanks.").withStyle(net.minecraft.ChatFormatting.GRAY)));
 		}
 		return handled;
 	}

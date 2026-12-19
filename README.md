@@ -46,10 +46,11 @@ Only the OP who owns the active session may issue these commands. Send them with
 
 * `null guard "nick"` / `нулл охраняйте «ник»`
 * `null kill "nick"` / `нулл убейте «ник»`
-* `null thanks` / `нулл спасибо` — withdraws and removes the army with a chat message
+* `null thanks` / `нулл спасибо` — dismisses the army; chat shows a standard “left the game” message for each removed soldier
 * `null to "nick"` / `нулл к «ник»` — teleports the 25 soldiers around the named player
 * `null from "nick"` / `нулл от «ник»` — retreats from a loaded, nearby player
 * `null follow "nick"` / `нулл следуйте «ник»`
+* `null stop` / `нулл стоп` — stops following/moving and holds position without removing the army
 * `null destroy everyone` / `нулл уничтожьте всех`
 * `null ignore everyone` / `нулл никого не трогать`
 * `null neutral` / `нулл нейтрально` — ignores players until one attacks the commander or a NULL soldier
@@ -57,11 +58,11 @@ Only the OP who owns the active session may issue these commands. Send them with
 
 By default, NULL is neutral to players: it ignores them until one attacks the commander or a NULL soldier, then the army retaliates. `null neutral` restores this behavior after another order. Monster targeting follows VexBot's configured behavior.
 
-After a target dies, the soldiers remain in the world and the commander receives a private `done` message. They leave only after the commander sends `null "thanks"` / `нулл «спасибо»`.
+After a target dies, the soldiers remain in the world and the commander receives a private `done` message. They leave only after the commander sends `null "thanks"` / `нулл «спасибо»`; each removed soldier is announced as having left the game.
 
 ### Installation
 
-1. Download `nullcannon-1.3.18.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
+1. Download `nullcannon-1.3.19.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
 2. The server needs Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 and VexBot 3.3.29+mc26.3 in `mods/` as well.
 3. Set `pause-when-empty-seconds=0` in `server.properties` (a paused server never places bots).
 4. Start the server once. `config/nullcannon.json` is created next to the other mods' configs; edit it, then `/nullcannon reload`.
@@ -124,20 +125,21 @@ Requirements: JDK 25. Minecraft 26.3 is shipped unobfuscated, so the build uses 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# result: nullcannon-mod/build/libs/nullcannon-1.3.18.jar
+# result: nullcannon-mod/build/libs/nullcannon-1.3.19.jar
 ```
 
 (Windows: `gradlew.bat build`. The Gradle wrapper downloads Gradle 9.9.4, Minecraft 26.3 and Fabric API from the Fabric/Mojang Maven repositories.)
 
 ### Test checklist
 
-1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 1.3.18`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces.
+1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 1.3.19`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces.
 2. **`/nullcannon test`.** As an OP run `/nullcannon test`, cast the rod and reel it in while another player is nearby and visible. Expect: the rod is used up, 1 pearl drops from Y+50, a soldier with an ordinary scrambled NULL name from the documented pool spawns and gets netherite and a totem, then the same targeting path as a real shot issues movement and attack commands. After the target is destroyed (or after the 60-second safety timeout), the full cleanup runs, the soldier is gone from `vexbot list` and `done` arrives last.
 3. **Full drop.** `/nullcannon` and fire once: 25 pearls, 25 soldiers. `vexbot team <team> targets list` shows `mode = specific`; a nearby loaded player is added, while the owner, soldiers and distant/unloaded players are not. The radius-35 / diameter-70 trajectory and this new target filter still need a fresh live-server run; the previous live test covered the Bedrock connection and the earlier radius-75 build.
 4. **Control totem loss.** During a session run `clear <owner>` (or throw the totem away). The session logs `control totem lost`, performs the full cleanup and sends `done`.
 5. **No loot.** After `done`, `vexbot list` does not show any session bot and there are no dropped items near the retreat point (`/execute if entity @e[type=item,distance=..5]` around `0 300 0`).
 6. **Settings restored.** After a finished session `vexbot settings autotarget` and `vexbot settings targetbots` show `off` again (see `teardown`).
 7. **Chat orders and neutral behavior.** During an active session, send `null neutral` without a slash and verify that players are ignored until one damages the commander or a NULL soldier; then verify that the attacker is targeted. Also check a targeted command such as `null kill "Nick"` with a case-sensitive player name.
+8. **Stop and dismiss.** While the army follows a player, send `null stop` and verify it stops moving without being removed; then send `null thanks` and verify every removed bot gets a “left the game” line in chat.
 
 ### Notes and limits
 
@@ -199,10 +201,11 @@ cd nullcannon-mod
 
 * `null guard "nick"` / `нулл охраняйте «ник»`
 * `null kill "nick"` / `нулл убейте «ник»`
-* `null thanks` / `нулл спасибо` — армия отходит и удаляется с сообщением в чат
+* `null thanks` / `нулл спасибо` — армия удаляется; в чате показывается сообщение об уходе каждого солдата
 * `null to "nick"` / `нулл к «ник»` — телепортирует 25 солдат по кругу вокруг игрока
 * `null from "nick"` / `нулл от «ник»` — отходит от загруженного игрока поблизости
 * `null follow "nick"` / `нулл следуйте «ник»`
+* `null stop` / `нулл стоп` — прекращает следование/движение и удерживает позицию без удаления армии
 * `null destroy everyone` / `нулл уничтожьте всех`
 * `null ignore everyone` / `нулл никого не трогать`
 * `null neutral` / `нулл нейтрально` — игнорирует игроков, пока один из них не атакует командира или солдата NULL
@@ -210,11 +213,11 @@ cd nullcannon-mod
 
 По умолчанию NULL нейтрален к игрокам: игнорирует их, пока кто-либо не атакует командира или солдата NULL; после этого армия отвечает нападающему. Команда `нулл нейтрально` возвращает это поведение после другого приказа. Охота на монстров определяется настройками VexBot.
 
-После смерти цели солдаты остаются в мире, а командир получает личное сообщение `done`. Они уходят только после команды `null "thanks"` / `нулл «спасибо»`.
+После смерти цели солдаты остаются в мире, а командир получает личное сообщение `done`. Они уходят только после команды `null "thanks"` / `нулл «спасибо»`; для каждого удалённого солдата показывается сообщение, что он покинул игру.
 
 ### Установка
 
-1. Возьмите `nullcannon-1.3.18.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
+1. Возьмите `nullcannon-1.3.19.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
 2. На сервере должны быть Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 и VexBot 3.3.29+mc26.3.
 3. В `server.properties` поставьте `pause-when-empty-seconds=0` (на сервере в паузе боты не ставятся).
 4. Запустите сервер один раз. Создастся `config/nullcannon.json`; отредактируйте его и выполните `/nullcannon reload`.
@@ -276,20 +279,21 @@ cd nullcannon-mod
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# результат: nullcannon-mod/build/libs/nullcannon-1.3.18.jar
+# результат: nullcannon-mod/build/libs/nullcannon-1.3.19.jar
 ```
 
 (На Windows: `gradlew.bat build`. Gradle wrapper сам скачает Gradle 9.9.4, Minecraft 26.3 и Fabric API с Maven-репозиториев Fabric/Mojang.)
 
 ### Чек-лист проверки
 
-1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 1.3.18`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет.
+1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 1.3.19`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет.
 2. **`/nullcannon test`.** Будучи оператором, введите `/nullcannon test`, забросьте и смотайте удочку, пока рядом находится видимый другой игрок. Ожидаемо: удочка тратится, падает 1 жемчужина с Y+50, появляется солдат с одним из обычных scrambled-ников из пула NULL, получает незерит и тотем, затем по тому же пути, что и в настоящем залпе, получает команды движения и атаки. После уничтожения цели (или через защитный таймаут 60 секунд) идёт полная очистка, солдата нет в `vexbot list`, последним приходит `done`.
 3. **Полный залп.** `/nullcannon` и один выстрел: 25 жемчужин, 25 солдат. `vexbot team <team> targets list` показывает `mode = specific`: ближайший загруженный игрок добавляется, а владелец, солдаты и дальние/незагруженные игроки — нет. Траекторию радиуса 35 (диаметра 70) и новый фильтр видимости ещё нужно отдельно прогнать на живом сервере; предыдущий live-тест покрывал подключение Bedrock и сборку с радиусом 75.
 4. **Потеря контрольного тотема.** Во время сессии выполните `clear <owner>` (или выбросьте тотем). В логе `control totem lost`, идёт полная очистка, приходит `done`.
 5. **Без лута.** После `done` в `vexbot list` нет ботов сессии, рядом с точкой отхода нет выпавших предметов (`/execute if entity @e[type=item,distance=..5]` вокруг `0 300 0`).
 6. **Настройки восстановлены.** После завершённой сессии `vexbot settings autotarget` и `vexbot settings targetbots` снова показывают `off` (см. `teardown`).
 7. **Чат-команды и нейтралитет.** Во время активной сессии без слеша введите `нулл нейтрально`: игроки игнорируются, пока один из них не атакует командира или солдата NULL; затем проверьте, что нападающий становится целью. Дополнительно проверьте `нулл убейте «Nick»` на нике с заглавными буквами.
+8. **Остановка и уход.** Пока армия следует за игроком, введите `нулл стоп` и проверьте, что она остановилась и осталась в мире; затем введите `нулл спасибо` и убедитесь, что в чате показано сообщение об уходе каждого удалённого ника.
 
 ### Примечания и ограничения
 
