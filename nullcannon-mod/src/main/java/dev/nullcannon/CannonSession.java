@@ -109,6 +109,7 @@ public final class CannonSession {
 			private boolean trackedMoveIsMoving;
 			private int spawnFailures;
 	private long lastTargetSyncTick = Long.MIN_VALUE;
+	private Boolean mainTeamBuildMovementEnabled;
 	private Order order;
 	private String orderTarget;
 	private int formationWidth = 5;
@@ -585,7 +586,7 @@ public final class CannonSession {
 		}
 
 		if (joined.equals("спасибо") || joined.equals("спс") || joined.equals("thanks") || joined.equals("thank you") || joined.equals("thx")) {
-			server.getPlayerList().broadcastSystemMessage(Component.literal("[NULL] Commander dismissed the army."), false);
+			commanderMessage(server, "Commander dismissed the army.");
 			finish(server, "commander thanks", server.getTickCount());
 			return true;
 		}
@@ -1255,6 +1256,7 @@ public final class CannonSession {
 			Map<String, ServerPlayer> desiredByBot = order == Order.HUNT
 				? assignBalancedHuntTargets(candidatesByBot)
 				: assignNearestTargets(server, candidatesByBot);
+			syncMainTeamBuildMovement(server, commandSource, desiredByBot);
 					Map<UUID, List<Bot>> botsByTarget = new HashMap<>();
 					for (Bot bot : bots) {
 						ServerPlayer selected = desiredByBot.get(bot.name);
@@ -1369,6 +1371,38 @@ public final class CannonSession {
 				}
 				}
 			}
+
+		private void syncMainTeamBuildMovement(MinecraftServer server, ServerPlayer commandSource,
+			Map<String, ServerPlayer> desiredByBot) {
+			boolean workInProgress = !desiredByBot.isEmpty();
+			if (!workInProgress) {
+				for (Bot bot : bots) {
+					if (bot.personalTask != null || bot.returnToMainTeamPending || bot.foodForaging
+						|| !bot.deliveryCargo.isEmpty()) {
+						workInProgress = true;
+						break;
+					}
+					ServerPlayer soldier = onlineBot(server, bot);
+					Entity lastHurt = soldier == null ? null : soldier.getLastHurtMob();
+					if (lastHurt != null && lastHurt.isAlive() && soldier.distanceToSqr(lastHurt) < 1024.0) {
+						workInProgress = true;
+						break;
+					}
+				}
+			}
+			if (mainTeamBuildMovementEnabled != null && mainTeamBuildMovementEnabled == workInProgress) return;
+
+			Config cfg = Config.get();
+			ServerLevel level = (ServerLevel) commandSource.level();
+			Map<String, String> vars = baseVars(cfg, ownerName, "", level, commandSource.position());
+			vars.put("value", Boolean.toString(workInProgress));
+			int result = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.teamPlaceBlocksMoving);
+			if (result >= 0) {
+				mainTeamBuildMovementEnabled = workInProgress;
+			} else {
+				NullCannon.LOG.warn("[NULL Cannon] could not set main-team placeblocksmoving={} ({})", workInProgress, result);
+			}
+		}
 
 		private Map<String, ServerPlayer> assignNearestTargets(MinecraftServer server,
 			Map<Bot, List<ServerPlayer>> candidatesByBot) {
@@ -2272,14 +2306,16 @@ public final class CannonSession {
 					Map<String, String> vars = retreatVars(cfg, bot.name, level);
 					int r = CommandRunner.run(server, level, p.position(), vars, cfg.commands.remove);
 					NullCannon.LOG.info("[NULL Cannon] removed soldier {} ({})", bot.name, r);
-					if (r > 0) {
-						server.getPlayerList().broadcastSystemMessage(
-							Component.translatable("multiplayer.player.left", Component.literal(bot.name)).withStyle(ChatFormatting.YELLOW), false);
-						anySoldierLeft = true;
-					}
+						if (r > 0) {
+							ServerPlayer leader = owner(server);
+							if (leader != null) {
+								leader.sendSystemMessage(Component.translatable("multiplayer.player.left", Component.literal(bot.name)).withStyle(ChatFormatting.YELLOW));
+							}
+							anySoldierLeft = true;
+						}
 				}
 				if (anySoldierLeft) {
-					server.getPlayerList().broadcastSystemMessage(Component.literal("[NULL] Вся армия NULL покинула игру."), false);
+					commanderMessage(server, "Вся армия NULL покинула игру.");
 				}
 			}
 			case 2 -> {

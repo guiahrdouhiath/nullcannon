@@ -81,6 +81,7 @@ public final class Config {
 		public String stopAttack = "vexbot attack stop {name}";
 		public String teamTargetMobs = "vexbot team {team} settings targetmobs {value}";
 		public String teamWanderWhenIdle = "vexbot team {team} settings wanderwhenidle {value}";
+		public String teamPlaceBlocksMoving = "vexbot team {team} settings placeblocksmoving {value}";
 		public String follow = "vexbot follow {name} {target}";
 		public String stopFollow = "vexbot follow {name} stop";
 		public String goTo = "vexbot goto {name} {target}";
@@ -280,6 +281,9 @@ public final class Config {
 		if (commands == null) commands = new Commands();
 		if (commands.vexbotRoot == null || commands.vexbotRoot.isBlank()) commands.vexbotRoot = "vexbot";
 		if (commands.teamPlayStyle == null || commands.teamPlayStyle.isBlank()) commands.teamPlayStyle = "vexbot teamplaystyle {team} aggressive";
+		if (commands.teamPlaceBlocksMoving == null || commands.teamPlaceBlocksMoving.isBlank()) {
+			commands.teamPlaceBlocksMoving = "vexbot team {team} settings placeblocksmoving {value}";
+		}
 		if (commands.setup == null) commands.setup = new ArrayList<>();
 		if (commands.setupTest == null) commands.setupTest = new ArrayList<>();
 		if (commands.teardown == null) commands.teardown = new ArrayList<>();
