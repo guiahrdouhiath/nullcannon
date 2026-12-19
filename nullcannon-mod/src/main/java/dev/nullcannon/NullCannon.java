@@ -14,6 +14,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
@@ -31,10 +32,13 @@ public final class NullCannon implements ModInitializer {
 	@Override
 	public void onInitialize() {
 		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> register(dispatcher));
-		ServerTickEvents.END_SERVER_TICK.register(CannonManager::tick);
+		ServerTickEvents.END_SERVER_TICK.register(server -> {
+			CannonManager.tick(server);
+			CannonManager.refreshServerListStatus(server);
+		});
 		ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
-			if (entity instanceof ServerPlayer player) {
-				CannonManager.onDeath(player);
+			if (entity instanceof ServerPlayer player && player.level() instanceof ServerLevel level) {
+				CannonManager.onDeath(player, level.getServer());
 			}
 		});
 		ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, amount, protectedAmount, blocked) ->

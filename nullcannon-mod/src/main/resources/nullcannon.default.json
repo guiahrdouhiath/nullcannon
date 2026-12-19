@@ -64,6 +64,11 @@
       "vexbot settings autotarget false",
       "vexbot settings targetbots false"
     ],
+    "movementTeamSetup": [
+      "vexbot team {team} settings placeblocksmoving true",
+      "vexbot team {team} settings buildup true",
+      "vexbot team {team} settings buildupminheight 1"
+    ],
     "spawn": "execute in {dim} run vexbot spawn {name} {x} {y} {z}",
     "teamAddBot": "vexbot team create {team} addbot {name}",
     "teamPlayStyle": "vexbot teamplaystyle {team} aggressive",

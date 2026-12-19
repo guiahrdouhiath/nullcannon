@@ -72,6 +72,7 @@ public final class Config {
 		public List<String> setup = new ArrayList<>();
 		public List<String> setupTest = new ArrayList<>();
 		public List<String> teardown = new ArrayList<>();
+		public List<String> movementTeamSetup = new ArrayList<>();
 		public String spawn = "execute in {dim} run vexbot spawn {name} {x} {y} {z}";
 		public String teamAddBot = "vexbot team create {team} addbot {name}";
 		public String teamPlayStyle = "vexbot teamplaystyle {team} aggressive";
@@ -267,11 +268,12 @@ public final class Config {
 		if (commands.setup == null) commands.setup = new ArrayList<>();
 		if (commands.setupTest == null) commands.setupTest = new ArrayList<>();
 		if (commands.teardown == null) commands.teardown = new ArrayList<>();
-				if (commands.equip == null) commands.equip = new ArrayList<>();
-				if (commands.commanderEquip == null) commands.commanderEquip = new ArrayList<>();
-				if (commands.colonelEquip == null) commands.colonelEquip = new ArrayList<>();
-				if (commands.commanderSetup == null) commands.commanderSetup = new ArrayList<>();
-			if (commands.effects == null) commands.effects = new ArrayList<>();
+		if (commands.movementTeamSetup == null) commands.movementTeamSetup = new ArrayList<>();
+		if (commands.equip == null) commands.equip = new ArrayList<>();
+		if (commands.commanderEquip == null) commands.commanderEquip = new ArrayList<>();
+		if (commands.colonelEquip == null) commands.colonelEquip = new ArrayList<>();
+		if (commands.commanderSetup == null) commands.commanderSetup = new ArrayList<>();
+		if (commands.effects == null) commands.effects = new ArrayList<>();
 		if (namePrefix == null) namePrefix = "NULL_";
 		if (nameHexDigits < 4) nameHexDigits = 4;
 		if (nameHexDigits > 10) nameHexDigits = 10;

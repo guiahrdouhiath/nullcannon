@@ -31,6 +31,7 @@ import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.projectile.FishingHook;
@@ -65,6 +66,8 @@ public final class CannonSession {
 	private static final int MINE_SCAN_BUDGET_PER_TICK = 1024;
 	private static final int MINE_HORIZONTAL_RADIUS = 16;
 	private static final int MINE_VERTICAL_RADIUS = 32;
+	private static final int DEATH_LOOT_TTL_TICKS = 6000;
+	private static final int MAX_DEATH_LOOT_RECORDS = 32;
 
 	private final UUID ownerUuid;
 	private String ownerName;
@@ -84,6 +87,7 @@ public final class CannonSession {
 	// SPAWNING / ACTIVE
 	private final List<Bot> bots = new ArrayList<>();
 	private final Set<MineBlockKey> claimedMineBlocks = new HashSet<>();
+	private final Map<UUID, DeathLootRecord> deathLootByPlayer = new HashMap<>();
 		private final Set<UUID> eliminated = new HashSet<>();
 		private final Set<String> targetedPlayers = new HashSet<>();
 		/** Players who hit the commander or a NULL soldier first; they lose their neutral status. */
@@ -153,6 +157,7 @@ public final class CannonSession {
 
 	public void tick(MinecraftServer server) {
 		long now = server.getTickCount();
+		pruneDeathLoot(now);
 		try {
 			switch (phase) {
 				case ARMED -> tickArmed(server, now);
@@ -539,11 +544,12 @@ public final class CannonSession {
 			task.targetItemCount = before + amount;
 			task.mineTeam = "nc_m_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
 				bot.personalTask = task;
-				if (!assignBotTeam(task.mineTeam, bot.name)) {
-					bot.personalTask = null;
-					commanderMessage(server, "Could not isolate the soldier in a mining team; VexBot TeamMine is unavailable.");
-					return true;
+			if (!assignBotTeam(task.mineTeam, bot.name)) {
+				bot.personalTask = null;
+				commanderMessage(server, "Could not isolate the soldier in a mining team; VexBot TeamMine is unavailable.");
+				return true;
 			}
+			configureMovementTeam(server, soldier, task.mineTeam);
 			commanderMessage(server, bot.name + " will mine " + amount + " " + spec.displayName + " item(s); VexBot will select the suitable tool.");
 			return true;
 		}
@@ -610,13 +616,22 @@ public final class CannonSession {
 			commanderMessage(server, "Order accepted: neutral. NULL ignores players until one attacks the army or you.");
 			return true;
 		}
-		if (joined.equals("никого не трогать") || joined.equals("никого") || joined.equals("стойте смирно") || joined.equals("стойте")
-			|| joined.equals("стой") || joined.equals("hold position") || joined.equals("hold") || joined.equals("ignore everyone")) {
-			switchTo(server, Order.HOLD, null);
-			commanderMessage(server, "Order accepted: hold position. Players are ignored.");
-			return true;
-		}
-		if (joined.equals("уничтожьте всех") || joined.equals("убейте всех") || joined.equals("атакуйте всех") || joined.equals("всех")
+			if (joined.equals("никого не трогать") || joined.equals("никого") || joined.equals("стойте смирно") || joined.equals("стойте")
+				|| joined.equals("стой") || joined.equals("hold position") || joined.equals("hold") || joined.equals("ignore everyone")) {
+				switchTo(server, Order.HOLD, null);
+				commanderMessage(server, "Order accepted: hold position. Players are ignored.");
+				return true;
+			}
+			if (Set.of("отдайте", "отдай", "передайте", "передай", "give", "loot").contains(verb)) {
+				String targetName = lootTargetName(tokens);
+				if (targetName.isBlank()) {
+					commanderMessage(server, "Use: null give loot from <player> / нулл отдайте вещи которые остались от «ник».");
+				} else {
+					deliverDeathLoot(server, targetName);
+				}
+				return true;
+			}
+			if (joined.equals("уничтожьте всех") || joined.equals("убейте всех") || joined.equals("атакуйте всех") || joined.equals("всех")
 			|| joined.equals("destroy everyone") || joined.equals("kill everyone") || joined.equals("attack everyone") || joined.equals("kill all")) {
 			switchTo(server, Order.HUNT, null);
 			commanderMessage(server, "Order accepted: destroy everyone.");
@@ -765,17 +780,18 @@ public final class CannonSession {
 
 				PersonalTask task = new PersonalTask(PersonalOrder.MINE, null, spec.displayName);
 				task.mineSpec = spec;
-				task.mineUntilToolBreak = true;
-				task.mineToolSlot = tool.slot();
-				task.mineToolItem = tool.item();
-				task.mineTeam = "nc_m_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
-				bot.personalTask = task;
-				if (!assignBotTeam(task.mineTeam, bot.name)) {
-					bot.personalTask = null;
-					continue;
+					task.mineUntilToolBreak = true;
+					task.mineToolSlot = tool.slot();
+					task.mineToolItem = tool.item();
+					task.mineTeam = "nc_m_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+					bot.personalTask = task;
+					if (!assignBotTeam(task.mineTeam, bot.name)) {
+						bot.personalTask = null;
+						continue;
+					}
+					configureMovementTeam(server, soldier, task.mineTeam);
+					assigned++;
 				}
-				assigned++;
-			}
 			if (assigned == 0) {
 				commanderMessage(server, missingTool > 0
 					? "No available soldier has the right tool for " + spec.displayName + "."
@@ -806,6 +822,7 @@ public final class CannonSession {
 				bot.personalTask = null;
 				continue;
 			}
+			configureMovementTeam(server, soldier, task.mineTeam);
 			remaining -= share;
 			allocated += share;
 			assigned++;
@@ -870,21 +887,124 @@ public final class CannonSession {
 			"  null attack me / нулл убейте меня - explicitly target yourself; null stop cancels",
 			"  null guard \"nick\" / нулл охраняйте «ник»",
 			"  null follow \"nick\" / нулл следуйте «ник» - circle while target is still, single file while moving",
-			"  null ranks <1-25> / нулл шеренга <число> - stable rows behind you; null stop cancels",
-			"  null mine <item> [amount] / нулл накопай «предмет» [количество] - shared amount, or mine until tools break",
-			"  null to \"nick\" / нулл к «ник», null from \"nick\" / нулл от «ник»",
+				"  null ranks <1-25> / нулл шеренга <число> - stable rows behind you; null stop cancels",
+				"  null mine <item> [amount] / нулл накопай «предмет» [количество] - shared amount, or mine until tools break",
+				"  null give loot from <player> / нулл отдайте вещи которые остались от «ник» - transfer death drops to the leader",
+				"  null to \"nick\" / нулл к «ник», null from \"nick\" / нулл от «ник»",
 			"  null stop / нулл стоп - stop following and hold position",
 			"  null neutral / нулл нейтрально - ignore players until attacked",
 			"  null destroy everyone / нулл уничтожьте всех",
 			"  null hold position / нулл стойте смирно",
 			"  null thanks / нулл спасибо - withdraw the army"
 		};
-		for (String line : lines) {
-			commanderMessage(server, line);
+			for (String line : lines) {
+				commanderMessage(server, line);
+			}
 		}
-	}
 
-	private static String stripQuotes(String value) {
+		private static String lootTargetName(List<String> tokens) {
+			for (int i = 1; i < tokens.size(); i++) {
+				if (tokens.get(i).equalsIgnoreCase("от") || tokens.get(i).equalsIgnoreCase("from")) {
+					return String.join(" ", tokens.subList(i + 1, tokens.size())).strip();
+				}
+			}
+			Set<String> fillers = Set.of("вещи", "предметы", "loot", "items", "drops");
+			int start = 1;
+			while (start < tokens.size() && fillers.contains(tokens.get(start).toLowerCase(java.util.Locale.ROOT))) {
+				start++;
+			}
+			return String.join(" ", tokens.subList(start, tokens.size())).strip();
+		}
+
+		private void deliverDeathLoot(MinecraftServer server, String targetName) {
+			DeathLootRecord record = null;
+			for (DeathLootRecord candidate : deathLootByPlayer.values()) {
+				if (candidate.playerName.equalsIgnoreCase(targetName)
+					&& (record == null || candidate.deathTick > record.deathTick)) {
+					record = candidate;
+				}
+			}
+			if (record == null) {
+				commanderMessage(server, "No recent death drops were recorded for " + targetName + ".");
+				return;
+			}
+			long age = server.getTickCount() - record.deathTick;
+			if (age < 0L || age > DEATH_LOOT_TTL_TICKS) {
+				deathLootByPlayer.values().remove(record);
+				commanderMessage(server, "The death drops for " + targetName + " have expired or are no longer available.");
+				return;
+			}
+			ServerPlayer leader = owner(server);
+			ServerLevel level = server.getLevel(record.dimension);
+			if (leader == null || level == null) {
+				commanderMessage(server, "The leader or the death-drop world is not available right now.");
+				return;
+			}
+
+			int transferred = 0;
+			int remainingStacks = 0;
+			for (ItemEntity drop : new ArrayList<>(record.drops)) {
+				if (drop.isRemoved() || drop.level() != level || drop.getItem().isEmpty()) {
+					record.drops.remove(drop);
+					continue;
+				}
+				ItemStack offered = drop.getItem().copy();
+				int before = offered.getCount();
+				leader.getInventory().add(offered);
+				int moved = before - offered.getCount();
+				if (moved > 0) {
+					transferred += moved;
+					if (offered.isEmpty()) {
+						drop.discard();
+						record.drops.remove(drop);
+					} else {
+						drop.setItem(offered);
+						remainingStacks++;
+					}
+				} else {
+					remainingStacks++;
+				}
+			}
+			if (record.drops.isEmpty()) {
+				deathLootByPlayer.remove(record.playerUuid);
+			}
+			if (transferred == 0) {
+				commanderMessage(server, record.drops.isEmpty()
+					? "No items from " + targetName + "'s death remain on the ground."
+					: "Your inventory is full; the remaining death drops were left where they fell.");
+			} else {
+				commanderMessage(server, "NULL delivered " + transferred + " item(s) from " + targetName
+					+ "'s death to the leader's inventory."
+					+ (remainingStacks == 0 ? "" : " " + remainingStacks + " stack(s) remain at the death site because the inventory is full."));
+			}
+		}
+
+		private void pruneDeathLoot(long now) {
+			deathLootByPlayer.entrySet().removeIf(entry -> now - entry.getValue().deathTick > DEATH_LOOT_TTL_TICKS);
+		}
+
+		private void recordDeathLoot(ServerPlayer dead, MinecraftServer server) {
+			if (!(dead.level() instanceof ServerLevel level)) return;
+			List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, dead.getBoundingBox().inflate(2.5),
+				item -> !item.isRemoved() && !item.getItem().isEmpty() && item.getAge() <= 1
+					&& item.distanceToSqr(dead) <= 12.25);
+			if (drops.isEmpty()) return;
+			for (ItemEntity drop : drops) drop.setPickUpDelay(DEATH_LOOT_TTL_TICKS);
+
+			DeathLootRecord record = new DeathLootRecord(dead.getUUID(), dead.getName().getString(),
+				level.dimension(), server.getTickCount(), new ArrayList<>(drops));
+			deathLootByPlayer.put(dead.getUUID(), record);
+			while (deathLootByPlayer.size() > MAX_DEATH_LOOT_RECORDS) {
+				UUID oldest = deathLootByPlayer.values().stream()
+					.min(java.util.Comparator.comparingLong(candidate -> candidate.deathTick))
+					.map(candidate -> candidate.playerUuid).orElse(null);
+				if (oldest == null) break;
+				deathLootByPlayer.remove(oldest);
+			}
+			NullCannon.LOG.debug("[NULL Cannon] recorded {} fresh death-drop stack(s) for {}", drops.size(), dead.getName().getString());
+		}
+
+		private static String stripQuotes(String value) {
 		if (value.length() >= 2 && ((value.startsWith("\"") && value.endsWith("\""))
 			|| (value.startsWith("«") && value.endsWith("»")))) {
 			return value.substring(1, value.length() - 1).trim();
@@ -1459,6 +1579,19 @@ public final class CannonSession {
 		}
 	}
 
+	private void configureMovementTeam(MinecraftServer server, ServerPlayer player, String team) {
+		Config cfg = Config.get();
+		ServerLevel level = (ServerLevel) player.level();
+		Map<String, String> vars = baseVars(cfg, ownerName, player.getName().getString(), level, player.position());
+		vars.put("team", team);
+		for (String template : cfg.commands.movementTeamSetup) {
+			int result = CommandRunner.run(server, level, player.position(), vars, template);
+			if (result <= 0) {
+				NullCannon.LOG.warn("[NULL Cannon] movement team setup '{}' failed ({})", CommandRunner.apply(template, vars), result);
+			}
+		}
+	}
+
 	private void stopBotOrders(MinecraftServer server, Bot bot, ServerPlayer player) {
 		Config cfg = Config.get();
 		ServerLevel level = (ServerLevel) player.level();
@@ -1826,17 +1959,17 @@ public final class CannonSession {
 		return false;
 	}
 
-	/** Called for every death from the server event; only real players other than the owner count as targets. */
-	public void onDeath(ServerPlayer dead) {
-		if (dead.getUUID().equals(ownerUuid) || isSessionBot(dead)) {
-			return;
-		}
-		eliminated.add(dead.getUUID());
-		NullCannon.LOG.info("[NULL Cannon] target {} was destroyed", dead.getName().getString());
-		if (!targetDoneSent) {
-			targetDoneSent = true;
-			MinecraftServer server = dead.level().getServer();
-			ServerPlayer commander = owner(server);
+		/** Called for every death from the server event; only real players other than the owner count as targets. */
+		public void onDeath(ServerPlayer dead, MinecraftServer server) {
+			if (dead.getUUID().equals(ownerUuid) || isSessionBot(dead)) {
+				return;
+			}
+			eliminated.add(dead.getUUID());
+			recordDeathLoot(dead, server);
+			NullCannon.LOG.info("[NULL Cannon] target {} was destroyed", dead.getName().getString());
+			if (!targetDoneSent) {
+				targetDoneSent = true;
+				ServerPlayer commander = owner(server);
 			if (commander != null) {
 				Config cfg = Config.get();
 				ServerLevel level = (ServerLevel) commander.level();
@@ -2082,6 +2215,22 @@ public final class CannonSession {
 	}
 
 	private record Landing(ServerLevel level, Vec3 pos) {
+	}
+
+	private static final class DeathLootRecord {
+		final UUID playerUuid;
+		final String playerName;
+		final ResourceKey<Level> dimension;
+		final long deathTick;
+		final List<ItemEntity> drops;
+
+		DeathLootRecord(UUID playerUuid, String playerName, ResourceKey<Level> dimension, long deathTick, List<ItemEntity> drops) {
+			this.playerUuid = playerUuid;
+			this.playerName = playerName;
+			this.dimension = dimension;
+			this.deathTick = deathTick;
+			this.drops = drops;
+		}
 	}
 
 	private enum BotRole {

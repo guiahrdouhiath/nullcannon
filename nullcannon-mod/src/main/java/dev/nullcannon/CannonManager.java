@@ -5,6 +5,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -14,6 +15,7 @@ import net.minecraft.world.entity.LivingEntity;
 /** Holds every live {@link CannonSession}, one per operator. */
 public final class CannonManager {
 	private static final Map<UUID, CannonSession> SESSIONS = new ConcurrentHashMap<>();
+	private static final Map<MinecraftServer, Integer> LAST_VEXBOT_COUNTS = new WeakHashMap<>();
 
 	private CannonManager() {
 	}
@@ -48,12 +50,30 @@ public final class CannonManager {
 		}
 	}
 
-	public static void onDeath(ServerPlayer dead) {
+	/** Invalidates the cached server-list ping when VexBot fake players join or leave. */
+	public static void refreshServerListStatus(MinecraftServer server) {
+		int botCount = 0;
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			for (Class<?> type = player.getClass(); type != null; type = type.getSuperclass()) {
+				if (type.getName().equals("vexbot.fakeplayer.bot.BotPlayer")) {
+					botCount++;
+					break;
+				}
+			}
+		}
+		Integer previous = LAST_VEXBOT_COUNTS.put(server, botCount);
+		if (previous == null || previous != botCount) {
+			server.invalidateStatus();
+			NullCannon.LOG.debug("[NULL Cannon] refreshed server-list status for {} VexBot player(s)", botCount);
+		}
+	}
+
+	public static void onDeath(ServerPlayer dead, MinecraftServer server) {
 		if (SESSIONS.isEmpty()) {
 			return;
 		}
 		for (CannonSession session : List.copyOf(SESSIONS.values())) {
-			session.onDeath(dead);
+			session.onDeath(dead, server);
 		}
 	}
 
