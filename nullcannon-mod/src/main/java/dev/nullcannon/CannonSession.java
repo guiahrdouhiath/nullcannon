@@ -520,7 +520,13 @@ public final class CannonSession {
 		// A pearl can land on the target's block, making the two fake players
 		// overlap. A ray starting inside that collider reports a block hit even
 		// though there is no obstruction between the combatants.
-		if (bot.getBoundingBox().intersects(target.getBoundingBox()) || bot.distanceToSqr(target) < 4.0) {
+		double horizontalDistanceSquared = bot.getX() - target.getX();
+		horizontalDistanceSquared = horizontalDistanceSquared * horizontalDistanceSquared;
+		double dz = bot.getZ() - target.getZ();
+		horizontalDistanceSquared += dz * dz;
+		if (bot.getBoundingBox().intersects(target.getBoundingBox())
+			|| bot.distanceToSqr(target) < 4.0
+			|| (horizontalDistanceSquared <= 4.0 && Math.abs(bot.getY() - target.getY()) <= 3.0)) {
 			return true;
 		}
 		Vec3[] from = {
