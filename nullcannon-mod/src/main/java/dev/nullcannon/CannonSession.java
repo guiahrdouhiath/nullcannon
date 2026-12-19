@@ -410,8 +410,7 @@ public final class CannonSession {
 				if (target.getUUID().equals(ownerUuid) || isSessionBot(target) || target.isSpectator()
 					|| eliminated.contains(target.getUUID()) || target.level() != botPlayer.level()
 					|| !botPlayer.level().hasChunkAt(target.blockPosition())
-						|| botPlayer.distanceToSqr(target) > targetRangeSquared
-						|| !hasGeometricLineOfSight(botPlayer, target)) {
+						|| botPlayer.distanceToSqr(target) > targetRangeSquared) {
 					continue;
 				}
 				eligible.add(target.getName().getString());
@@ -434,8 +433,7 @@ public final class CannonSession {
 					if (target.getUUID().equals(ownerUuid) || isSessionBot(target) || target.isSpectator()
 						|| eliminated.contains(target.getUUID()) || target.level() != botPlayer.level()
 						|| !botPlayer.level().hasChunkAt(target.blockPosition())
-						|| botPlayer.distanceToSqr(target) > targetRangeSquared
-						|| !hasGeometricLineOfSight(botPlayer, target)) {
+						|| botPlayer.distanceToSqr(target) > targetRangeSquared) {
 						continue;
 					}
 					double distance = botPlayer.distanceToSqr(target);
