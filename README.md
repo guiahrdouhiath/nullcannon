@@ -6,7 +6,7 @@ Because everything happens on the server with plain vanilla items, sounds and pa
 
 * Minecraft 26.3, Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3, Java 25
 * Requires **VexBot 3.3.29+mc26.3** (bots are managed through VexBot's own server commands, no fake players are written by this mod)
-* Server environment only (`"environment": "server"`), MIT license
+* Server environment only (`"environment": "server"`), MIT license. Copyright (c) 2026 `al_cull`; everyone may use, modify, copy, publish and distribute the code under the MIT terms in `LICENSE`.
 
 ---
 
@@ -58,7 +58,7 @@ NULL always attacks monsters, ignores neutral and non-monster entities, and the 
 
 ### Installation
 
-1. Download `nullcannon-1.3.15.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
+1. Download `nullcannon-1.3.16.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
 2. The server needs Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 and VexBot 3.3.29+mc26.3 in `mods/` as well.
 3. Set `pause-when-empty-seconds=0` in `server.properties` (a paused server never places bots).
 4. Start the server once. `config/nullcannon.json` is created next to the other mods' configs; edit it, then `/nullcannon reload`.
@@ -119,14 +119,14 @@ Requirements: JDK 25. Minecraft 26.3 is shipped unobfuscated, so the build uses 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# result: nullcannon-mod/build/libs/nullcannon-1.3.15.jar
+# result: nullcannon-mod/build/libs/nullcannon-1.3.16.jar
 ```
 
 (Windows: `gradlew.bat build`. The Gradle wrapper downloads Gradle 9.9.4, Minecraft 26.3 and Fabric API from the Fabric/Mojang Maven repositories.)
 
 ### Test checklist
 
-1. **Clean start.** Put the jar in `mods/` and start the server. `latest.log` shows `nullcannon 1.3.15`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces.
+1. **Clean start.** Put the jar in `mods/` and start the server. `latest.log` shows `nullcannon 1.3.16`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces.
 2. **`/nullcannon test`.** As an OP run `/nullcannon test`, cast the rod and reel it in while another player is nearby and visible. Expect: the rod is used up, 1 pearl drops from Y+50, a soldier with an ordinary scrambled NULL name from the documented pool spawns and gets netherite and a totem, then the same targeting path as a real shot issues movement and attack commands. After the target is destroyed (or after the 60-second safety timeout), the full cleanup runs, the soldier is gone from `vexbot list` and `done` arrives last.
 3. **Full drop.** `/nullcannon` and fire once: 25 pearls, 25 soldiers. `vexbot team <team> targets list` shows `mode = specific`; a nearby loaded player is added, while the owner, soldiers and distant/unloaded players are not. The radius-35 / diameter-70 trajectory and this new target filter still need a fresh live-server run; the previous live test covered the Bedrock connection and the earlier radius-75 build.
 4. **Control totem loss.** During a session run `clear <owner>` (or throw the totem away). The session logs `control totem lost`, performs the full cleanup and sends `done`.
@@ -157,7 +157,7 @@ cd nullcannon-mod
 
 * Minecraft 26.3, Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3, Java 25
 * Нужен **VexBot 3.3.29+mc26.3** (ботами управляет сам VexBot через свои серверные команды, своих фейк-игроков мод не создаёт)
-* Только сервер (`"environment": "server"`), лицензия MIT
+* Только сервер (`"environment": "server"`), лицензия MIT. Copyright (c) 2026 `al_cull`; любой человек может использовать, изменять, копировать, публиковать и распространять код на условиях MIT из файла `LICENSE`.
 
 ### Как это работает
 
@@ -205,7 +205,7 @@ NULL всегда уничтожает монстров, игнорирует н
 
 ### Установка
 
-1. Возьмите `nullcannon-1.3.15.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
+1. Возьмите `nullcannon-1.3.16.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
 2. На сервере должны быть Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 и VexBot 3.3.29+mc26.3.
 3. В `server.properties` поставьте `pause-when-empty-seconds=0` (на сервере в паузе боты не ставятся).
 4. Запустите сервер один раз. Создастся `config/nullcannon.json`; отредактируйте его и выполните `/nullcannon reload`.
@@ -266,14 +266,14 @@ NULL всегда уничтожает монстров, игнорирует н
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# результат: nullcannon-mod/build/libs/nullcannon-1.3.15.jar
+# результат: nullcannon-mod/build/libs/nullcannon-1.3.16.jar
 ```
 
 (На Windows: `gradlew.bat build`. Gradle wrapper сам скачает Gradle 9.9.4, Minecraft 26.3 и Fabric API с Maven-репозиториев Fabric/Mojang.)
 
 ### Чек-лист проверки
 
-1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. В `latest.log` есть `nullcannon 1.3.15`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет.
+1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. В `latest.log` есть `nullcannon 1.3.16`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет.
 2. **`/nullcannon test`.** Будучи оператором, введите `/nullcannon test`, забросьте и смотайте удочку, пока рядом находится видимый другой игрок. Ожидаемо: удочка тратится, падает 1 жемчужина с Y+50, появляется солдат с одним из обычных scrambled-ников из пула NULL, получает незерит и тотем, затем по тому же пути, что и в настоящем залпе, получает команды движения и атаки. После уничтожения цели (или через защитный таймаут 60 секунд) идёт полная очистка, солдата нет в `vexbot list`, последним приходит `done`.
 3. **Полный залп.** `/nullcannon` и один выстрел: 25 жемчужин, 25 солдат. `vexbot team <team> targets list` показывает `mode = specific`: ближайший загруженный игрок добавляется, а владелец, солдаты и дальние/незагруженные игроки — нет. Траекторию радиуса 35 (диаметра 70) и новый фильтр видимости ещё нужно отдельно прогнать на живом сервере; предыдущий live-тест покрывал подключение Bedrock и сборку с радиусом 75.
 4. **Потеря контрольного тотема.** Во время сессии выполните `clear <owner>` (или выбросьте тотем). В логе `control totem lost`, идёт полная очистка, приходит `done`.

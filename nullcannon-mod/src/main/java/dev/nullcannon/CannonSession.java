@@ -394,7 +394,7 @@ public final class CannonSession {
 	}
 
 	public boolean handleCommanderCommand(MinecraftServer server, String raw) {
-		String command = raw.trim();
+		String command = stripQuotes(raw.trim());
 		if (command.isEmpty()) return false;
 		String lower = command.toLowerCase(java.util.Locale.ROOT);
 		if (lower.equals("спасибо") || lower.equals("thanks")) {
@@ -416,6 +416,15 @@ public final class CannonSession {
 			orderTargetUuid = null;
 			stopAll(server);
 			commanderMessage(server, "Order accepted: hold position.");
+			return true;
+		}
+		if (lower.equals("следуйте за мной") || lower.equals("follow me")) {
+			ServerPlayer commander = owner(server);
+			if (commander == null) return false;
+			order = Order.FOLLOW;
+			orderTarget = commander.getName().getString();
+			orderTargetUuid = commander.getUUID();
+			commanderMessage(server, "Order accepted: " + command + ".");
 			return true;
 		}
 		String[] split = command.split("\\s+", 2);
