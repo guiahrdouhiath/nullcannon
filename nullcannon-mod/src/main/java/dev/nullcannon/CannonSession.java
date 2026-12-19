@@ -31,7 +31,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.damagesource.DamageSource;
@@ -96,16 +98,19 @@ public final class CannonSession {
 		private final Set<String> targetedPlayers = new HashSet<>();
 		/** Players who hit the commander or a NULL soldier first; they lose their neutral status. */
 		private final Map<UUID, String> hostilePlayers = new java.util.LinkedHashMap<>();
-			private final Map<String, String> botAttackTargets = new HashMap<>();
-			private final Map<String, String> botFollowTargets = new HashMap<>();
-			private final Map<String, Vec3> botGotoPositions = new HashMap<>();
-			private final Map<String, Vec3> retreatDirections = new HashMap<>();
-			private final Map<String, UUID> retreatDirectionTargets = new HashMap<>();
-			private UUID trackedMoveTargetUuid;
-			private ResourceKey<Level> trackedMoveTargetDimension;
-			private Vec3 lastTrackedMovePosition;
-			private Vec3 trackedMoveDirection = new Vec3(0.0, 0.0, 1.0);
-			private int trackedMoveStillSamples;
+				private final Map<String, String> botAttackTargets = new HashMap<>();
+				private final Map<String, String> botFollowTargets = new HashMap<>();
+				private final Map<String, Vec3> botGotoPositions = new HashMap<>();
+				private final Map<String, Long> botGotoLastSentTicks = new HashMap<>();
+				private final Map<String, Vec3> retreatDirections = new HashMap<>();
+				private final Map<String, UUID> retreatDirectionTargets = new HashMap<>();
+				private UUID trackedMoveTargetUuid;
+				private ResourceKey<Level> trackedMoveTargetDimension;
+				private Vec3 lastTrackedMovePosition;
+				private Vec3 trackedMoveAnchorPosition;
+				private Vec3 trackedMoveDirection = new Vec3(0.0, 0.0, 1.0);
+				private boolean trackedMoveHeadingInitialized;
+				private int trackedMoveStillSamples;
 			private boolean trackedMoveIsMoving;
 			private int spawnFailures;
 	private long lastTargetSyncTick = Long.MIN_VALUE;
@@ -860,12 +865,13 @@ public final class CannonSession {
 		orderTarget = target == null ? null : target.getName().getString();
 		orderTargetUuid = target == null ? null : target.getUUID();
 		ownerTargetEnabled = next == Order.KILL && target != null && target.getUUID().equals(ownerUuid);
-		for (Bot bot : bots) {
-			bot.idleWanderTarget = null;
-			bot.deliveryLastLeaderPosition = null;
-		}
-		botGotoPositions.clear();
-		retreatDirections.clear();
+			for (Bot bot : bots) {
+				bot.idleWanderTarget = null;
+				bot.deliveryLastLeaderPosition = null;
+			}
+			botGotoPositions.clear();
+			botGotoLastSentTicks.clear();
+			retreatDirections.clear();
 		retreatDirectionTargets.clear();
 		resetTrackedMovement(target);
 		cancelFoodForaging(server);
@@ -1139,6 +1145,7 @@ public final class CannonSession {
 		botAttackTargets.clear();
 		botFollowTargets.clear();
 		botGotoPositions.clear();
+		botGotoLastSentTicks.clear();
 		retreatDirections.clear();
 		retreatDirectionTargets.clear();
 		if (commandSource != null && !targetedPlayers.isEmpty()) {
@@ -1165,14 +1172,16 @@ public final class CannonSession {
 		if (commandSource == null) return;
 		ServerLevel level = (ServerLevel) commandSource.level();
 		Map<String, String> vars = baseVars(cfg, ownerName, "", level, commandSource.position());
-		// Keep mob targeting available when active, while custom independent waypoints replace VexBot's random wander.
-		vars.put("value", Boolean.toString(enabled));
-		int mobs = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.teamTargetMobs);
-		vars.put("value", "false");
-		int wander = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.teamWanderWhenIdle);
-		if (mobs < 0 || wander < 0) {
-			NullCannon.LOG.warn("[NULL Cannon] could not set ambient behavior for team '{}' (targetmobs={}, wanderwhenidle={})",
-				cfg.team, mobs, wander);
+			// Keep mob targeting available when active, while custom independent waypoints replace VexBot's random wander.
+			vars.put("value", Boolean.toString(enabled));
+			int mobs = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.teamTargetMobs);
+			int players = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.teamTargetPlayers);
+			int autoTarget = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.teamAutoTarget);
+			vars.put("value", "false");
+			int wander = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.teamWanderWhenIdle);
+			if (mobs < 0 || players < 0 || autoTarget < 0 || wander < 0) {
+				NullCannon.LOG.warn("[NULL Cannon] could not set ambient behavior for team '{}' (targetmobs={}, targetplayers={}, autotarget={}, wanderwhenidle={})",
+					cfg.team, mobs, players, autoTarget, wander);
 		}
 	}
 
@@ -1253,11 +1262,11 @@ public final class CannonSession {
 			} else {
 				resetTrackedMovement(null);
 			}
-			Map<String, ServerPlayer> desiredByBot = order == Order.HUNT
-				? assignBalancedHuntTargets(candidatesByBot)
-				: assignNearestTargets(server, candidatesByBot);
-			syncMainTeamBuildMovement(server, commandSource, desiredByBot);
-					Map<UUID, List<Bot>> botsByTarget = new HashMap<>();
+				Map<String, ServerPlayer> desiredByBot = order == Order.HUNT
+					? assignBalancedHuntTargets(candidatesByBot)
+					: assignNearestTargets(server, candidatesByBot);
+				syncMainTeamBuildMovement(server, commandSource, desiredByBot, now);
+						Map<UUID, List<Bot>> botsByTarget = new HashMap<>();
 					for (Bot bot : bots) {
 						ServerPlayer selected = desiredByBot.get(bot.name);
 						if (selected != null) botsByTarget.computeIfAbsent(selected.getUUID(), ignored -> new ArrayList<>()).add(bot);
@@ -1278,10 +1287,11 @@ public final class CannonSession {
 				}
 				if (oldFollowTarget != null && !oldFollowTarget.equalsIgnoreCase(newTarget == null ? "" : newTarget)) {
 					Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, commandSource.position());
-						CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.stopGoTo);
+					CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.stopGoTo);
 					botFollowTargets.remove(bot.name);
 					botGotoPositions.remove(bot.name);
-					}
+					botGotoLastSentTicks.remove(bot.name);
+				}
 						if (newTarget != null) {
 							Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, commandSource.position());
 							vars.put("target", newTarget);
@@ -1289,13 +1299,15 @@ public final class CannonSession {
 							List<Bot> targetGroup = botsByTarget.getOrDefault(selectedTarget.getUUID(), List.of(bot));
 							if (selectedTarget.getUUID().equals(orderTargetUuid)
 								&& (order == Order.FOLLOW || order == Order.FORMATION)) {
-								destination = order == Order.FORMATION
-									? formationPosition(selectedTarget, bot, targetGroup)
-									: followingPosition(selectedTarget, bot, targetGroup);
-							} else if ((order == Order.APPROACH || order == Order.GUARD) && !attack) {
-								double radius = order == Order.APPROACH ? cfg.ringRadius
-									: Math.max(4.0, Math.min(10.0, targetGroup.size() * 0.4));
-								destination = circlePosition(selectedTarget, bot, targetGroup, radius);
+									destination = order == Order.FORMATION
+										? formationPosition(selectedTarget, bot, targetGroup)
+										: followingPosition(selectedTarget, bot, targetGroup);
+									destination = standableFormationDestination(selectedTarget, destination);
+								} else if ((order == Order.APPROACH || order == Order.GUARD) && !attack) {
+									double radius = order == Order.APPROACH ? cfg.ringRadius
+										: Math.max(4.0, Math.min(10.0, targetGroup.size() * 0.4));
+									destination = circlePosition(selectedTarget, bot, targetGroup, radius);
+									destination = standableFormationDestination(selectedTarget, destination);
 							}
 							if (order == Order.RETREAT && !attack) {
 								ServerPlayer botPlayer = onlineBot(server, bot);
@@ -1317,16 +1329,28 @@ public final class CannonSession {
 							vars.put("x", CommandRunner.coord(destination.x));
 							vars.put("y", CommandRunner.coord(destination.y));
 							vars.put("z", CommandRunner.coord(destination.z));
-							Vec3 previousDestination = botGotoPositions.get(bot.name);
-							boolean targetChanged = oldFollowTarget == null || !oldFollowTarget.equalsIgnoreCase(newTarget);
-							boolean destinationChanged = previousDestination == null
-								|| destination.subtract(previousDestination).lengthSqr() >= 0.64;
-							boolean sendMove = targetChanged || destinationChanged;
-							int moveResult = 1;
-							if (sendMove) {
-								moveResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.goToPosition);
-								if (moveResult > 0) botGotoPositions.put(bot.name, destination);
-							}
+								Vec3 previousDestination = botGotoPositions.get(bot.name);
+								boolean targetChanged = oldFollowTarget == null || !oldFollowTarget.equalsIgnoreCase(newTarget);
+								boolean stablePositioningMove = (order == Order.FOLLOW || order == Order.FORMATION
+									|| ((order == Order.APPROACH || order == Order.GUARD) && !attack))
+									&& selectedTarget.getUUID().equals(orderTargetUuid);
+								double updateThreshold = stablePositioningMove ? 2.25 : 0.64;
+								boolean destinationChanged = previousDestination == null
+									|| destination.subtract(previousDestination).lengthSqr() >= updateThreshold;
+								long lastGotoTick = botGotoLastSentTicks.getOrDefault(bot.name, Long.MIN_VALUE);
+								boolean gotoCooldownPassed = lastGotoTick == Long.MIN_VALUE || now - lastGotoTick >= 20L;
+								boolean largeCorrection = previousDestination == null
+									|| destination.subtract(previousDestination).lengthSqr() >= 400.0;
+								boolean sendMove = targetChanged || (destinationChanged
+									&& (!stablePositioningMove || gotoCooldownPassed || largeCorrection));
+								int moveResult = 1;
+								if (sendMove) {
+									moveResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.goToPosition);
+									if (moveResult > 0) {
+										botGotoPositions.put(bot.name, destination);
+										botGotoLastSentTicks.put(bot.name, now);
+									}
+								}
 							if (moveResult > 0) {
 								botFollowTargets.put(bot.name, newTarget);
 							} else {
@@ -1373,7 +1397,7 @@ public final class CannonSession {
 			}
 
 		private void syncMainTeamBuildMovement(MinecraftServer server, ServerPlayer commandSource,
-			Map<String, ServerPlayer> desiredByBot) {
+			Map<String, ServerPlayer> desiredByBot, long now) {
 			boolean workInProgress = !desiredByBot.isEmpty();
 			if (!workInProgress) {
 				for (Bot bot : bots) {
@@ -1381,12 +1405,13 @@ public final class CannonSession {
 						|| !bot.deliveryCargo.isEmpty()) {
 						workInProgress = true;
 						break;
-					}
-					ServerPlayer soldier = onlineBot(server, bot);
-					Entity lastHurt = soldier == null ? null : soldier.getLastHurtMob();
-					if (lastHurt != null && lastHurt.isAlive() && soldier.distanceToSqr(lastHurt) < 1024.0) {
-						workInProgress = true;
-						break;
+						}
+						ServerPlayer soldier = onlineBot(server, bot);
+						Entity lastHurt = soldier == null ? null : soldier.getLastHurtMob();
+						if ((lastHurt != null && lastHurt.isAlive() && soldier.distanceToSqr(lastHurt) < 1024.0)
+							|| (soldier != null && order != Order.HOLD && hasNearbyHostileMob(bot, soldier, now))) {
+							workInProgress = true;
+							break;
 					}
 				}
 			}
@@ -1555,13 +1580,24 @@ public final class CannonSession {
 			if (soldier == null || soldier.level() != leaderLevel) {
 				bot.idleWanderTarget = null;
 				continue;
-			}
-			Entity lastHurt = soldier.getLastHurtMob();
-			if (lastHurt != null && lastHurt.isAlive() && soldier.distanceToSqr(lastHurt) < 1024.0) {
-				bot.idleWanderTarget = null;
-				continue;
-			}
-			soldier.setSprinting(false);
+					}
+					Entity lastHurt = soldier.getLastHurtMob();
+				boolean recentCombat = lastHurt != null && lastHurt.isAlive() && soldier.distanceToSqr(lastHurt) < 1024.0;
+				if (hasNearbyHostileMob(bot, soldier, now) || recentCombat) {
+					if (!bot.idleCombatYield) {
+						if (bot.idleWanderTarget != null) {
+							Map<String, String> stopVars = baseVars(Config.get(), ownerName, bot.name, leaderLevel, soldier.position());
+							CommandRunner.run(server, leaderLevel, soldier.position(), stopVars, Config.get().commands.stopGoTo);
+						}
+						bot.idleWanderTarget = null;
+						bot.idleWanderLastPosition = null;
+						bot.idleWanderNoProgressTicks = 0;
+						bot.idleCombatYield = true;
+					}
+					continue;
+				}
+				bot.idleCombatYield = false;
+				soldier.setSprinting(false);
 			if (now < bot.idleWanderNextCheckTick) continue;
 			bot.idleWanderNextCheckTick = now + IDLE_WANDER_CHECK_TICKS;
 
@@ -1841,10 +1877,11 @@ public final class CannonSession {
 		Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, player.position());
 		CommandRunner.run(server, level, player.position(), vars, cfg.commands.stopAttack);
 		CommandRunner.run(server, level, player.position(), vars, cfg.commands.stopGoTo);
-		botAttackTargets.remove(bot.name);
-		botFollowTargets.remove(bot.name);
-		botGotoPositions.remove(bot.name);
-		retreatDirections.remove(bot.name);
+			botAttackTargets.remove(bot.name);
+			botFollowTargets.remove(bot.name);
+			botGotoPositions.remove(bot.name);
+			botGotoLastSentTicks.remove(bot.name);
+			retreatDirections.remove(bot.name);
 		retreatDirectionTargets.remove(bot.name);
 	}
 
@@ -1989,12 +2026,16 @@ public final class CannonSession {
 	}
 
 	private void resetTrackedMovement(ServerPlayer target) {
+		boolean sameTarget = target != null && target.getUUID().equals(trackedMoveTargetUuid)
+			&& target.level().dimension().equals(trackedMoveTargetDimension);
+		if (!sameTarget) {
+			trackedMoveDirection = new Vec3(0.0, 0.0, 1.0);
+			trackedMoveHeadingInitialized = false;
+		}
 		trackedMoveTargetUuid = target == null ? null : target.getUUID();
 		trackedMoveTargetDimension = target == null ? null : target.level().dimension();
 		lastTrackedMovePosition = target == null ? null : target.position();
-		trackedMoveDirection = target == null
-			? new Vec3(0.0, 0.0, 1.0)
-			: horizontalUnit(target.getLookAngle(), new Vec3(0.0, 0.0, 1.0));
+		trackedMoveAnchorPosition = target == null ? null : target.position();
 		trackedMoveStillSamples = 0;
 		trackedMoveIsMoving = false;
 	}
@@ -2006,16 +2047,38 @@ public final class CannonSession {
 			return;
 		}
 		Vec3 current = target.position();
-		Vec3 delta = new Vec3(current.x - lastTrackedMovePosition.x, 0.0, current.z - lastTrackedMovePosition.z);
+		Vec3 sampleDelta = new Vec3(current.x - lastTrackedMovePosition.x, 0.0, current.z - lastTrackedMovePosition.z);
+		Vec3 travel = new Vec3(current.x - trackedMoveAnchorPosition.x, 0.0, current.z - trackedMoveAnchorPosition.z);
 		lastTrackedMovePosition = current;
-		if (delta.lengthSqr() >= 0.04) {
-			trackedMoveDirection = delta.normalize();
+		if (travel.lengthSqr() >= 0.1225) {
+			Vec3 candidate = travel.normalize();
+			if (!trackedMoveHeadingInitialized) {
+				trackedMoveDirection = candidate;
+				trackedMoveHeadingInitialized = true;
+			} else {
+				trackedMoveDirection = turnHeadingToward(trackedMoveDirection, candidate, Math.toRadians(25.0));
+			}
+			trackedMoveAnchorPosition = current;
 			trackedMoveIsMoving = true;
 			trackedMoveStillSamples = 0;
-		} else if (trackedMoveIsMoving && ++trackedMoveStillSamples >= 3) {
-			trackedMoveIsMoving = false;
-			trackedMoveStillSamples = 0;
+		} else if (trackedMoveIsMoving) {
+			if (sampleDelta.lengthSqr() >= 0.0025) {
+				trackedMoveStillSamples = 0;
+			} else if (++trackedMoveStillSamples >= 3) {
+				trackedMoveIsMoving = false;
+				trackedMoveStillSamples = 0;
+				trackedMoveAnchorPosition = current;
+			}
 		}
+	}
+
+	private static Vec3 turnHeadingToward(Vec3 current, Vec3 desired, double maxTurnRadians) {
+		double from = Math.atan2(current.z, current.x);
+		double to = Math.atan2(desired.z, desired.x);
+		double delta = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+		double step = Math.max(-maxTurnRadians, Math.min(maxTurnRadians, delta));
+		double angle = from + step;
+		return new Vec3(Math.cos(angle), 0.0, Math.sin(angle));
 	}
 
 	private static Vec3 horizontalUnit(Vec3 vector, Vec3 fallback) {
@@ -2037,6 +2100,23 @@ public final class CannonSession {
 		}
 		int index = Math.max(0, group.indexOf(bot));
 		return target.position().add(trackedMoveDirection.scale(-(2.5 + index * 1.75)));
+	}
+
+	private static Vec3 standableFormationDestination(ServerPlayer target, Vec3 destination) {
+		if (!(target.level() instanceof ServerLevel level)) return destination;
+		BlockPos hint = BlockPos.containing(destination.x, destination.y, destination.z);
+		if (!level.hasChunkAt(hint)) return destination;
+		return WorldUtil.standable(level, destination.x, destination.y, destination.z);
+	}
+
+	private boolean hasNearbyHostileMob(Bot bot, ServerPlayer soldier, long now) {
+		if (now >= bot.hostileMobScanAt) {
+			AABB scan = soldier.getBoundingBox().inflate(64.0);
+			bot.hostileMobNearby = !soldier.level().getEntitiesOfClass(Mob.class, scan,
+				mob -> mob.isAlive() && mob instanceof Enemy).isEmpty();
+			bot.hostileMobScanAt = now + 10L;
+		}
+		return bot.hostileMobNearby;
 	}
 
 	/** Maintains centered rows; heading follows actual travel and stays fixed while the commander is stopped. */
@@ -2574,6 +2654,9 @@ public final class CannonSession {
 		Vec3 deliveryLastLeaderPosition;
 		Vec3 idleWanderTarget;
 		Vec3 idleWanderLastPosition;
+		boolean idleCombatYield;
+		boolean hostileMobNearby;
+		long hostileMobScanAt;
 		long idleWanderNextCheckTick;
 		int idleWanderNoProgressTicks;
 

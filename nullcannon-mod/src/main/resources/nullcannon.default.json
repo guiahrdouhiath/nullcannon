@@ -43,6 +43,8 @@
       "vexbot team create {team} addplayer {owner}",
       "vexbot team {team} targets mode specific",
       "vexbot team {team} settings targetmobs true",
+      "vexbot team {team} settings autotarget true",
+      "vexbot team {team} settings targetplayers false",
       "vexbot team {team} settings ignorecreative true",
       "vexbot team {team} settings wanderwhenidle true",
       "vexbot team {team} settings pickuplot true",
@@ -58,11 +60,14 @@
       "vexbot team create {team}",
       "vexbot team create {team} addplayer {owner}",
       "vexbot team {team} targets mode none",
-      "vexbot team {team} settings targetmobs false"
+      "vexbot team {team} settings targetmobs false",
+      "vexbot team {team} settings targetplayers false"
     ],
     "teardown": [
       "vexbot settings autotarget false",
-      "vexbot settings targetbots false"
+      "vexbot settings targetbots false",
+      "vexbot team {team} settings targetmobs false",
+      "vexbot team {team} settings autotarget false"
     ],
     "movementTeamSetup": [
       "vexbot team {team} settings placeblocksmoving true",
@@ -100,13 +105,14 @@
       "item replace entity {name} weapon.mainhand with minecraft:mace[minecraft:enchantments={\"minecraft:density\":5,\"minecraft:wind_burst\":3,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
       "item replace entity {name} armor.chest with minecraft:elytra[minecraft:enchantments={\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
       "item replace entity {name} inventory.12 with minecraft:netherite_sword 1",
-      "item replace entity {name} inventory.13 with minecraft:netherite_chestplate[minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+      "item replace entity {name} inventory.13 with minecraft:netherite_chestplate[minecraft:trim={material:\"minecraft:quartz\",pattern:\"minecraft:silence\"},minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
       "item replace entity {name} inventory.14 with minecraft:wind_charge 64",
       "item replace entity {name} inventory.15 with minecraft:firework_rocket 64",
       "item replace entity {name} inventory.16 with minecraft:netherite_spear[minecraft:enchantments={\"minecraft:lunge\":5,\"minecraft:sharpness\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1"
     ],
     "colonelEquip": [
       "item replace entity {name} weapon.mainhand with minecraft:netherite_spear[minecraft:enchantments={\"minecraft:lunge\":5,\"minecraft:sharpness\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+      "item replace entity {name} armor.chest with minecraft:netherite_chestplate[minecraft:trim={material:\"minecraft:quartz\",pattern:\"minecraft:silence\"},minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
       "item replace entity {name} inventory.12 with minecraft:netherite_sword 1"
     ],
     "commanderSetup": [

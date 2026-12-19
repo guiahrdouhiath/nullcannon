@@ -80,6 +80,8 @@ public final class Config {
 		public String attack = "vexbot attack {name} {target}";
 		public String stopAttack = "vexbot attack stop {name}";
 		public String teamTargetMobs = "vexbot team {team} settings targetmobs {value}";
+		public String teamAutoTarget = "vexbot team {team} settings autotarget {value}";
+		public String teamTargetPlayers = "vexbot team {team} settings targetplayers false";
 		public String teamWanderWhenIdle = "vexbot team {team} settings wanderwhenidle {value}";
 		public String teamPlaceBlocksMoving = "vexbot team {team} settings placeblocksmoving {value}";
 		public String follow = "vexbot follow {name} {target}";
@@ -163,10 +165,21 @@ public final class Config {
 									"item replace entity {name} weapon.mainhand with minecraft:netherite_spear[minecraft:enchantments={\"minecraft:lunge\":5,\"minecraft:sharpness\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
 									"item replace entity {name} inventory.12 with minecraft:netherite_sword 1");
 								appendMissingEntries(mergedCommands, "commanderSetup", "vexbot difficulty player {name} knob elytramace 5");
+								}
+								merged.addProperty("_roleEquipmentMigrated", true);
 							}
-							merged.addProperty("_roleEquipmentMigrated", true);
-						}
-						if (!merged.has("_movementCombatSetupMigrated")) {
+							if (!merged.has("_officerTrimEquipmentMigrated")) {
+								JsonObject mergedCommands = merged.getAsJsonObject("commands");
+								if (mergedCommands != null) {
+									appendMissingEntries(mergedCommands, "commanderEquip",
+										"item replace entity {name} inventory.13 with minecraft:netherite_chestplate[minecraft:trim={material:\"minecraft:quartz\",pattern:\"minecraft:silence\"},minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1");
+									appendMissingEntries(mergedCommands, "colonelEquip",
+										"item replace entity {name} armor.chest with minecraft:netherite_chestplate[minecraft:trim={material:\"minecraft:quartz\",pattern:\"minecraft:silence\"},minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1");
+								}
+								merged.addProperty("_officerTrimEquipmentMigrated", true);
+								NullCannon.LOG.info("[NULL Cannon] migrated Commander/Colonel chestplate templates to Silence trim with quartz material");
+							}
+							if (!merged.has("_movementCombatSetupMigrated")) {
 						if (userConfig != null) {
 							JsonObject mergedCommands = merged.getAsJsonObject("commands");
 							if (mergedCommands != null) {
@@ -229,9 +242,23 @@ public final class Config {
 							appendMissingEntries(mergedCommands, "teardown", "vexbot settings targetbots false");
 						}
 						merged.addProperty("_targetBotsFriendlyFireMigrated", true);
-						NullCannon.LOG.info("[NULL Cannon] migrated VexBot targetbots to false to prevent soldiers targeting one another");
-					}
-					JsonObject commands = merged.getAsJsonObject("commands");
+							NullCannon.LOG.info("[NULL Cannon] migrated VexBot targetbots to false to prevent soldiers targeting one another");
+						}
+						if (!merged.has("_teamPlayerTargetingRestrictedMigrated")) {
+							JsonObject mergedCommands = merged.getAsJsonObject("commands");
+							if (mergedCommands != null) {
+								appendMissingEntries(mergedCommands, "setup", "vexbot team {team} settings targetmobs true");
+								appendMissingEntries(mergedCommands, "setup", "vexbot team {team} settings targetplayers false");
+								appendMissingEntries(mergedCommands, "setup", "vexbot team {team} settings autotarget true");
+								appendMissingEntries(mergedCommands, "setupTest", "vexbot team {team} settings targetplayers false");
+								appendMissingEntries(mergedCommands, "teardown",
+									"vexbot team {team} settings targetmobs false",
+									"vexbot team {team} settings autotarget false");
+							}
+							merged.addProperty("_teamPlayerTargetingRestrictedMigrated", true);
+							NullCannon.LOG.info("[NULL Cannon] migrated team settings to enable mob hunting and disable automatic player targeting");
+						}
+						JsonObject commands = merged.getAsJsonObject("commands");
 					if (commands != null && commands.has("goToPosition")
 						&& "vexbot goto {name} pos {x} {y} {z}".equals(commands.get("goToPosition").getAsString())) {
 						commands.addProperty("goToPosition", "vexbot goto {name} {x} {y} {z}");
@@ -278,10 +305,16 @@ public final class Config {
 			if (targetVisibilityRange > 256.0) targetVisibilityRange = 256.0;
 		if (retreat == null) retreat = new Retreat();
 		if (retreat.dimension == null || retreat.dimension.isBlank()) retreat.dimension = "minecraft:overworld";
-		if (commands == null) commands = new Commands();
-		if (commands.vexbotRoot == null || commands.vexbotRoot.isBlank()) commands.vexbotRoot = "vexbot";
-		if (commands.teamPlayStyle == null || commands.teamPlayStyle.isBlank()) commands.teamPlayStyle = "vexbot teamplaystyle {team} aggressive";
-		if (commands.teamPlaceBlocksMoving == null || commands.teamPlaceBlocksMoving.isBlank()) {
+			if (commands == null) commands = new Commands();
+			if (commands.vexbotRoot == null || commands.vexbotRoot.isBlank()) commands.vexbotRoot = "vexbot";
+			if (commands.teamPlayStyle == null || commands.teamPlayStyle.isBlank()) commands.teamPlayStyle = "vexbot teamplaystyle {team} aggressive";
+			if (commands.teamAutoTarget == null || commands.teamAutoTarget.isBlank()) {
+				commands.teamAutoTarget = "vexbot team {team} settings autotarget {value}";
+			}
+			if (commands.teamTargetPlayers == null || commands.teamTargetPlayers.isBlank()) {
+				commands.teamTargetPlayers = "vexbot team {team} settings targetplayers false";
+			}
+			if (commands.teamPlaceBlocksMoving == null || commands.teamPlaceBlocksMoving.isBlank()) {
 			commands.teamPlaceBlocksMoving = "vexbot team {team} settings placeblocksmoving {value}";
 		}
 		if (commands.setup == null) commands.setup = new ArrayList<>();
