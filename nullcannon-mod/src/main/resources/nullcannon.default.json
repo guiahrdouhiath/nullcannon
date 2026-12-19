@@ -52,7 +52,7 @@
       "vexbot team {team} settings placeblocksmoving true",
       "vexbot settings autotarget true",
       "vexbot settings targetplayers true",
-      "vexbot settings targetbots true"
+      "vexbot settings targetbots false"
     ],
     "setupTest": [
       "vexbot team create {team}",

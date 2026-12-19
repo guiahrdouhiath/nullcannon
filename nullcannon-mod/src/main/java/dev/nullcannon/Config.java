@@ -192,6 +192,15 @@ public final class Config {
 						}
 						merged.addProperty("_idleBehaviorMigrated", true);
 					}
+					if (!merged.has("_targetBotsFriendlyFireMigrated")) {
+						JsonObject mergedCommands = merged.getAsJsonObject("commands");
+						if (mergedCommands != null) {
+							appendMissingEntries(mergedCommands, "setup", "vexbot settings targetbots false");
+							appendMissingEntries(mergedCommands, "teardown", "vexbot settings targetbots false");
+						}
+						merged.addProperty("_targetBotsFriendlyFireMigrated", true);
+						NullCannon.LOG.info("[NULL Cannon] migrated VexBot targetbots to false to prevent soldiers targeting one another");
+					}
 					JsonObject commands = merged.getAsJsonObject("commands");
 					if (commands != null && commands.has("goToPosition")
 						&& "vexbot goto {name} pos {x} {y} {z}".equals(commands.get("goToPosition").getAsString())) {
