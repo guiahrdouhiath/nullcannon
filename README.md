@@ -53,13 +53,13 @@ Only the OP who owns the active session may issue these commands. Send them with
 * `null from "nick"` / `нулл от «ник»` — retreats from a loaded, nearby player
 * `null follow "nick"` / `нулл следуйте «ник»`
 * `null ranks N` / `нулл шеренга по N` — follows the commander in rows of N soldiers (1–25 per row)
-* `null stop` / `нулл стоп` — stops following/moving and holds position without removing the army
+* `null stop` / `нулл стоп` — cancels movement, attacks and personal orders, then holds position without removing the army
 * `null destroy everyone` / `нулл уничтожьте всех`
 * `null ignore everyone` / `нулл никого не трогать`
 * `null neutral` / `нулл нейтрально` — ignores players until one attacks the commander or a NULL soldier
 * `null hold position` / `нулл стойте смирно`
 
-By default, NULL is neutral to players: it ignores them until one attacks the commander or a NULL soldier, then the army retaliates. `null neutral` restores this behavior after another order. Monster targeting follows VexBot's configured behavior.
+NULL never targets or retaliates against creative-mode players, including through manual `kill` and `/nullsay ... kill` orders. By default it is neutral to other players until one attacks the commander or a NULL soldier. With no player target, VexBot lets soldiers wander and target hostile mobs. Food hunting is separate: a soldier only hunts nearby adult meat animals (cows, mooshrooms, pigs, chickens, sheep or rabbits) when its food level is 6 or lower and it has no edible food in inventory. `null stop` disables the team roaming/mob-target settings as well as canceling active VexBot movement/attack commands; another order re-enables them.
 
 After a target dies or the owner disconnects, the soldiers remain in the world; session and test timeouts are disabled by default. The army leaves through `/nullcannon stop`, loss of the control totem, or `null "thanks"` / `нулл «спасибо»`; every removed bot is announced as having left the game.
 
@@ -69,7 +69,7 @@ Only an OP can issue this command, and it addresses a bot in that operator's own
 
 ### Installation
 
-1. Download `nullcannon-1.3.21.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
+1. Download `nullcannon-1.3.22.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
 2. The server needs Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 and VexBot 3.3.29+mc26.3 in `mods/` as well.
 3. Set `pause-when-empty-seconds=0` in `server.properties` (a paused server never places bots).
 4. Start the server once. `config/nullcannon.json` is created next to the other mods' configs; edit it, then `/nullcannon reload`.
@@ -77,7 +77,7 @@ Only an OP can issue this command, and it addresses a bot in that operator's own
 
 ### Configuration
 
-`config/nullcannon.json` is generated from `nullcannon-mod/src/main/resources/nullcannon.default.json`. Missing keys are merged on start; existing configs get one-time migrations for movement, tools, officer equipment and persistent-session defaults. Legacy defaults `12000` (`sessionTimeoutTicks`), `200` or `1200` (`testAutoFinishTicks`) and `abortIfOwnerOffline: true` are changed to the new no-timeout defaults; other explicit timeout values are preserved.
+`config/nullcannon.json` is generated from `nullcannon-mod/src/main/resources/nullcannon.default.json`. Missing keys are merged on start; existing configs get one-time migrations for movement, tools, officer equipment, idle behavior (`ignorecreative`, `wanderwhenidle`, `pickuplot`) and persistent-session defaults. Legacy defaults `12000` (`sessionTimeoutTicks`), `200` or `1200` (`testAutoFinishTicks`) and `abortIfOwnerOffline: true` are changed to the new no-timeout defaults; other explicit timeout values are preserved.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -135,22 +135,23 @@ Requirements: JDK 25. Minecraft 26.3 is shipped unobfuscated, so the build uses 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# result: nullcannon-mod/build/libs/nullcannon-1.3.21.jar
+# result: nullcannon-mod/build/libs/nullcannon-1.3.22.jar
 ```
 
 (Windows: `gradlew.bat build`. The Gradle wrapper downloads Gradle 9.9.4, Minecraft 26.3 and Fabric API from the Fabric/Mojang Maven repositories.)
 
 ### Test checklist
 
-1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 1.3.21`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces; session timeout defaults are `0`.
+1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 1.3.22`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces; session timeout defaults are `0`.
 2. **`/nullcannon test`.** As an OP run `/nullcannon test` and cast/reel the rod. Expect the Commander `___________` with its mace/elytra/wind charges/spear and tools. The test army remains until `/nullcannon stop` or totem loss unless an explicit test timeout is configured.
 3. **Full drop.** `/nullcannon` and fire once: 25 pearls, 25 soldiers. `vexbot team <team> targets list` shows `mode = specific`; a nearby loaded player is added, while the owner, soldiers and distant/unloaded players are not. The radius-35 / diameter-70 trajectory and this new target filter still need a fresh live-server run; the previous live test covered the Bedrock connection and the earlier radius-75 build.
 4. **Control totem loss.** During a session run `clear <owner>` (or throw the totem away). The session logs `control totem lost`, performs the full cleanup and sends `done`.
 5. **No loot.** After `done`, `vexbot list` does not show any session bot and there are no dropped items near the retreat point (`/execute if entity @e[type=item,distance=..5]` around `0 300 0`).
 6. **Settings restored.** After a finished session `vexbot settings autotarget` and `vexbot settings targetbots` show `off` again (see `teardown`).
 7. **Chat orders and neutral behavior.** During an active session, send `null neutral` without a slash and verify that players are ignored until one damages the commander or a NULL soldier; then verify that the attacker is targeted. Also check `/nullsay <bot> "убить Nick"`, `/nullsay <bot> "найти Nick"` and `/nullsay <bot> "накопать dirt 3"`; verify other bots continue their regular orders while the mining bot is isolated and returns to the main team after collecting the amount.
-8. **Stop and dismiss.** While the army follows a player, send `null stop` and verify it stops moving without being removed; then send `null thanks` and verify every removed bot gets a “left the game” line in chat.
-9. **Reach and fight.** On a live VexBot 3.3.29 server, test a target on a one-block ledge, a taller platform and behind a long obstacle. Check VexNav routing, tower-up, sprint-jump block placement, cobblestone consumption, aggressive team playstyle and sword attacks; this terrain test has not yet been run.
+8. **Stop and dismiss.** While the army attacks/follows a player and one bot has a `/nullsay` task, send `null stop`; verify movement, attacks, personal tasks, roaming and mob targeting all stop without removing bots. Send another order and verify idle behavior is restored; then send `null thanks` and verify every removed bot gets a “left the game” line in chat.
+9. **Creative and idle behavior.** A creative player must not be added as a target or attacked by neutral retaliation, `null kill` or `/nullsay ... kill`; `find` may still approach them. With no player target, verify soldiers wander and attack hostile mobs. Verify they hunt adult meat animals only at food level ≤6 with no edible inventory food, and that VexBot collects the drops.
+10. **Reach and fight.** On a live VexBot 3.3.29 server, test a target on a one-block ledge, a taller platform and behind a long obstacle. Check VexNav routing, tower-up, sprint-jump block placement, cobblestone consumption, aggressive team playstyle and sword attacks; this terrain test has not yet been run.
 
 ### Notes and limits
 
@@ -224,19 +225,19 @@ cd nullcannon-mod
 * `null from "nick"` / `нулл от «ник»` — отходит от загруженного игрока поблизости
 * `null follow "nick"` / `нулл следуйте «ник»`
 * `null ranks N` / `нулл шеренга по N` — следует за командиром строем, по N солдат в шеренге (от 1 до 25)
-* `null stop` / `нулл стоп` — прекращает следование/движение и удерживает позицию без удаления армии
+* `null stop` / `нулл стоп` — отменяет движение, атаки и личные приказы, затем удерживает позицию без удаления армии
 * `null destroy everyone` / `нулл уничтожьте всех`
 * `null ignore everyone` / `нулл никого не трогать`
 * `null neutral` / `нулл нейтрально` — игнорирует игроков, пока один из них не атакует командира или солдата NULL
 * `null hold position` / `нулл стойте смирно`
 
-По умолчанию NULL нейтрален к игрокам: игнорирует их, пока кто-либо не атакует командира или солдата NULL; после этого армия отвечает нападающему. Команда `нулл нейтрально` возвращает это поведение после другого приказа. Охота на монстров определяется настройками VexBot.
+NULL никогда не выбирает и не атакует игроков в творческом режиме — в том числе по ручным приказам `kill` и `/nullsay ... убить`. По умолчанию к остальным игрокам армия нейтральна, пока кто-либо не атакует командира или солдата NULL. Если целей среди игроков нет, VexBot позволяет солдатам бродить и выбирать враждебных мобов. Охота ради еды отдельная: солдат ищет взрослых животных, дающих мясо (коров, грибных коров, свиней, кур, овец и кроликов), только при уровне еды не выше 6 и полном отсутствии съедобной еды в инвентаре. `нулл стоп` отключает командное блуждание/охоту на мобов и отменяет активные приказы движения/атаки; следующий приказ снова включает поведение.
 
 После смерти цели или выхода владельца солдаты остаются в мире; штатные тайм-ауты сессии и теста отключены. Армия уходит по `/nullcannon stop`, при потере контрольного тотема либо по `null "thanks"` / `нулл «спасибо»`; при удалении для каждого бота показывается сообщение, что он покинул игру.
 
 ### Установка
 
-1. Возьмите `nullcannon-1.3.21.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
+1. Возьмите `nullcannon-1.3.22.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
 2. На сервере должны быть Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 и VexBot 3.3.29+mc26.3.
 3. В `server.properties` поставьте `pause-when-empty-seconds=0` (на сервере в паузе боты не ставятся).
 4. Запустите сервер один раз. Создастся `config/nullcannon.json`; отредактируйте его и выполните `/nullcannon reload`.
@@ -244,7 +245,7 @@ cd nullcannon-mod
 
 ### Конфигурация
 
-`config/nullcannon.json` генерируется из `nullcannon-mod/src/main/resources/nullcannon.default.json`. Недостающие ключи дописываются при старте; старые штатные значения `sessionTimeoutTicks=12000`, `testAutoFinishTicks=200` или `1200` и `abortIfOwnerOffline=true` однократно мигрируются к отключённым. Другие явно заданные лимиты сохраняются.
+`config/nullcannon.json` генерируется из `nullcannon-mod/src/main/resources/nullcannon.default.json`. Недостающие ключи дописываются при старте; старые конфиги однократно получают настройки idle-поведения (`ignorecreative`, `wanderwhenidle`, `pickuplot`) и прочие обновления. Значения `sessionTimeoutTicks=12000`, `testAutoFinishTicks=200` или `1200` и `abortIfOwnerOffline=true` мигрируются к отключённым; другие явно заданные лимиты сохраняются.
 
 | Ключ | По умолчанию | Смысл |
 |---|---|---|
@@ -301,22 +302,23 @@ cd nullcannon-mod
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# результат: nullcannon-mod/build/libs/nullcannon-1.3.21.jar
+# результат: nullcannon-mod/build/libs/nullcannon-1.3.22.jar
 ```
 
 (На Windows: `gradlew.bat build`. Gradle wrapper сам скачает Gradle 9.9.4, Minecraft 26.3 и Fabric API с Maven-репозиториев Fabric/Mojang.)
 
 ### Чек-лист проверки
 
-1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 1.3.21`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет; тайм-ауты по умолчанию равны `0`.
+1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 1.3.22`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет; тайм-ауты по умолчанию равны `0`.
 2. **`/nullcannon test`.** Забросьте и смотайте удочку. Ожидайте Commander `___________` с булавой, элитрами, зарядами ветра, копьём и инструментами. Тестовая армия остаётся до `/nullcannon stop` или потери тотема, если тайм-аут явно не включён в конфиге.
 3. **Полный залп.** `/nullcannon` и один выстрел: 25 жемчужин, 25 солдат. `vexbot team <team> targets list` показывает `mode = specific`: ближайший загруженный игрок добавляется, а владелец, солдаты и дальние/незагруженные игроки — нет. Траекторию радиуса 35 (диаметра 70) и новый фильтр видимости ещё нужно отдельно прогнать на живом сервере; предыдущий live-тест покрывал подключение Bedrock и сборку с радиусом 75.
 4. **Потеря контрольного тотема.** Во время сессии выполните `clear <owner>` (или выбросьте тотем). В логе `control totem lost`, идёт полная очистка, приходит `done`.
 5. **Без лута.** После `done` в `vexbot list` нет ботов сессии, рядом с точкой отхода нет выпавших предметов (`/execute if entity @e[type=item,distance=..5]` вокруг `0 300 0`).
 6. **Настройки восстановлены.** После завершённой сессии `vexbot settings autotarget` и `vexbot settings targetbots` снова показывают `off` (см. `teardown`).
 7. **Чат-команды и нейтралитет.** Во время активной сессии без слеша введите `нулл нейтрально`: игроки игнорируются, пока один из них не атакует командира или солдата NULL; затем проверьте, что нападающий становится целью. Проверьте `/nullsay <бот> "убить Nick"`, `/nullsay <бот> "найти Nick"` и `/nullsay <бот> "накопать dirt 3"`; остальные боты должны продолжать обычные приказы, а добывающий бот вернуться в основную команду после набора количества.
-8. **Остановка и уход.** Пока армия следует за игроком, введите `нулл стоп` и проверьте, что она остановилась и осталась в мире; затем введите `нулл спасибо` и убедитесь, что в чате показано сообщение об уходе каждого удалённого ника.
-9. **Дойти и сражаться.** На живом VexBot 3.3.29 проверьте цель на уступе в один блок, высокой платформе и за длинным препятствием; проверьте обход, башню, спринт-прыжки с блоками, расход булыжников, стиль `aggressive` и удары мечом. Игровой тест пока не выполнялся.
+8. **Остановка и уход.** Когда армия атакует/следует за игроком и у солдата есть `/nullsay` приказ, введите `нулл стоп`: должны остановиться атаки, движение, личные задания, блуждание и охота на мобов; сами боты остаются. Новый приказ возвращает idle-поведение. Затем `нулл спасибо` должен показать сообщение об уходе каждого удалённого ника.
+9. **Креатив и idle-поведение.** Игрок в креативе не добавляется в цели и не атакуется обычной нейтральной реакцией, `null kill` или `/nullsay ... убить`; `найти` может приблизиться к нему. Без цели среди игроков солдаты бродят и атакуют враждебных мобов. Проверить, что взрослую пищевую живность они ищут только при голоде (уровень еды ≤6) и без еды в инвентаре, затем подбирают дроп.
+10. **Дойти и сражаться.** На живом VexBot 3.3.29 проверьте цель на уступе в один блок, высокой платформе и за длинным препятствием; проверьте обход, башню, спринт-прыжки с блоками, расход булыжников, стиль `aggressive` и удары мечом. Игровой тест пока не выполнялся.
 
 ### Примечания и ограничения
 

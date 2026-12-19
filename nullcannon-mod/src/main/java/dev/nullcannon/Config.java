@@ -78,6 +78,8 @@ public final class Config {
 		// VexBot 3.3.29 Brigadier tree: attack <botName> <playerName>, attack stop <botName>.
 		public String attack = "vexbot attack {name} {target}";
 		public String stopAttack = "vexbot attack stop {name}";
+		public String teamTargetMobs = "vexbot team {team} settings targetmobs {value}";
+		public String teamWanderWhenIdle = "vexbot team {team} settings wanderwhenidle {value}";
 		public String follow = "vexbot follow {name} {target}";
 		public String stopFollow = "vexbot follow {name} stop";
 		public String goTo = "vexbot goto {name} {target}";
@@ -177,6 +179,18 @@ public final class Config {
 							NullCannon.LOG.info("[NULL Cannon] migrated existing config with movement/combat setup and building blocks");
 						}
 						merged.addProperty("_movementCombatSetupMigrated", true);
+					}
+					if (!merged.has("_idleBehaviorMigrated")) {
+						if (userConfig != null) {
+							JsonObject mergedCommands = merged.getAsJsonObject("commands");
+							if (mergedCommands != null) {
+								appendMissingEntries(mergedCommands, "setup",
+									"vexbot team {team} settings ignorecreative true",
+									"vexbot team {team} settings wanderwhenidle true",
+									"vexbot team {team} settings pickuplot true");
+							}
+						}
+						merged.addProperty("_idleBehaviorMigrated", true);
 					}
 					JsonObject commands = merged.getAsJsonObject("commands");
 					if (commands != null && commands.has("goToPosition")

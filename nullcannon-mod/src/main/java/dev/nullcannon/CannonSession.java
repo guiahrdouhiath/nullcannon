@@ -13,6 +13,7 @@ import java.lang.reflect.Method;
 import java.util.function.BiPredicate;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
@@ -28,6 +29,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.projectile.FishingHook;
@@ -37,6 +39,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -147,12 +150,13 @@ public final class CannonSession {
 						enter(Phase.SPAWNING, now);
 					}
 				}
-					case SPAWNING, ACTIVE -> {
-						tickPearls();
-						tickBots(server, now);
-						tickPersonalTasks(server, now);
-						tickTargeting(server, now);
-						if (phase == Phase.SPAWNING || phase == Phase.ACTIVE) {
+				case SPAWNING, ACTIVE -> {
+					tickPearls();
+					tickBots(server, now);
+					tickPersonalTasks(server, now);
+					tickTargeting(server, now);
+					tickFoodForaging(server, now);
+					if (phase == Phase.SPAWNING || phase == Phase.ACTIVE) {
 						tickControl(server, now);
 					}
 					if (phase == Phase.SPAWNING || phase == Phase.ACTIVE) {
@@ -475,14 +479,18 @@ public final class CannonSession {
 				commanderMessage(server, "That player cannot be selected as an individual target.");
 				return true;
 			}
+			if (kill && target.isCreative()) {
+				commanderMessage(server, "NULL will not attack a player in creative mode.");
+				return true;
+			}
 			ServerPlayer soldier = onlineBot(server, bot);
 			if (target.level() != soldier.level()) {
 				commanderMessage(server, "The soldier and target must be in the same dimension.");
-					return true;
-				}
-				clearPersonalTask(server, bot, null);
-				if (bot.returnToMainTeamPending) return true;
-				stopBotOrders(server, bot, soldier);
+				return true;
+			}
+			clearPersonalTask(server, bot, null);
+			if (bot.returnToMainTeamPending) return true;
+			stopBotOrders(server, bot, soldier);
 			bot.personalTask = new PersonalTask(kill ? PersonalOrder.KILL : PersonalOrder.FIND,
 				target.getUUID(), target.getName().getString());
 			commanderMessage(server, bot.name + " received the order to " + (kill ? "kill " : "find ") + target.getName().getString() + ".");
@@ -644,6 +652,10 @@ public final class CannonSession {
 			}
 			return true;
 		}
+		if (next == Order.KILL && target.isCreative()) {
+			commanderMessage(server, "NULL will not attack a player in creative mode.");
+			return true;
+		}
 		switchTo(server, next, target);
 		if (next == Order.APPROACH) {
 			teleportCircle(server, target);
@@ -658,9 +670,9 @@ public final class CannonSession {
 			case KILL -> "kill";
 			case APPROACH -> "to";
 			case RETREAT -> "from";
-				case FOLLOW -> "follow";
-				case FORMATION -> "formation";
-				case NEUTRAL -> "neutral";
+			case FOLLOW -> "follow";
+			case FORMATION -> "formation";
+			case NEUTRAL -> "neutral";
 			case HUNT -> "destroy everyone";
 			case HOLD -> "hold position";
 		};
@@ -671,9 +683,14 @@ public final class CannonSession {
 		order = next;
 		orderTarget = target == null ? null : target.getName().getString();
 		orderTargetUuid = target == null ? null : target.getUUID();
+		cancelFoodForaging(server);
+		if (next == Order.HOLD) {
+			for (Bot bot : bots) clearPersonalTask(server, bot, null);
+		}
 		if (next == Order.HOLD || next == Order.NEUTRAL || next == Order.FORMATION) {
 			stopAll(server);
 		}
+		setTeamAmbientBehavior(server, next != Order.HOLD);
 		lastTargetSyncTick = Long.MIN_VALUE;
 		NullCannon.LOG.info("[NULL Cannon] {} : order {} (target {})", ownerName, next, orderTarget);
 	}
@@ -717,7 +734,7 @@ public final class CannonSession {
 	public void onDamage(LivingEntity victim, DamageSource source) {
 		if (!victim.getUUID().equals(ownerUuid) && !isSessionBot(victim)) return;
 		if (!(source.getEntity() instanceof ServerPlayer attacker)) return;
-		if (attacker.getUUID().equals(ownerUuid) || isSessionBot(attacker) || attacker.isSpectator()) return;
+		if (attacker.getUUID().equals(ownerUuid) || isSessionBot(attacker) || attacker.isSpectator() || attacker.isCreative()) return;
 		String name = attacker.getName().getString();
 		boolean first = !hostilePlayers.containsKey(attacker.getUUID());
 		hostilePlayers.put(attacker.getUUID(), name);
@@ -741,13 +758,64 @@ public final class CannonSession {
 
 	private void stopAll(MinecraftServer server) {
 		Config cfg = Config.get();
+		ServerPlayer commandSource = null;
 		for (Bot bot : bots) {
+			bot.foodForaging = false;
 			ServerPlayer p = onlineBot(server, bot);
 			if (p == null) continue;
+			if (commandSource == null) commandSource = p;
 			ServerLevel level = (ServerLevel) p.level();
 			Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, p.position());
 			CommandRunner.run(server, level, p.position(), vars, cfg.commands.stopGoTo);
 			CommandRunner.run(server, level, p.position(), vars, cfg.commands.stopAttack);
+		}
+		botAttackTargets.clear();
+		botFollowTargets.clear();
+		if (commandSource != null && !targetedPlayers.isEmpty()) {
+			ServerLevel level = (ServerLevel) commandSource.level();
+			Map<String, String> vars = baseVars(cfg, ownerName, "", level, commandSource.position());
+			for (String target : new HashSet<>(targetedPlayers)) {
+				vars.put("target", target);
+				CommandRunner.run(server, level, commandSource.position(), vars,
+					"vexbot team {team} targets remove {target}");
+			}
+		}
+		targetedPlayers.clear();
+	}
+
+	private void setTeamAmbientBehavior(MinecraftServer server, boolean enabled) {
+		Config cfg = Config.get();
+		ServerPlayer commandSource = null;
+		for (Bot bot : bots) {
+			if (!bot.failed) {
+				commandSource = onlineBot(server, bot);
+				if (commandSource != null) break;
+			}
+		}
+		if (commandSource == null) return;
+		ServerLevel level = (ServerLevel) commandSource.level();
+		Map<String, String> vars = baseVars(cfg, ownerName, "", level, commandSource.position());
+		vars.put("value", Boolean.toString(enabled));
+		int mobs = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.teamTargetMobs);
+		int wander = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.teamWanderWhenIdle);
+		if (mobs < 0 || wander < 0) {
+			NullCannon.LOG.warn("[NULL Cannon] could not set ambient behavior for team '{}' (targetmobs={}, wanderwhenidle={})",
+				cfg.team, mobs, wander);
+		}
+	}
+
+	private void cancelFoodForaging(MinecraftServer server) {
+		Config cfg = Config.get();
+		for (Bot bot : bots) {
+			if (!bot.foodForaging) continue;
+			ServerPlayer player = onlineBot(server, bot);
+			if (player != null) {
+				ServerLevel level = (ServerLevel) player.level();
+				Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, player.position());
+				CommandRunner.run(server, level, player.position(), vars, cfg.commands.stopGoTo);
+			}
+			bot.foodForaging = false;
+			bot.foodForageNextAt = server.getTickCount();
 		}
 	}
 
@@ -913,25 +981,25 @@ public final class CannonSession {
 			}
 		}
 
-		private void tickPersonalTasks(MinecraftServer server, long now) {
-			if (phase != Phase.ACTIVE) return;
-			for (Bot bot : bots) {
-				if (bot.returnToMainTeamPending) {
-					if (now >= bot.teamRestoreRetryAt) {
-						if (assignBotTeam(Config.get().team, bot.name)) {
-							bot.returnToMainTeamPending = false;
-							bot.teamRestoreRetryAt = 0L;
-							lastTargetSyncTick = Long.MIN_VALUE;
-							if (bot.returnTeamNotice != null) commanderMessage(server, bot.returnTeamNotice);
-							bot.returnTeamNotice = null;
-						} else {
-							bot.teamRestoreRetryAt = now + 20L;
-							NullCannon.LOG.warn("[NULL Cannon] retrying return of {} to main team '{}'", bot.name, Config.get().team);
-						}
+	private void tickPersonalTasks(MinecraftServer server, long now) {
+		if (phase != Phase.ACTIVE) return;
+		for (Bot bot : bots) {
+			if (bot.returnToMainTeamPending) {
+				if (now >= bot.teamRestoreRetryAt) {
+					if (assignBotTeam(Config.get().team, bot.name)) {
+						bot.returnToMainTeamPending = false;
+						bot.teamRestoreRetryAt = 0L;
+						lastTargetSyncTick = Long.MIN_VALUE;
+						if (bot.returnTeamNotice != null) commanderMessage(server, bot.returnTeamNotice);
+						bot.returnTeamNotice = null;
+					} else {
+						bot.teamRestoreRetryAt = now + 20L;
+						NullCannon.LOG.warn("[NULL Cannon] retrying return of {} to main team '{}'", bot.name, Config.get().team);
 					}
-					continue;
 				}
-				PersonalTask task = bot.personalTask;
+				continue;
+			}
+			PersonalTask task = bot.personalTask;
 			if (task == null || bot.failed || !bot.equipped) continue;
 			ServerPlayer soldier = onlineBot(server, bot);
 			if (soldier == null) continue;
@@ -943,14 +1011,102 @@ public final class CannonSession {
 		}
 	}
 
+	private void tickFoodForaging(MinecraftServer server, long now) {
+		if (phase != Phase.ACTIVE) return;
+		boolean idleHuntMode = order == Order.NEUTRAL || order == Order.HUNT;
+		Config cfg = Config.get();
+		for (Bot bot : bots) {
+			ServerPlayer soldier = onlineBot(server, bot);
+			if (soldier == null || bot.failed || !bot.equipped) continue;
+			boolean needsFood = soldier.getFoodData().getFoodLevel() <= 6 && !hasEdibleFood(soldier);
+			if (!idleHuntMode || bot.personalTask != null || bot.returnToMainTeamPending
+				|| botAttackTargets.containsKey(bot.name) || !needsFood) {
+				stopFoodForaging(server, bot, soldier);
+				continue;
+			}
+			if (now < bot.foodForageNextAt) continue;
+			ServerLevel level = (ServerLevel) soldier.level();
+			Animal animal = nearestFoodAnimal(level, soldier);
+			if (animal == null) {
+				stopFoodForaging(server, bot, soldier);
+				bot.foodForageNextAt = now + 100L;
+				continue;
+			}
+			bot.foodForaging = true;
+			if (soldier.distanceToSqr(animal) <= 9.0) {
+				Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, soldier.position());
+				CommandRunner.run(server, level, soldier.position(), vars, cfg.commands.stopGoTo);
+				soldier.attack(animal);
+				bot.foodForageNextAt = now + 10L;
+			} else {
+				Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, soldier.position());
+				vars.put("x", CommandRunner.coord(animal.getX()));
+				vars.put("y", CommandRunner.coord(animal.getY()));
+				vars.put("z", CommandRunner.coord(animal.getZ()));
+				int result = CommandRunner.run(server, level, soldier.position(), vars, cfg.commands.goToPosition);
+				if (result < 0) {
+					NullCannon.LOG.warn("[NULL Cannon] {} could not forage for food (goto returned {})", bot.name, result);
+				}
+				bot.foodForageNextAt = now + 10L;
+			}
+		}
+	}
+
+	private void stopFoodForaging(MinecraftServer server, Bot bot, ServerPlayer soldier) {
+		if (!bot.foodForaging) return;
+		Config cfg = Config.get();
+		ServerLevel level = (ServerLevel) soldier.level();
+		Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, soldier.position());
+		CommandRunner.run(server, level, soldier.position(), vars, cfg.commands.stopGoTo);
+		bot.foodForaging = false;
+		bot.foodForageNextAt = server.getTickCount() + 40L;
+	}
+
+	private static boolean hasEdibleFood(ServerPlayer player) {
+		Inventory inventory = player.getInventory();
+		for (int i = 0; i < inventory.getContainerSize(); i++) {
+			ItemStack stack = inventory.getItem(i);
+			if (!stack.isEmpty() && stack.get(DataComponents.FOOD) != null) return true;
+		}
+		return false;
+	}
+
+	private static Animal nearestFoodAnimal(ServerLevel level, ServerPlayer soldier) {
+		List<Animal> nearby = level.getEntitiesOfClass(Animal.class, soldier.getBoundingBox().inflate(24.0), animal ->
+			animal.isAlive() && !animal.isBaby() && isMeatAnimal(animal));
+		Animal closest = null;
+		double closestDistance = Double.MAX_VALUE;
+		for (Animal animal : nearby) {
+			double distance = soldier.distanceToSqr(animal);
+			if (distance < closestDistance) {
+				closestDistance = distance;
+				closest = animal;
+			}
+		}
+		return closest;
+	}
+
+	private static boolean isMeatAnimal(Animal animal) {
+		Identifier id = BuiltInRegistries.ENTITY_TYPE.getKey(animal.getType());
+		if (id == null) return false;
+		return switch (id.getPath()) {
+			case "cow", "mooshroom", "pig", "chicken", "sheep", "rabbit" -> true;
+			default -> false;
+		};
+	}
+
 	private void tickPlayerTask(MinecraftServer server, Bot bot, ServerPlayer soldier, PersonalTask task, long now) {
 		task.nextUpdateTick = now + 10L;
 		ServerPlayer target = server.getPlayerList().getPlayer(task.targetUuid);
-		if (target == null || !target.isAlive()) {
-			clearPersonalTask(server, bot, bot.name + " completed the individual order; target " + task.targetName + " is no longer online/alive.");
-			return;
-		}
-		if (target.level() != soldier.level()) {
+			if (target == null || !target.isAlive()) {
+				clearPersonalTask(server, bot, bot.name + " completed the individual order; target " + task.targetName + " is no longer online/alive.");
+				return;
+			}
+			if (task.order == PersonalOrder.KILL && target.isCreative()) {
+				clearPersonalTask(server, bot, bot.name + " stopped: target " + task.targetName + " is in creative mode.");
+				return;
+			}
+			if (target.level() != soldier.level()) {
 			clearPersonalTask(server, bot, bot.name + " stopped: target " + task.targetName + " moved to another dimension.");
 			return;
 		}
@@ -1173,7 +1329,7 @@ public final class CannonSession {
 	/** A visible, loaded, still-eligible player (owner, soldiers, spectators and dead players never qualify). */
 	private boolean isEligibleTarget(ServerPlayer target, ServerPlayer botPlayer, Config cfg) {
 		double range = cfg.targetVisibilityRange;
-		return !target.getUUID().equals(ownerUuid) && !isSessionBot(target) && !target.isSpectator()
+		return !target.getUUID().equals(ownerUuid) && !isSessionBot(target) && !target.isSpectator() && !target.isCreative()
 			&& !eliminated.contains(target.getUUID()) && target.level() == botPlayer.level()
 			&& botPlayer.level().hasChunkAt(target.blockPosition())
 			&& botPlayer.distanceToSqr(target) <= range * range;
@@ -1681,6 +1837,8 @@ public final class CannonSession {
 		boolean returnToMainTeamPending;
 		long teamRestoreRetryAt;
 		String returnTeamNotice;
+		boolean foodForaging;
+		long foodForageNextAt;
 
 		Bot(String name, BotRole role, long joinDeadline) {
 			this.name = name;
