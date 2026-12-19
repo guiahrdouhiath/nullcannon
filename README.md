@@ -19,7 +19,7 @@ Because everything happens on the server with plain vanilla items, sounds and pa
 3. A radial fan of **25 ender pearls** (1 in `/nullcannon test`) is created on a single launch point directly above the target at `Y + 50`, tracked by UUID every server tick. From that common point the pearls fan outward and downward in separate radial directions toward a **35-block radius** landing circle (70-block diameter); they do not start from a large orbital ring.
 4. At the first two landings it spawns the Commander `___________` and a randomly named Colonel containing exactly two underscores; the remaining soldiers use unique canonical scrambled NULL names. The OP operator is the formation leader. Everyone receives enchanted armor, a sword, totem, netherite pickaxe/shovel/axe/hoe, torches, food, buffs and **128 cobblestone**. The Commander also receives an elytra, mace, wind charges, rockets and a netherite spear with Lunge V; the Colonel receives a Lunge V netherite spear.
 5. The team is set to `targets mode specific` with the owner on its roster. By default, `neutralUntilAttacked` makes NULL ignore players until one damages the commander or a soldier. When a target enters the server-side visibility filter, the mod repeatedly calls `vexbot goto <bot> <x> <y> <z>` with its current coordinates every 10 ticks and assigns `vexbot attack <bot> <target>`. VexBot has several complementary ways to close distance: its VexNav pathfinding (ON by default) routes around ordinary obstacles; team `placeblocksmoving` enables sprint-jump block placement on long approaches; `buildup` with `buildupminheight 1` lets a bot tower toward an elevated target. The mod supplies the cobblestone these building modes consume. It also assigns the team the VexBot `aggressive` playstyle once all soldiers have joined. The sword-PvP controller is driven by the equipped sword and assigned attack target; VexBot 3.3.29 has no separate `pvp on` toggle for this mode.
-6. Every 10 ticks the mod synchronizes only online players in the bot's loaded area and within configurable `targetVisibilityRange` (70 blocks by default). Owners, session bots, spectators, eliminated players, players in other dimensions and unloaded/out-of-range players are excluded. VexBot's own confirmed `attackrange` remains at a 64-block maximum. The first target sync is performed as soon as an equipped soldier is available; the mod enables global `autotarget` and `targetplayers`, but explicitly keeps global `targetbots` false for the whole session. Group miners are temporarily moved into separate VexBot teams, and global bot targeting would otherwise make them attack one another.
+6. Every 10 ticks the mod synchronizes only online players in the bot's loaded area and within configurable `targetVisibilityRange` (70 blocks by default). The owner is excluded by default but may explicitly opt in with `null attack me`; session bots, spectators, eliminated players, players in other dimensions and unloaded/out-of-range players remain excluded. VexBot's own confirmed `attackrange` remains at a 64-block maximum. The first target sync is performed as soon as an equipped soldier is available; the mod enables global `autotarget` and `targetplayers`, but explicitly keeps global `targetbots` false for the whole session. Group miners are temporarily moved into separate VexBot teams, and global bot targeting would otherwise make them attack one another.
 7. A session does **not** end when targets die, the owner disconnects, or a timer expires under the defaults. It ends only when an OP runs `/nullcannon stop` or `null thanks`, the control totem is lost, or an explicitly configured abort/timeout is enabled. `/nullcannon test` also has no auto-finish by default.
 
 ### Cleanup (strict order)
@@ -44,10 +44,11 @@ Because everything happens on the server with plain vanilla items, sounds and pa
 
 ### Commander chat control
 
-Only the OP who owns the active session may issue these commands. Send them without `/`, using `null "command"` or `нулл «команда»`:
+The OP who owns the active session may issue these commands without `/`, using `null "command"` or `нулл «команда»`. A non-OP session owner may only explicitly make their own army target them and stop that order; this does not remove their ownership or session-control identity:
 
 * `null guard "nick"` / `нулл охраняйте «ник»`
 * `null kill "nick"` / `нулл убейте «ник»`
+* `null attack me` / `нулл убейте меня` — explicitly makes your own army target you; creative-mode players remain protected. Use `null stop` / `нулл стоп` to cancel.
 * `null thanks` / `нулл спасибо` — dismisses the army; chat shows a standard “left the game” message for each removed soldier
 * `null to "nick"` / `нулл к «ник»` — teleports the 25 soldiers around the named player
 * `null from "nick"` / `нулл от «ник»` — retreats from a loaded, nearby player
@@ -70,7 +71,7 @@ Only an OP can issue this command, and it addresses a bot in that operator's own
 
 ### Installation
 
-1. Download `nullcannon-1.3.24.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
+1. Download `nullcannon-1.3.25.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
 2. The server needs Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 and VexBot 3.3.29+mc26.3 in `mods/` as well.
 3. Set `pause-when-empty-seconds=0` in `server.properties` (a paused server never places bots).
 4. Start the server once. `config/nullcannon.json` is created next to the other mods' configs; edit it, then `/nullcannon reload`.
@@ -136,16 +137,16 @@ Requirements: JDK 25. Minecraft 26.3 is shipped unobfuscated, so the build uses 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# result: nullcannon-mod/build/libs/nullcannon-1.3.24.jar
+# result: nullcannon-mod/build/libs/nullcannon-1.3.25.jar
 ```
 
 (Windows: `gradlew.bat build`. The Gradle wrapper downloads Gradle 9.9.4, Minecraft 26.3 and Fabric API from the Fabric/Mojang Maven repositories.)
 
 ### Test checklist
 
-1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 1.3.24`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces; session timeout defaults are `0`.
+1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 1.3.25`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces; session timeout defaults are `0`.
 2. **`/nullcannon test`.** As an OP run `/nullcannon test` and cast/reel the rod. Expect the Commander `___________` with its mace/elytra/wind charges/spear and tools. The test army remains until `/nullcannon stop` or totem loss unless an explicit test timeout is configured.
-3. **Full drop.** `/nullcannon` and fire once: 25 pearls, 25 soldiers. `vexbot team <team> targets list` shows `mode = specific`; a nearby loaded player is added, while the owner, soldiers and distant/unloaded players are not. The radius-35 / diameter-70 trajectory and this new target filter still need a fresh live-server run; the previous live test covered the Bedrock connection and the earlier radius-75 build.
+3. **Full drop.** `/nullcannon` and fire once: 25 pearls, 25 soldiers. `vexbot team <team> targets list` shows `mode = specific`; a nearby loaded player is added, while the owner is excluded by default (the owner's explicit `null attack me` order opts in), and soldiers or distant/unloaded players are not. The radius-35 / diameter-70 trajectory and this new target filter still need a fresh live-server run; the previous live test covered the Bedrock connection and the earlier radius-75 build.
 4. **Control totem loss.** During a session run `clear <owner>` (or throw the totem away). The session logs `control totem lost`, performs the full cleanup and sends `done`.
 5. **No loot.** After `done`, `vexbot list` does not show any session bot and there are no dropped items near the retreat point (`/execute if entity @e[type=item,distance=..5]` around `0 300 0`).
 6. **Settings restored.** After a finished session `vexbot settings autotarget` and `vexbot settings targetbots` show `off` again (see `teardown`).
@@ -173,7 +174,7 @@ cd nullcannon-mod
 
 ### Что это
 
-Полностью **серверный** мод для Minecraft Java Fabric **26.3**: орбитальная пушка эндер-жемчуга, которая превращает каждую упавшую жемчужину в **NULL-солдата VexBot** (незерит, тотем бессмертия, боевые баффы), атакующего только подходящих видимых игроков в загруженной области и никогда не выбирающего владельца или другого бота этой сессии.
+Полностью **серверный** мод для Minecraft Java Fabric **26.3**: орбитальная пушка эндер-жемчуга, которая превращает каждую упавшую жемчужину в **NULL-солдата VexBot** (незерит, тотем бессмертия, боевые баффы), атакующего только подходящих видимых игроков в загруженной области; владелец защищён по умолчанию, но может явно разрешить армии атаковать себя, а боты сессии никогда не становятся целями друг для друга.
 
 Всё работает на сервере только с ванильными предметами, звуками и частицами, поэтому **игроки Bedrock через Geyser + Hydraulic не ставят никаких модов**, и Java-игрокам мод тоже не нужен.
 
@@ -217,10 +218,11 @@ cd nullcannon-mod
 
 ### Управление армией через чат
 
-Команды чата принимает только OP — владелец активной сессии. Команды вводятся без `/`, в формате `null "command"` или `нулл «команда»`; адресный `/nullsay` также доступен только OP и направляется боту именно в его собственной армии:
+Большинство команд чата принимает только OP — владелец активной сессии. Владелец без OP может только явно направить собственную армию на себя и остановить этот приказ; он остаётся владельцем сессии. Команды вводятся без `/`, в формате `null "command"` или `нулл «команда»`; адресный `/nullsay` доступен только OP и направляется боту именно в его собственной армии:
 
 * `null guard "nick"` / `нулл охраняйте «ник»`
 * `null kill "nick"` / `нулл убейте «ник»`
+* `null attack me` / `нулл убейте меня` — разрешает собственной армии атаковать вызвавшего игрока; в творческом режиме он по-прежнему защищён. Отменить приказ: `null stop` / `нулл стоп`.
 * `null thanks` / `нулл спасибо` — армия удаляется; в чате показывается сообщение об уходе каждого солдата
 * `null to "nick"` / `нулл к «ник»` — телепортирует 25 солдат по кругу вокруг игрока
 * `null from "nick"` / `нулл от «ник»` — отходит от загруженного игрока поблизости
@@ -239,7 +241,7 @@ NULL никогда не выбирает и не атакует игроков 
 
 ### Установка
 
-1. Возьмите `nullcannon-1.3.24.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
+1. Возьмите `nullcannon-1.3.25.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
 2. На сервере должны быть Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 и VexBot 3.3.29+mc26.3.
 3. В `server.properties` поставьте `pause-when-empty-seconds=0` (на сервере в паузе боты не ставятся).
 4. Запустите сервер один раз. Создастся `config/nullcannon.json`; отредактируйте его и выполните `/nullcannon reload`.
@@ -304,16 +306,16 @@ NULL никогда не выбирает и не атакует игроков 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# результат: nullcannon-mod/build/libs/nullcannon-1.3.24.jar
+# результат: nullcannon-mod/build/libs/nullcannon-1.3.25.jar
 ```
 
 (На Windows: `gradlew.bat build`. Gradle wrapper сам скачает Gradle 9.9.4, Minecraft 26.3 и Fabric API с Maven-репозиториев Fabric/Mojang.)
 
 ### Чек-лист проверки
 
-1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 1.3.24`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет; тайм-ауты по умолчанию равны `0`.
+1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 1.3.25`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет; тайм-ауты по умолчанию равны `0`.
 2. **`/nullcannon test`.** Забросьте и смотайте удочку. Ожидайте Commander `___________` с булавой, элитрами, зарядами ветра, копьём и инструментами. Тестовая армия остаётся до `/nullcannon stop` или потери тотема, если тайм-аут явно не включён в конфиге.
-3. **Полный залп.** `/nullcannon` и один выстрел: 25 жемчужин, 25 солдат. `vexbot team <team> targets list` показывает `mode = specific`: ближайший загруженный игрок добавляется, а владелец, солдаты и дальние/незагруженные игроки — нет. Траекторию радиуса 35 (диаметра 70) и новый фильтр видимости ещё нужно отдельно прогнать на живом сервере; предыдущий live-тест покрывал подключение Bedrock и сборку с радиусом 75.
+3. **Полный залп.** `/nullcannon` и один выстрел: 25 жемчужин, 25 солдат. `vexbot team <team> targets list` показывает `mode = specific`: ближайший загруженный игрок добавляется; владелец исключён по умолчанию, но может включить себя приказом `нулл убейте меня`; солдаты и дальние/незагруженные игроки не добавляются. Траекторию радиуса 35 (диаметра 70) и новый фильтр видимости ещё нужно отдельно прогнать на живом сервере; предыдущий live-тест покрывал подключение Bedrock и сборку с радиусом 75.
 4. **Потеря контрольного тотема.** Во время сессии выполните `clear <owner>` (или выбросьте тотем). В логе `control totem lost`, идёт полная очистка, приходит `done`.
 5. **Без лута.** После `done` в `vexbot list` нет ботов сессии, рядом с точкой отхода нет выпавших предметов (`/execute if entity @e[type=item,distance=..5]` вокруг `0 300 0`).
 6. **Настройки после очистки.** После завершённой сессии `vexbot settings autotarget` и `vexbot settings targetbots` показывают `off` по умолчанию (см. `teardown`; если на сервере до сессии `targetbots` был включён, настройте его восстановление отдельно).

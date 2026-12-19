@@ -96,6 +96,7 @@ public final class CannonSession {
 	private int formationWidth = 5;
 			private UUID orderTargetUuid;
 			private boolean targetDoneSent;
+		private boolean ownerTargetEnabled;
 
 	private enum Order {
 		/** Neutral: players are ignored until they attack the commander or a soldier. */
@@ -546,6 +547,18 @@ public final class CannonSession {
 		String verb = tokens.get(0).toLowerCase(java.util.Locale.ROOT);
 		String joined = CommanderChat.joinLower(tokens, 0);
 
+		if (isOwnerAttackCommand(joined)) {
+			ServerPlayer commander = owner(server);
+			if (commander == null) return false;
+			if (commander.isCreative()) {
+				commanderMessage(server, "NULL will not attack a player in creative mode.");
+				return true;
+			}
+			switchTo(server, Order.KILL, commander);
+			commanderMessage(server, "Order accepted: NULL will attack you. Use 'null stop' to cancel.");
+			return true;
+		}
+
 		if (joined.equals("спасибо") || joined.equals("спс") || joined.equals("thanks") || joined.equals("thank you") || joined.equals("thx")) {
 			server.getPlayerList().broadcastSystemMessage(Component.literal("[NULL] Commander dismissed the army."), false);
 			finish(server, "commander thanks", server.getTickCount());
@@ -695,6 +708,18 @@ public final class CannonSession {
 		return true;
 	}
 
+	/** Non-operators may issue only a self-target order or a stop order for their own session. */
+	public static boolean isOwnerSelfCommand(String raw) {
+		String normalized = CommanderChat.joinLower(CommanderChat.tokenize(raw == null ? "" : raw.strip()), 0);
+		return isOwnerAttackCommand(normalized) || normalized.equals("стоп") || normalized.equals("stop");
+	}
+
+	private static boolean isOwnerAttackCommand(String normalized) {
+		return normalized.equals("убейте меня") || normalized.equals("убей меня")
+			|| normalized.equals("атакуйте меня") || normalized.equals("атакуй меня")
+			|| normalized.equals("kill me") || normalized.equals("attack me");
+	}
+
 	private void orderArmyMine(MinecraftServer server, MineSpec spec, int amount) {
 		List<Bot> candidates = bots.stream()
 			.filter(bot -> !bot.failed && bot.equipped && !bot.returnToMainTeamPending && onlineBot(server, bot) != null)
@@ -759,6 +784,7 @@ public final class CannonSession {
 		order = next;
 		orderTarget = target == null ? null : target.getName().getString();
 		orderTargetUuid = target == null ? null : target.getUUID();
+		ownerTargetEnabled = next == Order.KILL && target != null && target.getUUID().equals(ownerUuid);
 		cancelFoodForaging(server);
 		if (next == Order.HOLD) {
 			for (Bot bot : bots) clearPersonalTask(server, bot, null);
@@ -780,6 +806,7 @@ public final class CannonSession {
 		String[] lines = {
 			"Orders (without slash):",
 			"  null kill \"nick\" / нулл убейте «ник»",
+			"  null attack me / нулл убейте меня - explicitly target yourself; null stop cancels",
 			"  null guard \"nick\" / нулл охраняйте «ник»",
 			"  null follow \"nick\" / нулл следуйте «ник»",
 			"  null ranks <1-25> / нулл шеренга <число> - follow you in rows; null stop cancels",
@@ -1417,10 +1444,10 @@ public final class CannonSession {
 		return total;
 	}
 
-	/** A visible, loaded, still-eligible player (owner, soldiers, spectators and dead players never qualify). */
+	/** A visible, loaded, still-eligible player; owner qualifies only after an explicit self-target order. */
 	private boolean isEligibleTarget(ServerPlayer target, ServerPlayer botPlayer, Config cfg) {
 		double range = cfg.targetVisibilityRange;
-		return !target.getUUID().equals(ownerUuid) && !isSessionBot(target) && !target.isSpectator() && !target.isCreative()
+		return (!target.getUUID().equals(ownerUuid) || ownerTargetEnabled) && !isSessionBot(target) && !target.isSpectator() && !target.isCreative()
 			&& !eliminated.contains(target.getUUID()) && target.level() == botPlayer.level()
 			&& botPlayer.level().hasChunkAt(target.blockPosition())
 			&& botPlayer.distanceToSqr(target) <= range * range;

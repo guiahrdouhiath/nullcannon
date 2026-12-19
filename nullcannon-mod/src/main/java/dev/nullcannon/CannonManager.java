@@ -58,7 +58,8 @@ public final class CannonManager {
 	}
 
 	public static boolean handleCommanderChat(MinecraftServer server, ServerPlayer sender, String message) {
-		if (!server.getPlayerList().isOp(sender.nameAndId())) {
+		boolean operator = server.getPlayerList().isOp(sender.nameAndId());
+		if (!operator && !CannonSession.isOwnerSelfCommand(message)) {
 			return false;
 		}
 		boolean handled = false;
