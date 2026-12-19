@@ -44,6 +44,9 @@
 			"vexbot team {team} targets mode specific",
 			"vexbot team {team} settings targetmobs true",
 			"vexbot team {team} settings attackrange 64",
+			"vexbot team {team} settings buildup true",
+			"vexbot team {team} settings buildupminheight 1",
+			"vexbot team {team} settings placeblocksmoving true",
 			"vexbot settings autotarget true",
 			"vexbot settings targetplayers true",
 			"vexbot settings targetbots true"
@@ -60,6 +63,7 @@
 		],
 			"spawn": "execute in {dim} run vexbot spawn {name} {x} {y} {z}",
 			"teamAddBot": "vexbot team create {team} addbot {name}",
+			"teamPlayStyle": "vexbot teamplaystyle {team} aggressive",
 			"attack": "vexbot attack {name} {target}",
 			"stopAttack": "vexbot attack stop {name}",
 			"follow": "vexbot follow {name} {target}",
@@ -73,7 +77,9 @@
 			"item replace entity {name} armor.legs with minecraft:netherite_leggings[minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
 			"item replace entity {name} armor.feet with minecraft:netherite_boots[minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1,\"minecraft:feather_falling\":4}] 1",
 			"item replace entity {name} weapon.mainhand with minecraft:netherite_sword[minecraft:enchantments={\"minecraft:sharpness\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1,\"minecraft:fire_aspect\":2,\"minecraft:looting\":3}] 1",
-			"item replace entity {name} weapon.offhand with minecraft:totem_of_undying 1"
+			"item replace entity {name} weapon.offhand with minecraft:totem_of_undying 1",
+			"item replace entity {name} inventory.9 with minecraft:cobblestone 64",
+			"item replace entity {name} inventory.10 with minecraft:cobblestone 64"
 		],
 		"effects": [
 			"effect give {name} minecraft:strength 3600 2 true",

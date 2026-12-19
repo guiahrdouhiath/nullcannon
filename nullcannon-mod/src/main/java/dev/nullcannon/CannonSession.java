@@ -81,6 +81,7 @@ public final class CannonSession {
 	private long lastTargetSyncTick = Long.MIN_VALUE;
 	private Order order;
 	private String orderTarget;
+	private int formationWidth = 5;
 			private UUID orderTargetUuid;
 			private boolean targetDoneSent;
 
@@ -89,7 +90,7 @@ public final class CannonSession {
 		NEUTRAL,
 		/** Hunt every eligible player (null "destroy everyone"). */
 		HUNT,
-		GUARD, KILL, FOLLOW, APPROACH, RETREAT, HOLD
+			GUARD, KILL, FOLLOW, FORMATION, APPROACH, RETREAT, HOLD
 	}
 
 	// FINISHING
@@ -396,9 +397,9 @@ public final class CannonSession {
 			if (r < 0) {
 				NullCannon.LOG.warn("[NULL Cannon] effect '{}' failed ({})", CommandRunner.apply(template, vars), r);
 			}
-		}
-		bot.equipped = true;
-		NullCannon.LOG.info("[NULL Cannon] soldier {} is ready: team '{}', netherite, totem and buffs", bot.name, cfg.team);
+			}
+			bot.equipped = true;
+			NullCannon.LOG.info("[NULL Cannon] soldier {} is ready: team '{}', netherite sword, totem, 128 cobblestone blocks and buffs", bot.name, cfg.team);
 	}
 
 	public boolean handleCommanderCommand(MinecraftServer server, String raw) {
@@ -410,6 +411,31 @@ public final class CannonSession {
 		if (joined.equals("спасибо") || joined.equals("спс") || joined.equals("thanks") || joined.equals("thank you") || joined.equals("thx")) {
 			server.getPlayerList().broadcastSystemMessage(Component.literal("[NULL] Commander dismissed the army."), false);
 			finish(server, "commander thanks", server.getTickCount());
+			return true;
+		}
+		if (verb.equals("строй") || verb.equals("стройся") || verb.equals("шеренга") || verb.equals("шеренгой")
+			|| verb.equals("ряд") || verb.equals("ряды") || verb.equals("formation") || verb.equals("ranks") || verb.equals("line")) {
+			int widthIndex = tokens.size() > 1 && tokens.get(1).equalsIgnoreCase("по") ? 2 : 1;
+			if (tokens.size() != widthIndex + 1) {
+				commanderMessage(server, "Use: null ranks <1-25> / нулл шеренга <число>.");
+				return true;
+			}
+			int width;
+			try {
+				width = Integer.parseInt(tokens.get(widthIndex));
+			} catch (NumberFormatException e) {
+				commanderMessage(server, "Formation width must be a whole number from 1 to 25.");
+				return true;
+			}
+			if (width < 1 || width > 25) {
+				commanderMessage(server, "Formation width must be from 1 to 25 soldiers per row.");
+				return true;
+			}
+			ServerPlayer commander = owner(server);
+			if (commander == null) return false;
+			formationWidth = width;
+			switchTo(server, Order.FORMATION, commander);
+			commanderMessage(server, "Order accepted: formation. NULL will follow you with " + width + " soldiers per row. Use 'null stop' to cancel.");
 			return true;
 		}
 		if (joined.equals("стоп") || joined.equals("stop")) {
@@ -503,8 +529,9 @@ public final class CannonSession {
 			case KILL -> "kill";
 			case APPROACH -> "to";
 			case RETREAT -> "from";
-			case FOLLOW -> "follow";
-			case NEUTRAL -> "neutral";
+				case FOLLOW -> "follow";
+				case FORMATION -> "formation";
+				case NEUTRAL -> "neutral";
 			case HUNT -> "destroy everyone";
 			case HOLD -> "hold position";
 		};
@@ -515,7 +542,7 @@ public final class CannonSession {
 		order = next;
 		orderTarget = target == null ? null : target.getName().getString();
 		orderTargetUuid = target == null ? null : target.getUUID();
-		if (next == Order.HOLD || next == Order.NEUTRAL) {
+		if (next == Order.HOLD || next == Order.NEUTRAL || next == Order.FORMATION) {
 			stopAll(server);
 		}
 		lastTargetSyncTick = Long.MIN_VALUE;
@@ -533,6 +560,7 @@ public final class CannonSession {
 			"  null kill \"nick\" / нулл убейте «ник»",
 			"  null guard \"nick\" / нулл охраняйте «ник»",
 			"  null follow \"nick\" / нулл следуйте «ник»",
+			"  null ranks <1-25> / нулл шеренга <число> - follow you in rows; null stop cancels",
 			"  null to \"nick\" / нулл к «ник», null from \"nick\" / нулл от «ник»",
 			"  null stop / нулл стоп - stop following and hold position",
 			"  null neutral / нулл нейтрально - ignore players until attacked",
@@ -649,7 +677,7 @@ public final class CannonSession {
 			ServerPlayer selected = null;
 			double bestDistance = Double.MAX_VALUE;
 				for (ServerPlayer target : server.getPlayerList().getPlayers()) {
-					boolean followOwner = order == Order.FOLLOW && target.getUUID().equals(ownerUuid)
+					boolean followOwner = (order == Order.FOLLOW || order == Order.FORMATION) && target.getUUID().equals(ownerUuid)
 						&& target.level() == botPlayer.level() && botPlayer.level().hasChunkAt(target.blockPosition());
 					if ((!isEligibleTarget(target, botPlayer, cfg) && !followOwner) || !mayTarget(target)) {
 						continue;
@@ -683,9 +711,15 @@ public final class CannonSession {
 					if (newTarget != null) {
 						Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, commandSource.position());
 						vars.put("target", newTarget);
-							double destinationX = selectedTarget.getX();
+						double destinationX = selectedTarget.getX();
 						double destinationY = selectedTarget.getY();
 						double destinationZ = selectedTarget.getZ();
+						if (order == Order.FORMATION && selectedTarget.getUUID().equals(ownerUuid)) {
+							Vec3 slot = formationPosition(selectedTarget, bot);
+							destinationX = slot.x;
+							destinationY = slot.y;
+							destinationZ = slot.z;
+						}
 						if (order == Order.RETREAT && !attack) {
 							ServerPlayer botPlayer = onlineBot(server, bot);
 							if (botPlayer != null) {
@@ -763,9 +797,30 @@ public final class CannonSession {
 			case HOLD -> false;
 			case NEUTRAL -> hostile;
 			case HUNT -> true;
+			case FORMATION -> orderTargetUuid != null && orderTargetUuid.equals(player.getUUID());
 			case KILL, GUARD, FOLLOW, APPROACH, RETREAT ->
 				hostile || (orderTargetUuid != null && orderTargetUuid.equals(player.getUUID()));
 		};
+	}
+
+	/** Calculates a centered row slot behind the commander, with rows oriented to their look direction. */
+	private Vec3 formationPosition(ServerPlayer commander, Bot bot) {
+		int index = bots.indexOf(bot);
+		if (index < 0) index = 0;
+		int row = index / formationWidth;
+		int column = index % formationWidth;
+		int soldiersInRow = Math.min(formationWidth, bots.size() - row * formationWidth);
+		double lateralOffset = (column - (soldiersInRow - 1) / 2.0) * 2.25;
+		Vec3 forward = new Vec3(commander.getLookAngle().x, 0.0, commander.getLookAngle().z);
+		if (forward.lengthSqr() < 1.0E-6) {
+			forward = new Vec3(0.0, 0.0, 1.0);
+		} else {
+			forward = forward.normalize();
+		}
+		Vec3 right = new Vec3(forward.z, 0.0, -forward.x);
+		return commander.position()
+			.add(forward.scale(-(3.0 + row * 2.25)))
+			.add(right.scale(lateralOffset));
 	}
 
 	/** Whether NULL may hit this player: everyone under "kill"/"destroy everyone", hostiles always. */
@@ -830,17 +885,19 @@ public final class CannonSession {
 
 	private void tickCompletion(MinecraftServer server, long now) {
 		Config cfg = Config.get();
-		if (phase == Phase.SPAWNING) {
-			boolean settled = pearls.isEmpty() && spawnQueue.isEmpty()
-				&& bots.stream().allMatch(b -> b.failed || (b.joined && b.equipped));
-			if (settled) {
-				enter(Phase.ACTIVE, now);
-				int ok = aliveBots();
-				if (ok == 0) {
-					finish(server, "no soldier could be spawned", now);
-					return;
-				}
-				message(server, Component.literal(ok + (ok == 1 ? " soldier is" : " soldiers are") + " on the ground.").withStyle(ChatFormatting.DARK_PURPLE));
+			if (phase == Phase.SPAWNING) {
+				boolean settled = pearls.isEmpty() && spawnQueue.isEmpty()
+					&& bots.stream().allMatch(b -> b.failed || (b.joined && b.equipped));
+				if (settled) {
+					int ok = aliveBots();
+					if (ok == 0) {
+						enter(Phase.ACTIVE, now);
+						finish(server, "no soldier could be spawned", now);
+						return;
+					}
+					applyTeamPlayStyle(server, cfg);
+					enter(Phase.ACTIVE, now);
+					message(server, Component.literal(ok + (ok == 1 ? " soldier is" : " soldiers are") + " on the ground.").withStyle(ChatFormatting.DARK_PURPLE));
 			}
 			return;
 		}
@@ -854,9 +911,27 @@ public final class CannonSession {
 			if (now - startedAt > cfg.sessionTimeoutTicks) {
 				finish(server, "session timeout", now);
 			}
-	}
+		}
 
-	private int aliveBots() {
+		private void applyTeamPlayStyle(MinecraftServer server, Config cfg) {
+			for (Bot bot : bots) {
+				ServerPlayer player = onlineBot(server, bot);
+				if (player == null || bot.failed || !bot.equipped) {
+					continue;
+				}
+				ServerLevel level = (ServerLevel) player.level();
+				Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, player.position());
+				int result = CommandRunner.run(server, level, player.position(), vars, cfg.commands.teamPlayStyle);
+				if (result <= 0) {
+					NullCannon.LOG.warn("[NULL Cannon] team playstyle command '{}' returned {}", CommandRunner.apply(cfg.commands.teamPlayStyle, vars), result);
+				} else {
+					NullCannon.LOG.info("[NULL Cannon] VexBot applied aggressive playstyle to {} soldier(s) in team '{}'", result, cfg.team);
+				}
+				return;
+			}
+		}
+
+		private int aliveBots() {
 		int n = 0;
 		for (Bot bot : bots) {
 			if (!bot.failed && bot.joined) {

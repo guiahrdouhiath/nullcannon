@@ -2,6 +2,7 @@ package dev.nullcannon;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -73,6 +74,7 @@ public final class Config {
 		public List<String> teardown = new ArrayList<>();
 		public String spawn = "execute in {dim} run vexbot spawn {name} {x} {y} {z}";
 		public String teamAddBot = "vexbot team create {team} addbot {name}";
+		public String teamPlayStyle = "vexbot teamplaystyle {team} aggressive";
 		// VexBot 3.3.29 Brigadier tree: attack <botName> <playerName>, attack stop <botName>.
 		public String attack = "vexbot attack {name} {target}";
 		public String stopAttack = "vexbot attack stop {name}";
@@ -102,20 +104,38 @@ public final class Config {
 		Path file = dir.resolve(FILE_NAME);
 		try {
 			Files.createDirectories(dir);
-			JsonObject defaults = readDefault();
-			JsonObject merged = defaults;
-			if (Files.exists(file)) {
-				try {
-					JsonElement user = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8));
-					if (user.isJsonObject()) {
-						merged = merge(defaults, user.getAsJsonObject());
+				JsonObject defaults = readDefault();
+				JsonObject merged = defaults;
+				JsonObject userConfig = null;
+				if (Files.exists(file)) {
+					try {
+						JsonElement user = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8));
+						if (user.isJsonObject()) {
+							userConfig = user.getAsJsonObject();
+							merged = merge(defaults, userConfig);
 					} else {
 						NullCannon.LOG.warn("[NULL Cannon] config/nullcannon.json is not a JSON object, using defaults.");
 					}
 				} catch (Exception e) {
 					NullCannon.LOG.error("[NULL Cannon] config/nullcannon.json is broken, using defaults: {}", e.toString());
 					}
-				}
+					}
+					if (!merged.has("_movementCombatSetupMigrated")) {
+						if (userConfig != null) {
+							JsonObject mergedCommands = merged.getAsJsonObject("commands");
+							if (mergedCommands != null) {
+								appendMissingEntries(mergedCommands, "setup",
+									"vexbot team {team} settings buildup true",
+									"vexbot team {team} settings buildupminheight 1",
+									"vexbot team {team} settings placeblocksmoving true");
+								appendMissingEntries(mergedCommands, "equip",
+									"item replace entity {name} inventory.9 with minecraft:cobblestone 64",
+									"item replace entity {name} inventory.10 with minecraft:cobblestone 64");
+							}
+							NullCannon.LOG.info("[NULL Cannon] migrated existing config with movement/combat setup and building blocks");
+						}
+						merged.addProperty("_movementCombatSetupMigrated", true);
+					}
 					JsonObject commands = merged.getAsJsonObject("commands");
 					if (commands != null && commands.has("goToPosition")
 						&& "vexbot goto {name} pos {x} {y} {z}".equals(commands.get("goToPosition").getAsString())) {
@@ -163,6 +183,7 @@ public final class Config {
 		if (retreat.dimension == null || retreat.dimension.isBlank()) retreat.dimension = "minecraft:overworld";
 		if (commands == null) commands = new Commands();
 		if (commands.vexbotRoot == null || commands.vexbotRoot.isBlank()) commands.vexbotRoot = "vexbot";
+		if (commands.teamPlayStyle == null || commands.teamPlayStyle.isBlank()) commands.teamPlayStyle = "vexbot teamplaystyle {team} aggressive";
 		if (commands.setup == null) commands.setup = new ArrayList<>();
 		if (commands.setupTest == null) commands.setupTest = new ArrayList<>();
 		if (commands.teardown == null) commands.teardown = new ArrayList<>();
@@ -195,5 +216,28 @@ public final class Config {
 			}
 		}
 		return out;
+	}
+
+	private static void appendMissingEntries(JsonObject commands, String key, String... entries) {
+		JsonElement current = commands.get(key);
+		JsonArray array;
+		if (current != null && current.isJsonArray()) {
+			array = current.getAsJsonArray();
+		} else {
+			array = new JsonArray();
+			commands.add(key, array);
+		}
+		for (String entry : entries) {
+			boolean present = false;
+			for (JsonElement value : array) {
+				if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && entry.equals(value.getAsString())) {
+					present = true;
+					break;
+				}
+			}
+			if (!present) {
+				array.add(entry);
+			}
+		}
 	}
 }
