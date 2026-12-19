@@ -79,7 +79,8 @@ public final class CannonSession {
 	private long lastTargetSyncTick = Long.MIN_VALUE;
 	private Order order = Order.HUNT;
 	private String orderTarget;
-	private UUID orderTargetUuid;
+		private UUID orderTargetUuid;
+		private boolean targetDoneSent;
 
 	private enum Order {
 		HUNT, GUARD, KILL, FOLLOW, APPROACH, RETREAT, HOLD
@@ -706,23 +707,15 @@ public final class CannonSession {
 			return;
 		}
 		long elapsed = now - phaseSince;
-		if (test) {
-			// A test must validate proactive movement and attack. The old fixed
-			// 10-second finish removed the soldier before it could reach a target.
-			// Keep the timeout as a safety net, but finish normally when targets are
-			// gone, just like a real session.
-			if (elapsed >= cfg.completionGraceTicks && aliveTargets(server).isEmpty()) {
-				finish(server, "test target destroyed", now);
-			} else if (elapsed >= Math.max(cfg.testAutoFinishTicks, MIN_TEST_TIMEOUT_TICKS)) {
-				finish(server, "test timeout", now);
+			if (test) {
+				if (elapsed >= Math.max(cfg.testAutoFinishTicks, MIN_TEST_TIMEOUT_TICKS)) {
+					finish(server, "test timeout", now);
+				}
+				return;
 			}
-			return;
-		}
-		if (now - startedAt > cfg.sessionTimeoutTicks) {
-			finish(server, "session timeout", now);
-		} else if (elapsed >= cfg.completionGraceTicks && aliveTargets(server).isEmpty()) {
-			finish(server, "all targets destroyed", now);
-		}
+			if (now - startedAt > cfg.sessionTimeoutTicks) {
+				finish(server, "session timeout", now);
+			}
 	}
 
 	private int aliveBots() {
@@ -769,6 +762,18 @@ public final class CannonSession {
 		}
 		eliminated.add(dead.getUUID());
 		NullCannon.LOG.info("[NULL Cannon] target {} was destroyed", dead.getName().getString());
+		if (!targetDoneSent) {
+			targetDoneSent = true;
+			MinecraftServer server = dead.level().getServer();
+			ServerPlayer commander = owner(server);
+			if (commander != null) {
+				Config cfg = Config.get();
+				ServerLevel level = (ServerLevel) commander.level();
+				Map<String, String> vars = baseVars(cfg, ownerName, "", level, commander.position());
+				int r = CommandRunner.run(server, level, commander.position(), vars, cfg.commands.done);
+				NullCannon.LOG.info("[NULL Cannon] sent done to commander after target death ({})", r);
+			}
+		}
 	}
 
 	// ------------------------------------------------------------------ finish
