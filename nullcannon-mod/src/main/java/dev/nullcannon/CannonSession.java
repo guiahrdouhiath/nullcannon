@@ -517,6 +517,12 @@ public final class CannonSession {
 		// Fake players can be one block above/below the standable surface while
 		// joining or settling. Test more than the eye-to-eye ray so a harmless
 		// floor intersection does not make an otherwise visible player invisible.
+		// A pearl can land on the target's block, making the two fake players
+		// overlap. A ray starting inside that collider reports a block hit even
+		// though there is no obstruction between the combatants.
+		if (bot.getBoundingBox().intersects(target.getBoundingBox()) || bot.distanceToSqr(target) < 4.0) {
+			return true;
+		}
 		Vec3[] from = {
 			bot.getEyePosition(),
 			bot.position().add(0.0, bot.getBbHeight() * 0.5, 0.0),
