@@ -25,6 +25,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
@@ -87,9 +88,18 @@ public final class CannonSession {
 		private final Set<String> targetedPlayers = new HashSet<>();
 		/** Players who hit the commander or a NULL soldier first; they lose their neutral status. */
 		private final Map<UUID, String> hostilePlayers = new java.util.LinkedHashMap<>();
-		private final Map<String, String> botAttackTargets = new HashMap<>();
-		private final Map<String, String> botFollowTargets = new HashMap<>();
-		private int spawnFailures;
+			private final Map<String, String> botAttackTargets = new HashMap<>();
+			private final Map<String, String> botFollowTargets = new HashMap<>();
+			private final Map<String, Vec3> botGotoPositions = new HashMap<>();
+			private final Map<String, Vec3> retreatDirections = new HashMap<>();
+			private final Map<String, UUID> retreatDirectionTargets = new HashMap<>();
+			private UUID trackedMoveTargetUuid;
+			private ResourceKey<Level> trackedMoveTargetDimension;
+			private Vec3 lastTrackedMovePosition;
+			private Vec3 trackedMoveDirection = new Vec3(0.0, 0.0, 1.0);
+			private int trackedMoveStillSamples;
+			private boolean trackedMoveIsMoving;
+			private int spawnFailures;
 	private long lastTargetSyncTick = Long.MIN_VALUE;
 	private Order order;
 	private String orderTarget;
@@ -586,7 +596,7 @@ public final class CannonSession {
 			if (commander == null) return false;
 			formationWidth = width;
 			switchTo(server, Order.FORMATION, commander);
-			commanderMessage(server, "Order accepted: formation. NULL will follow you with " + width + " soldiers per row. Use 'null stop' to cancel.");
+			commanderMessage(server, "Order accepted: formation. NULL will keep stable rows with " + width + " soldiers per row. Use 'null stop' to cancel.");
 			return true;
 		}
 		if (joined.equals("стоп") || joined.equals("stop")) {
@@ -614,10 +624,10 @@ public final class CannonSession {
 		}
 		if (joined.equals("следуйте за мной") || joined.equals("следуй за мной") || joined.equals("за мной")
 			|| joined.equals("follow me") || joined.equals("follow")) {
-			ServerPlayer commander = owner(server);
-			if (commander == null) return false;
-			switchTo(server, Order.FOLLOW, commander);
-			commanderMessage(server, "Order accepted: follow me.");
+				ServerPlayer commander = owner(server);
+				if (commander == null) return false;
+				switchTo(server, Order.FOLLOW, commander);
+				commanderMessage(server, "Order accepted: NULL circles you while you stand and follows single-file while you move.");
 			return true;
 		}
 		if (joined.equals("помощь") || joined.equals("команды") || joined.equals("help") || joined.equals("commands")) {
@@ -630,28 +640,35 @@ public final class CannonSession {
 				commanderMessage(server, "Wait until the army is fully deployed before assigning a group mining order.");
 				return true;
 			}
-			if (tokens.size() < 3) {
-				commanderMessage(server, "Use: null накопай <предмет> <количество> (quote multi-word item names; the amount is shared across available soldiers).");
-				return true;
-			}
-			String itemName = String.join(" ", tokens.subList(1, tokens.size() - 1));
-			int amount;
-			try {
-				amount = Integer.parseInt(tokens.get(tokens.size() - 1));
-			} catch (NumberFormatException e) {
-				commanderMessage(server, "Mining amount must be a whole number from 1 to 256.");
-				return true;
-			}
-			if (amount < 1 || amount > 256) {
-				commanderMessage(server, "Mining amount must be from 1 to 256 items.");
-				return true;
-			}
+				if (tokens.size() < 2) {
+					commanderMessage(server, "Use: null mine <item> [amount]; without an amount, each miner works until its tool breaks or you order 'null stop'.");
+					return true;
+				}
+				Integer amount = null;
+				int itemEnd = tokens.size();
+				if (tokens.size() > 2) {
+					try {
+						amount = Integer.parseInt(tokens.get(tokens.size() - 1));
+						itemEnd--;
+					} catch (NumberFormatException ignored) {
+						// No numeric amount: the full remaining phrase is the requested item.
+					}
+				}
+				if (amount != null && (amount < 1 || amount > 256)) {
+					commanderMessage(server, "Mining amount must be from 1 to 256 items.");
+					return true;
+				}
+				String itemName = String.join(" ", tokens.subList(1, itemEnd));
+				if (itemName.isBlank()) {
+					commanderMessage(server, "Use: null mine <item> [amount].");
+					return true;
+				}
 			MineSpec spec = resolveMineSpec(itemName);
 			if (spec == null) {
 				commanderMessage(server, "Unsupported mining item '" + itemName + "'. Use a vanilla item or block id such as dirt, cobblestone, raw_iron, or minecraft:diamond.");
 				return true;
 			}
-			orderArmyMine(server, spec, amount);
+				orderArmyMine(server, spec, amount);
 			return true;
 		}
 		if (tokens.size() < 2) {
@@ -690,7 +707,7 @@ public final class CannonSession {
 		if (target.getUUID().equals(ownerUuid)) {
 			if (next == Order.FOLLOW) {
 				switchTo(server, Order.FOLLOW, target);
-				commanderMessage(server, "Order accepted: follow me.");
+				commanderMessage(server, "Order accepted: NULL circles the target while still and follows single-file while moving.");
 			} else {
 				commanderMessage(server, "NULL never targets its own commander.");
 			}
@@ -720,7 +737,7 @@ public final class CannonSession {
 			|| normalized.equals("kill me") || normalized.equals("attack me");
 	}
 
-	private void orderArmyMine(MinecraftServer server, MineSpec spec, int amount) {
+	private void orderArmyMine(MinecraftServer server, MineSpec spec, Integer amount) {
 		List<Bot> candidates = bots.stream()
 			.filter(bot -> !bot.failed && bot.equipped && !bot.returnToMainTeamPending && onlineBot(server, bot) != null)
 			.toList();
@@ -729,8 +746,48 @@ public final class CannonSession {
 			return;
 		}
 
-		int remaining = amount;
+		int remaining = amount == null ? 0 : amount;
 		int assigned = 0;
+		int allocated = 0;
+		int missingTool = 0;
+		if (amount == null) {
+			for (Bot bot : candidates) {
+				ServerPlayer soldier = onlineBot(server, bot);
+				if (soldier == null || bot.failed || !bot.equipped || bot.returnToMainTeamPending) continue;
+				MiningTool tool = findMiningTool(soldier, spec);
+				if (tool == null) {
+					missingTool++;
+					continue;
+				}
+				clearPersonalTask(server, bot, null);
+				if (bot.returnToMainTeamPending) continue;
+				stopBotOrders(server, bot, soldier);
+
+				PersonalTask task = new PersonalTask(PersonalOrder.MINE, null, spec.displayName);
+				task.mineSpec = spec;
+				task.mineUntilToolBreak = true;
+				task.mineToolSlot = tool.slot();
+				task.mineToolItem = tool.item();
+				task.mineTeam = "nc_m_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+				bot.personalTask = task;
+				if (!assignBotTeam(task.mineTeam, bot.name)) {
+					bot.personalTask = null;
+					continue;
+				}
+				assigned++;
+			}
+			if (assigned == 0) {
+				commanderMessage(server, missingTool > 0
+					? "No available soldier has the right tool for " + spec.displayName + "."
+					: "Could not assign any soldiers to mine; VexBot mining teams may be unavailable.");
+			} else {
+				commanderMessage(server, "Group mining order issued to " + assigned + " soldier(s). Each will mine "
+					+ spec.displayName + " until its suitable tool breaks or you order 'null stop'."
+					+ (missingTool == 0 ? "" : " " + missingTool + " soldier(s) were skipped because they lack the right tool."));
+			}
+			return;
+		}
+
 		for (int i = 0; i < candidates.size() && remaining > 0; i++) {
 			Bot bot = candidates.get(i);
 			int share = (remaining + candidates.size() - i - 1) / (candidates.size() - i);
@@ -750,10 +807,10 @@ public final class CannonSession {
 				continue;
 			}
 			remaining -= share;
+			allocated += share;
 			assigned++;
 		}
 
-		int allocated = amount - remaining;
 		if (assigned == 0) {
 			commanderMessage(server, "Could not assign any soldiers to mine; VexBot mining teams may be unavailable.");
 		} else if (remaining > 0) {
@@ -785,6 +842,10 @@ public final class CannonSession {
 		orderTarget = target == null ? null : target.getName().getString();
 		orderTargetUuid = target == null ? null : target.getUUID();
 		ownerTargetEnabled = next == Order.KILL && target != null && target.getUUID().equals(ownerUuid);
+		botGotoPositions.clear();
+		retreatDirections.clear();
+		retreatDirectionTargets.clear();
+		resetTrackedMovement(target);
 		cancelFoodForaging(server);
 		if (next == Order.HOLD) {
 			for (Bot bot : bots) clearPersonalTask(server, bot, null);
@@ -808,9 +869,9 @@ public final class CannonSession {
 			"  null kill \"nick\" / нулл убейте «ник»",
 			"  null attack me / нулл убейте меня - explicitly target yourself; null stop cancels",
 			"  null guard \"nick\" / нулл охраняйте «ник»",
-			"  null follow \"nick\" / нулл следуйте «ник»",
-			"  null ranks <1-25> / нулл шеренга <число> - follow you in rows; null stop cancels",
-			"  null mine <item> <amount> / нулл накопай «предмет» «количество» - shared total across soldiers",
+			"  null follow \"nick\" / нулл следуйте «ник» - circle while target is still, single file while moving",
+			"  null ranks <1-25> / нулл шеренга <число> - stable rows behind you; null stop cancels",
+			"  null mine <item> [amount] / нулл накопай «предмет» [количество] - shared amount, or mine until tools break",
 			"  null to \"nick\" / нулл к «ник», null from \"nick\" / нулл от «ник»",
 			"  null stop / нулл стоп - stop following and hold position",
 			"  null neutral / нулл нейтрально - ignore players until attacked",
@@ -875,6 +936,9 @@ public final class CannonSession {
 		}
 		botAttackTargets.clear();
 		botFollowTargets.clear();
+		botGotoPositions.clear();
+		retreatDirections.clear();
+		retreatDirectionTargets.clear();
 		if (commandSource != null && !targetedPlayers.isEmpty()) {
 			ServerLevel level = (ServerLevel) commandSource.level();
 			Map<String, String> vars = baseVars(cfg, ownerName, "", level, commandSource.position());
@@ -925,12 +989,13 @@ public final class CannonSession {
 
 	private void teleportCircle(MinecraftServer server, ServerPlayer center) {
 		Config cfg = Config.get();
-		int index = 0;
-		for (Bot bot : bots) {
+		List<Bot> group = bots.stream()
+			.filter(bot -> !bot.failed && bot.equipped && bot.personalTask == null && !bot.returnToMainTeamPending && onlineBot(server, bot) != null)
+			.toList();
+		for (Bot bot : group) {
 			ServerPlayer p = onlineBot(server, bot);
 			if (p == null) continue;
-			double angle = 2.0 * Math.PI * index++ / Math.max(1, bots.size());
-			Vec3 pos = center.position().add(Math.cos(angle) * cfg.ringRadius, 0.0, Math.sin(angle) * cfg.ringRadius);
+			Vec3 pos = circlePosition(center, bot, group, cfg.ringRadius);
 			ServerLevel level = (ServerLevel) p.level();
 			Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, pos);
 			CommandRunner.run(server, level, p.position(), vars, cfg.commands.teleport);
@@ -964,11 +1029,18 @@ public final class CannonSession {
 				}
 			}
 		}
-		if (commandSource == null) {
-			return;
-		}
+			if (commandSource == null) {
+				return;
+			}
 
 			ServerLevel level = (ServerLevel) commandSource.level();
+			if (order == Order.FOLLOW || order == Order.FORMATION) {
+				ServerPlayer trackedTarget = orderTargetUuid == null ? null : server.getPlayerList().getPlayer(orderTargetUuid);
+				if (trackedTarget != null) updateTrackedMovement(trackedTarget);
+				else resetTrackedMovement(null);
+			} else {
+				resetTrackedMovement(null);
+			}
 				Map<String, ServerPlayer> desiredByBot = new HashMap<>();
 				for (Bot bot : bots) {
 					ServerPlayer botPlayer = onlineBot(server, bot);
@@ -991,9 +1063,14 @@ public final class CannonSession {
 			}
 			if (selected != null) {
 				desiredByBot.put(bot.name, selected);
-			}
-				}
+					}
+					}
+					Map<UUID, List<Bot>> botsByTarget = new HashMap<>();
 					for (Bot bot : bots) {
+						ServerPlayer selected = desiredByBot.get(bot.name);
+						if (selected != null) botsByTarget.computeIfAbsent(selected.getUUID(), ignored -> new ArrayList<>()).add(bot);
+					}
+						for (Bot bot : bots) {
 						if (bot.personalTask != null || bot.returnToMainTeamPending) {
 							continue;
 						}
@@ -1011,40 +1088,58 @@ public final class CannonSession {
 					Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, commandSource.position());
 						CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.stopGoTo);
 					botFollowTargets.remove(bot.name);
-				}
-					if (newTarget != null) {
-						Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, commandSource.position());
-						vars.put("target", newTarget);
-						double destinationX = selectedTarget.getX();
-						double destinationY = selectedTarget.getY();
-						double destinationZ = selectedTarget.getZ();
-						if (order == Order.FORMATION && selectedTarget.getUUID().equals(ownerUuid)) {
-							Vec3 slot = formationPosition(selectedTarget, bot);
-							destinationX = slot.x;
-							destinationY = slot.y;
-							destinationZ = slot.z;
-						}
-						if (order == Order.RETREAT && !attack) {
-							ServerPlayer botPlayer = onlineBot(server, bot);
-							if (botPlayer != null) {
-								double dx = botPlayer.getX() - selectedTarget.getX();
-								double dz = botPlayer.getZ() - selectedTarget.getZ();
-								if (dx * dx + dz * dz < 0.0001) dx = 1.0;
-								double length = Math.sqrt(dx * dx + dz * dz);
-								destinationX = botPlayer.getX() + dx / length * 16.0;
-								destinationY = botPlayer.getY();
-								destinationZ = botPlayer.getZ() + dz / length * 16.0;
+					botGotoPositions.remove(bot.name);
+					}
+						if (newTarget != null) {
+							Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, commandSource.position());
+							vars.put("target", newTarget);
+							Vec3 destination = selectedTarget.position();
+							List<Bot> targetGroup = botsByTarget.getOrDefault(selectedTarget.getUUID(), List.of(bot));
+							if (selectedTarget.getUUID().equals(orderTargetUuid)
+								&& (order == Order.FOLLOW || order == Order.FORMATION)) {
+								destination = order == Order.FORMATION
+									? formationPosition(selectedTarget, bot, targetGroup)
+									: followingPosition(selectedTarget, bot, targetGroup);
+							} else if ((order == Order.APPROACH || order == Order.GUARD) && !attack) {
+								double radius = order == Order.APPROACH ? cfg.ringRadius
+									: Math.max(4.0, Math.min(10.0, targetGroup.size() * 0.4));
+								destination = circlePosition(selectedTarget, bot, targetGroup, radius);
 							}
-						}
-						vars.put("x", CommandRunner.coord(destinationX));
-						vars.put("y", CommandRunner.coord(destinationY));
-						vars.put("z", CommandRunner.coord(destinationZ));
-						int moveResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.goToPosition);
-					if (moveResult > 0) {
-						botFollowTargets.put(bot.name, newTarget);
-						} else {
-							NullCannon.LOG.warn("[NULL Cannon] goto position for {} -> {} returned {}", bot.name, newTarget, moveResult);
-						}
+							if (order == Order.RETREAT && !attack) {
+								ServerPlayer botPlayer = onlineBot(server, bot);
+								if (botPlayer != null) {
+									if (!selectedTarget.getUUID().equals(retreatDirectionTargets.get(bot.name))) {
+										Vec3 away = new Vec3(botPlayer.getX() - selectedTarget.getX(), 0.0,
+											botPlayer.getZ() - selectedTarget.getZ());
+										if (away.lengthSqr() < 1.0E-4) {
+											Vec3 look = selectedTarget.getLookAngle();
+											away = new Vec3(-look.x, 0.0, -look.z);
+										}
+										retreatDirections.put(bot.name, horizontalUnit(away, new Vec3(0.0, 0.0, 1.0)));
+										retreatDirectionTargets.put(bot.name, selectedTarget.getUUID());
+									}
+									Vec3 direction = retreatDirections.getOrDefault(bot.name, new Vec3(0.0, 0.0, 1.0));
+									destination = selectedTarget.position().add(direction.scale(16.0));
+								}
+							}
+							vars.put("x", CommandRunner.coord(destination.x));
+							vars.put("y", CommandRunner.coord(destination.y));
+							vars.put("z", CommandRunner.coord(destination.z));
+							Vec3 previousDestination = botGotoPositions.get(bot.name);
+							boolean targetChanged = oldFollowTarget == null || !oldFollowTarget.equalsIgnoreCase(newTarget);
+							boolean destinationChanged = previousDestination == null
+								|| destination.subtract(previousDestination).lengthSqr() >= 0.64;
+							boolean sendMove = targetChanged || destinationChanged;
+							int moveResult = 1;
+							if (sendMove) {
+								moveResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.goToPosition);
+								if (moveResult > 0) botGotoPositions.put(bot.name, destination);
+							}
+							if (moveResult > 0) {
+								botFollowTargets.put(bot.name, newTarget);
+							} else {
+								NullCannon.LOG.warn("[NULL Cannon] goto position for {} -> {} returned {}", bot.name, newTarget, moveResult);
+							}
 							// VexBot may accept an attack command during fake-player warmup
 							// without starting combat. Re-send it on every sync tick while
 							// the target remains selected instead of issuing it only once.
@@ -1222,20 +1317,31 @@ public final class CannonSession {
 		ServerLevel level = (ServerLevel) soldier.level();
 		Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, soldier.position());
 		vars.put("target", target.getName().getString());
-		vars.put("x", CommandRunner.coord(target.getX()));
-		vars.put("y", CommandRunner.coord(target.getY()));
-		vars.put("z", CommandRunner.coord(target.getZ()));
-		CommandRunner.run(server, level, soldier.position(), vars, cfg.commands.goToPosition);
+		Vec3 destination = target.position();
+		vars.put("x", CommandRunner.coord(destination.x));
+		vars.put("y", CommandRunner.coord(destination.y));
+		vars.put("z", CommandRunner.coord(destination.z));
+		Vec3 previousDestination = botGotoPositions.get(bot.name);
+		if (previousDestination == null || destination.subtract(previousDestination).lengthSqr() >= 0.64) {
+			if (CommandRunner.run(server, level, soldier.position(), vars, cfg.commands.goToPosition) > 0) {
+				botGotoPositions.put(bot.name, destination);
+			}
+		}
 		if (task.order == PersonalOrder.KILL) {
 			CommandRunner.run(server, level, soldier.position(), vars, cfg.commands.attack);
 		}
 	}
 
 	private void tickMineTask(MinecraftServer server, Bot bot, ServerPlayer soldier, PersonalTask task, long now) {
-		if (countItem(soldier, task.mineSpec.item) >= task.targetItemCount) {
+		if (task.mineUntilToolBreak && miningToolBroke(soldier, task)) {
+			clearPersonalTask(server, bot, bot.name + "'s mining tool broke; mining stopped.");
+			return;
+		}
+		if (!task.mineUntilToolBreak && countItem(soldier, task.mineSpec.item) >= task.targetItemCount) {
 			clearPersonalTask(server, bot, bot.name + " collected the requested " + task.mineSpec.displayName + " amount.");
 			return;
 		}
+		if (now < task.nextUpdateTick) return;
 		if (task.currentBlock != null) {
 			if (teamMineActive(task.mineTeam)) {
 				if (now - task.currentBlockStartedAt < 1200L) return;
@@ -1271,14 +1377,28 @@ public final class CannonSession {
 			if (startTeamMine(task, level, pos, now)) return;
 			claimedMineBlocks.remove(claim);
 		}
-		if (task.scanCursor >= task.scanVolume) {
-			if (task.scanPasses++ == 0) {
-				task.scanCursor = 0;
-				task.attemptedBlocks.clear();
-				return;
+			if (task.scanCursor >= task.scanVolume) {
+				if (task.scanPasses++ == 0) {
+					task.scanCursor = 0;
+					task.attemptedBlocks.clear();
+					return;
+				}
+				if (task.mineUntilToolBreak) {
+					task.scanCursor = 0;
+					task.scanPasses = 0;
+					task.scanInitialized = false;
+					task.attemptedBlocks.clear();
+					task.nextUpdateTick = now + 100L;
+					return;
+				}
+				clearPersonalTask(server, bot, "No matching " + task.mineSpec.displayName + " blocks were found in loaded chunks near " + bot.name + ". Move the soldier closer and retry.");
 			}
-			clearPersonalTask(server, bot, "No matching " + task.mineSpec.displayName + " blocks were found in loaded chunks near " + bot.name + ". Move the soldier closer and retry.");
 		}
+
+	private static boolean miningToolBroke(ServerPlayer soldier, PersonalTask task) {
+		if (task.mineToolSlot < 0 || task.mineToolSlot >= soldier.getInventory().getContainerSize()) return true;
+		ItemStack stack = soldier.getInventory().getItem(task.mineToolSlot);
+		return stack.isEmpty() || stack.getItem() != task.mineToolItem;
 	}
 
 	private boolean startTeamMine(PersonalTask task, ServerLevel level, BlockPos pos, long now) {
@@ -1347,6 +1467,9 @@ public final class CannonSession {
 		CommandRunner.run(server, level, player.position(), vars, cfg.commands.stopGoTo);
 		botAttackTargets.remove(bot.name);
 		botFollowTargets.remove(bot.name);
+		botGotoPositions.remove(bot.name);
+		retreatDirections.remove(bot.name);
+		retreatDirectionTargets.remove(bot.name);
 	}
 
 	private void clearPersonalTask(MinecraftServer server, Bot bot, String notice) {
@@ -1434,6 +1557,29 @@ public final class CannonSession {
 		}
 		return blocks.isEmpty() ? null : new MineSpec(item, blocks, name);
 	}
+
+	private static MiningTool findMiningTool(ServerPlayer soldier, MineSpec spec) {
+		List<String> toolSuffixes = new ArrayList<>();
+		for (Block block : spec.blocks) {
+			var state = block.defaultBlockState();
+			if (state.is(BlockTags.MINEABLE_WITH_PICKAXE)) toolSuffixes.add("_pickaxe");
+			else if (state.is(BlockTags.MINEABLE_WITH_SHOVEL)) toolSuffixes.add("_shovel");
+			else if (state.is(BlockTags.MINEABLE_WITH_AXE)) toolSuffixes.add("_axe");
+			else if (state.is(BlockTags.MINEABLE_WITH_HOE)) toolSuffixes.add("_hoe");
+		}
+		if (toolSuffixes.isEmpty()) toolSuffixes.addAll(List.of("_pickaxe", "_shovel", "_axe", "_hoe"));
+		Inventory inventory = soldier.getInventory();
+		for (String suffix : toolSuffixes) {
+			for (int slot = 0; slot < Math.min(4, inventory.getContainerSize()); slot++) {
+				ItemStack stack = inventory.getItem(slot);
+				if (stack.isEmpty()) continue;
+				Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+				if (id != null && id.getPath().endsWith(suffix)) return new MiningTool(slot, stack.getItem());
+			}
+		}
+		return null;
+	}
+
 	private static int countItem(ServerPlayer player, Item item) {
 		Inventory inventory = player.getInventory();
 		int total = 0;
@@ -1466,33 +1612,70 @@ public final class CannonSession {
 		};
 	}
 
-	/** Calculates a centered row slot behind the commander, with rows oriented to their look direction. */
-	private Vec3 formationPosition(ServerPlayer commander, Bot bot) {
-		int soldierIndex = 0;
-		int soldierCount = 0;
-		for (Bot candidate : bots) {
-			if (candidate.role == BotRole.SOLDIER) {
-				if (candidate == bot) soldierIndex = soldierCount;
-				soldierCount++;
-			}
+	private void resetTrackedMovement(ServerPlayer target) {
+		trackedMoveTargetUuid = target == null ? null : target.getUUID();
+		trackedMoveTargetDimension = target == null ? null : target.level().dimension();
+		lastTrackedMovePosition = target == null ? null : target.position();
+		trackedMoveDirection = target == null
+			? new Vec3(0.0, 0.0, 1.0)
+			: horizontalUnit(target.getLookAngle(), new Vec3(0.0, 0.0, 1.0));
+		trackedMoveStillSamples = 0;
+		trackedMoveIsMoving = false;
+	}
+
+	private void updateTrackedMovement(ServerPlayer target) {
+		if (lastTrackedMovePosition == null || !target.getUUID().equals(trackedMoveTargetUuid)
+			|| !target.level().dimension().equals(trackedMoveTargetDimension)) {
+			resetTrackedMovement(target);
+			return;
 		}
+		Vec3 current = target.position();
+		Vec3 delta = new Vec3(current.x - lastTrackedMovePosition.x, 0.0, current.z - lastTrackedMovePosition.z);
+		lastTrackedMovePosition = current;
+		if (delta.lengthSqr() >= 0.04) {
+			trackedMoveDirection = delta.normalize();
+			trackedMoveIsMoving = true;
+			trackedMoveStillSamples = 0;
+		} else if (trackedMoveIsMoving && ++trackedMoveStillSamples >= 3) {
+			trackedMoveIsMoving = false;
+			trackedMoveStillSamples = 0;
+		}
+	}
+
+	private static Vec3 horizontalUnit(Vec3 vector, Vec3 fallback) {
+		Vec3 horizontal = new Vec3(vector.x, 0.0, vector.z);
+		return horizontal.lengthSqr() < 1.0E-6 ? fallback.normalize() : horizontal.normalize();
+	}
+
+	private static Vec3 circlePosition(ServerPlayer center, Bot bot, List<Bot> group, double radius) {
+		int index = Math.max(0, group.indexOf(bot));
+		int count = Math.max(1, group.size());
+		double angle = -Math.PI / 2.0 + 2.0 * Math.PI * index / count;
+		return center.position().add(Math.cos(angle) * radius, 0.0, Math.sin(angle) * radius);
+	}
+
+	private Vec3 followingPosition(ServerPlayer target, Bot bot, List<Bot> group) {
+		if (!trackedMoveIsMoving) {
+			double radius = Math.max(3.5, Math.min(10.0, group.size() * 1.75 / (2.0 * Math.PI)));
+			return circlePosition(target, bot, group, radius);
+		}
+		int index = Math.max(0, group.indexOf(bot));
+		return target.position().add(trackedMoveDirection.scale(-(2.5 + index * 1.75)));
+	}
+
+	/** Maintains centered rows; heading follows actual travel and stays fixed while the commander is stopped. */
+	private Vec3 formationPosition(ServerPlayer commander, Bot bot, List<Bot> group) {
+		Vec3 forward = trackedMoveDirection;
+		Vec3 right = new Vec3(forward.z, 0.0, -forward.x);
+		if (bot.role == BotRole.COMMANDER) return commander.position().add(forward.scale(-2.75));
+		if (bot.role == BotRole.COLONEL) return commander.position().add(forward.scale(-5.0));
+		List<Bot> soldiers = group.stream().filter(candidate -> candidate.role == BotRole.SOLDIER).toList();
+		int soldierIndex = Math.max(0, soldiers.indexOf(bot));
+		int soldierCount = Math.max(1, soldiers.size());
 		int row = soldierIndex / formationWidth;
 		int column = soldierIndex % formationWidth;
 		int soldiersInRow = Math.min(formationWidth, Math.max(1, soldierCount - row * formationWidth));
 		double lateralOffset = (column - (soldiersInRow - 1) / 2.0) * 2.25;
-		Vec3 forward = new Vec3(commander.getLookAngle().x, 0.0, commander.getLookAngle().z);
-		if (forward.lengthSqr() < 1.0E-6) {
-			forward = new Vec3(0.0, 0.0, 1.0);
-		} else {
-			forward = forward.normalize();
-		}
-		Vec3 right = new Vec3(forward.z, 0.0, -forward.x);
-		if (bot.role == BotRole.COMMANDER) {
-			return commander.position().add(forward.scale(-2.75));
-		}
-		if (bot.role == BotRole.COLONEL) {
-			return commander.position().add(forward.scale(-5.0));
-		}
 		return commander.position()
 			.add(forward.scale(-(7.25 + row * 2.25)))
 			.add(right.scale(lateralOffset));
@@ -1915,12 +2098,18 @@ public final class CannonSession {
 	private record MineSpec(Item item, Set<Block> blocks, String displayName) {
 	}
 
+	private record MiningTool(int slot, Item item) {
+	}
+
 	private static final class PersonalTask {
 		final PersonalOrder order;
 		final UUID targetUuid;
 		final String targetName;
 		MineSpec mineSpec;
 		String mineTeam;
+		boolean mineUntilToolBreak;
+		int mineToolSlot = -1;
+		Item mineToolItem;
 		long nextUpdateTick;
 		int targetItemCount;
 		int scanMinX;

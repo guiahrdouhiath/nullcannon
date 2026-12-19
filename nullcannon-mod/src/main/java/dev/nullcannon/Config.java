@@ -180,19 +180,32 @@ public final class Config {
 						}
 						merged.addProperty("_movementCombatSetupMigrated", true);
 					}
-					if (!merged.has("_idleBehaviorMigrated")) {
-						if (userConfig != null) {
-							JsonObject mergedCommands = merged.getAsJsonObject("commands");
-							if (mergedCommands != null) {
+						if (!merged.has("_idleBehaviorMigrated")) {
+							if (userConfig != null) {
+								JsonObject mergedCommands = merged.getAsJsonObject("commands");
+								if (mergedCommands != null) {
 								appendMissingEntries(mergedCommands, "setup",
 									"vexbot team {team} settings ignorecreative true",
 									"vexbot team {team} settings wanderwhenidle true",
 									"vexbot team {team} settings pickuplot true");
 							}
 						}
-						merged.addProperty("_idleBehaviorMigrated", true);
-					}
-					if (!merged.has("_targetBotsFriendlyFireMigrated")) {
+							merged.addProperty("_idleBehaviorMigrated", true);
+						}
+						if (!merged.has("_slowRoamMigrated")) {
+							JsonObject mergedCommands = merged.getAsJsonObject("commands");
+							if (mergedCommands != null && mergedCommands.has("effects") && mergedCommands.get("effects").isJsonArray()) {
+								JsonArray effects = mergedCommands.getAsJsonArray("effects");
+								for (int i = 0; i < effects.size(); i++) {
+									if ("effect give {name} minecraft:speed 3600 1 true".equals(effects.get(i).getAsString())) {
+										effects.set(i, new com.google.gson.JsonPrimitive("effect give {name} minecraft:speed 3600 0 true"));
+									}
+								}
+							}
+							merged.addProperty("_slowRoamMigrated", true);
+							NullCannon.LOG.info("[NULL Cannon] migrated the default idle movement boost from Speed II to Speed I");
+						}
+						if (!merged.has("_targetBotsFriendlyFireMigrated")) {
 						JsonObject mergedCommands = merged.getAsJsonObject("commands");
 						if (mergedCommands != null) {
 							appendMissingEntries(mergedCommands, "setup", "vexbot settings targetbots false");
