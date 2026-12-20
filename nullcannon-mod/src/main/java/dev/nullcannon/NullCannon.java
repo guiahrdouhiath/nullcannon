@@ -47,7 +47,10 @@ public final class NullCannon implements ModInitializer {
 		// which works even when chat decorators or other chat mods block CHAT_MESSAGE. CommanderChat de-duplicates.
 		ServerMessageEvents.CHAT_MESSAGE.register((message, sender, type) ->
 			CommanderChat.onBroadcastChat(sender, message.signedContent()));
-		ServerLifecycleEvents.SERVER_STARTED.register(server -> Config.load());
+		ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+			Config.load();
+			CivilizationPackageStore.reload();
+		});
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> CannonManager.shutdown());
 		LOG.info("[NULL Cannon] loaded (server side only)");
 	}
@@ -168,7 +171,8 @@ public final class NullCannon implements ModInitializer {
 
 	private static int reload(CommandSourceStack source) {
 		Config.load();
-		source.sendSuccess(() -> Component.literal("[NULL Cannon] Config reloaded from config/nullcannon.json."), false);
+		CivilizationPackageStore.reload();
+		source.sendSuccess(() -> Component.literal("[NULL Cannon] Config and civilization manifests reloaded."), false);
 		return 1;
 	}
 }
