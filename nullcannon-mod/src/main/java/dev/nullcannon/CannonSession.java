@@ -1478,10 +1478,14 @@ public final class CannonSession {
 				}
 						if (newTarget != null) {
 							Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, commandSource.position());
-							vars.put("target", newTarget);
-							Vec3 destination = selectedTarget.position();
-							List<Bot> targetGroup = botsByTarget.getOrDefault(selectedTarget.getUUID(), List.of(bot));
-							if (selectedTarget.getUUID().equals(orderTargetUuid)
+								vars.put("target", newTarget);
+								Vec3 destination = selectedTarget.position();
+								List<Bot> targetGroup = botsByTarget.getOrDefault(selectedTarget.getUUID(), List.of(bot));
+								if (bot.superDivision == SuperDivision.ARTILLERY && attack) {
+									destination = standableFormationDestination(selectedTarget,
+										circlePosition(selectedTarget, bot, targetGroup, 24.0));
+								}
+								if (selectedTarget.getUUID().equals(orderTargetUuid)
 								&& (order == Order.FOLLOW || order == Order.FORMATION)) {
 									destination = order == Order.FORMATION
 										? formationPosition(selectedTarget, bot, targetGroup)
