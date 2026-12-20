@@ -32,6 +32,8 @@ public final class Config {
 		public int pearlCount = 25;
 		public int testPearlCount = 1;
 		public int superPearlCount = 25;
+		public int civilizationPearlCount = 50;
+		public int civilizationBuildBlocksPerTick = 24;
 		public double dropHeight = 50.0;
 			public double ringRadius = 35.0;
 		public double ringStartAngleDegrees = 0.0;
@@ -393,6 +395,10 @@ public final class Config {
 			if (testPearlCount < 1) testPearlCount = 1;
 			if (superPearlCount < 3) superPearlCount = 3;
 			if (superPearlCount > 200) superPearlCount = 200;
+			if (civilizationPearlCount < 50) civilizationPearlCount = 50;
+			if (civilizationPearlCount > 200) civilizationPearlCount = 200;
+			if (civilizationBuildBlocksPerTick < 1) civilizationBuildBlocksPerTick = 1;
+			if (civilizationBuildBlocksPerTick > 256) civilizationBuildBlocksPerTick = 256;
 		if (pearlMaxFlightTicks < 20) pearlMaxFlightTicks = 20;
 		if (spawnPerTick < 1) spawnPerTick = 1;
 		if (equipPerTick < 1) equipPerTick = 1;

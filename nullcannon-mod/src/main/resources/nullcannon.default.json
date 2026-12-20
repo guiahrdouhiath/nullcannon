@@ -10,6 +10,8 @@
   "pearlCount": 25,
   "testPearlCount": 1,
   "superPearlCount": 25,
+  "civilizationPearlCount": 50,
+  "civilizationBuildBlocksPerTick": 24,
   "dropHeight": 50.0,
   "ringRadius": 35.0,
   "ringStartAngleDegrees": 0.0,

@@ -93,6 +93,7 @@ public final class CannonSession {
 		private final boolean test;
 		private final boolean notView;
 		private final boolean superMode;
+		private final boolean civilizationMode;
 		private boolean notViewCharged;
 		private final long startedAt;
 	private Phase phase = Phase.ARMED;
@@ -138,6 +139,10 @@ public final class CannonSession {
 		private Boolean mainTeamBuildMovementEnabled;
 		private long nextIdleBuildWindowAt = Long.MIN_VALUE;
 		private long idleBuildWindowUntil;
+		private Vec3 civilizationAnchor;
+		private List<BuildPlacement> civilizationBuildPlan;
+		private int civilizationBuildCursor;
+		private long nextCivilizationBuildTick;
 		private long commanderSparCheckAt;
 		private long commanderSparReadyAt;
 		private Order order;
@@ -168,11 +173,16 @@ public final class CannonSession {
 		}
 
 		public CannonSession(UUID ownerUuid, String ownerName, boolean test, boolean notView, boolean superMode, long now) {
+			this(ownerUuid, ownerName, test, notView, superMode, false, now);
+		}
+
+		public CannonSession(UUID ownerUuid, String ownerName, boolean test, boolean notView, boolean superMode, boolean civilizationMode, long now) {
 			this.ownerUuid = ownerUuid;
 			this.ownerName = ownerName;
 			this.test = test;
 			this.notView = notView;
 			this.superMode = superMode;
+			this.civilizationMode = civilizationMode;
 			this.startedAt = now;
 		this.phaseSince = now;
 		this.order = Config.get().neutralUntilAttacked ? Order.NEUTRAL : Order.HUNT;
@@ -200,6 +210,10 @@ public final class CannonSession {
 
 		public boolean isSuper() {
 			return superMode;
+		}
+
+		public boolean isCivilization() {
+			return civilizationMode;
 		}
 
 	public int soldierCount() {
@@ -231,7 +245,8 @@ public final class CannonSession {
 							tickDestroyEveryone(server);
 							tickFoodForaging(server, now);
 						tickIdleWander(server, now);
-						tickCourierTasks(server, now);
+							tickCourierTasks(server, now);
+							if (civilizationMode) tickCivilizationConstruction(server, now);
 					if (phase == Phase.SPAWNING || phase == Phase.ACTIVE) {
 						tickControl(server, now);
 					}
@@ -450,7 +465,7 @@ public final class CannonSession {
 			used.add(bot.name);
 			}
 			BotRole role = nextRole();
-			SuperDivision division = superMode && role == BotRole.SOLDIER ? nextSuperDivision() : SuperDivision.NONE;
+				SuperDivision division = (superMode || civilizationMode) && role == BotRole.SOLDIER ? nextSuperDivision() : SuperDivision.NONE;
 			for (int attempt = 0; attempt < 3; attempt++) {
 			String name = switch (role) {
 				case COMMANDER -> NullNames.commanderName(server, used);
@@ -465,6 +480,9 @@ public final class CannonSession {
 				int result = CommandRunner.run(server, landing.level, landing.pos, vars, cfg.commands.spawn);
 				if (result > 0) {
 					bots.add(new Bot(name, role, division, now + cfg.botJoinTimeoutTicks));
+					if (civilizationMode && civilizationAnchor == null) {
+						civilizationAnchor = landing.pos;
+					}
 				NullCannon.LOG.info("[NULL Cannon] {} {} spawned at {} {} {}", role, name, landing.pos.x, landing.pos.y, landing.pos.z);
 				return true;
 			}
@@ -488,7 +506,7 @@ public final class CannonSession {
 					NullCannon.LOG.warn("[NULL Cannon] equip '{}' failed ({})", CommandRunner.apply(template, vars), r);
 				}
 			}
-			if (superMode && bot.role == BotRole.SOLDIER) {
+				if ((superMode || civilizationMode) && bot.role == BotRole.SOLDIER) {
 				List<String> specialGear = switch (bot.superDivision) {
 					case ARTILLERY -> cfg.commands.superArtilleryEquip;
 					case FLYER -> cfg.commands.superFlyerEquip;
@@ -512,7 +530,7 @@ public final class CannonSession {
 					NullCannon.LOG.warn("[NULL Cannon] {} equipment '{}' failed ({})", bot.role, CommandRunner.apply(template, vars), r);
 				}
 			}
-			if (superMode && bot.role == BotRole.COLONEL) {
+				if ((superMode || civilizationMode) && bot.role == BotRole.COLONEL) {
 				for (String template : cfg.commands.superColonelEquip) {
 					int r = CommandRunner.run(server, level, player.position(), vars, template);
 					if (r < 0) {
@@ -682,7 +700,7 @@ public final class CannonSession {
 		}
 
 		private int pearlCount(Config cfg) {
-			return test ? cfg.testPearlCount : (superMode ? cfg.superPearlCount : cfg.pearlCount);
+			return test ? cfg.testPearlCount : (civilizationMode ? cfg.civilizationPearlCount : (superMode ? cfg.superPearlCount : cfg.pearlCount));
 		}
 
 		public boolean handleNullSay(MinecraftServer server, String botName, String request) {
@@ -2022,28 +2040,124 @@ public final class CannonSession {
 		}
 	}
 
+		/** Builds the first settlement in small server-tick batches so construction cannot freeze the server. */
+		private void tickCivilizationConstruction(MinecraftServer server, long now) {
+			if (phase != Phase.ACTIVE || civilizationAnchor == null || now < nextCivilizationBuildTick) return;
+			ServerLevel level = null;
+			for (Bot bot : bots) {
+				ServerPlayer player = onlineBot(server, bot);
+				if (player != null && player.level() instanceof ServerLevel candidate
+					&& candidate.hasChunkAt(BlockPos.containing(civilizationAnchor))) {
+					level = candidate;
+					break;
+				}
+			}
+			if (level == null) {
+				nextCivilizationBuildTick = now + 40L;
+				return;
+			}
+			if (civilizationBuildPlan == null) {
+				civilizationBuildPlan = createCivilizationBuildPlan(civilizationAnchor);
+				civilizationBuildCursor = 0;
+			}
+			int budget = Config.get().civilizationBuildBlocksPerTick;
+			while (civilizationBuildCursor < civilizationBuildPlan.size() && budget-- > 0) {
+				BuildPlacement placement = civilizationBuildPlan.get(civilizationBuildCursor++);
+				if (level.hasChunkAt(placement.pos)) level.setBlock(placement.pos, placement.block.defaultBlockState(), 3);
+			}
+			nextCivilizationBuildTick = now + 1L;
+			if (civilizationBuildCursor == civilizationBuildPlan.size()) {
+				NullCannon.LOG.info("[NULL Cannon] civilization settlement completed for {}", ownerName);
+				nextCivilizationBuildTick = Long.MAX_VALUE;
+			}
+		}
+
+		private List<BuildPlacement> createCivilizationBuildPlan(Vec3 anchor) {
+			List<BuildPlacement> plan = new ArrayList<>();
+			BlockPos center = BlockPos.containing(anchor.x, anchor.y - 1.0, anchor.z);
+			Block stone = BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:stone_bricks"));
+			Block wood = BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:oak_planks"));
+			Block log = BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:oak_log"));
+			Block glass = BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:glass"));
+			Block roof = BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:stone_brick_slab"));
+			Block lantern = BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:lantern"));
+			addSquareBuilding(plan, center, 8, 7, stone, wood, log, glass, roof);
+			for (int i = 0; i < 8; i++) {
+				double angle = i * Math.PI / 4.0;
+				BlockPos house = center.offset((int) Math.round(Math.cos(angle) * 30.0), 0, (int) Math.round(Math.sin(angle) * 30.0));
+				addSquareBuilding(plan, house, 4, 4, wood, wood, log, glass, roof);
+			}
+			int wall = 52;
+			for (int x = -wall; x <= wall; x++) for (int y = 0; y < 5; y++) {
+				plan.add(new BuildPlacement(center.offset(x, y, -wall), stone));
+				plan.add(new BuildPlacement(center.offset(x, y, wall), stone));
+			}
+			for (int z = -wall; z <= wall; z++) for (int y = 0; y < 5; y++) {
+				plan.add(new BuildPlacement(center.offset(-wall, y, z), stone));
+				plan.add(new BuildPlacement(center.offset(wall, y, z), stone));
+			}
+			for (int x = -wall; x <= wall; x += 4) {
+				plan.add(new BuildPlacement(center.offset(x, 5, -wall), roof));
+				plan.add(new BuildPlacement(center.offset(x, 5, wall), roof));
+			}
+			for (int z = -wall; z <= wall; z += 4) {
+				plan.add(new BuildPlacement(center.offset(-wall, 5, z), roof));
+				plan.add(new BuildPlacement(center.offset(wall, 5, z), roof));
+			}
+			for (int x = -2; x <= 2; x++) for (int y = 0; y < 4; y++) {
+				plan.add(new BuildPlacement(center.offset(x, y, -wall), wood));
+				plan.add(new BuildPlacement(center.offset(x, y, wall), wood));
+			}
+			for (int x = -wall + 4; x <= wall - 4; x += 8) {
+				plan.add(new BuildPlacement(center.offset(x, 6, 0), lantern));
+			}
+			return plan;
+		}
+
+		private static void addSquareBuilding(List<BuildPlacement> plan, BlockPos base, int half, int height,
+			Block wall, Block floor, Block log, Block glass, Block roof) {
+			for (int x = -half; x <= half; x++) for (int z = -half; z <= half; z++) {
+				plan.add(new BuildPlacement(base.offset(x, 0, z), floor));
+				if (Math.abs(x) == half || Math.abs(z) == half) {
+					for (int y = 1; y <= height; y++) {
+						Block material = y == 2 ? glass : wall;
+						plan.add(new BuildPlacement(base.offset(x, y, z), material));
+					}
+				}
+			}
+			for (int x = -half; x <= half; x++) for (int z = -half; z <= half; z++) {
+				if (Math.abs(x) == half || Math.abs(z) == half) plan.add(new BuildPlacement(base.offset(x, height + 1, z), roof));
+			}
+			for (int y = 1; y <= height + 1; y++) {
+				plan.add(new BuildPlacement(base.offset(-half, y, -half), log));
+				plan.add(new BuildPlacement(base.offset(half, y, half), log));
+			}
+		}
+
 		/** Keeps idle soldiers moving on independent, long, irregular routes instead of short loops around the leader. */
 		private void tickIdleWander(MinecraftServer server, long now) {
 			if (phase != Phase.ACTIVE || (order != Order.NEUTRAL && order != Order.HUNT)) return;
 			ServerPlayer leader = owner(server);
-			if (leader == null || !(leader.level() instanceof ServerLevel leaderLevel)) return;
-			tickCommanderSparring(server, leaderLevel, now);
+			if (!civilizationMode && (leader == null || !(leader.level() instanceof ServerLevel))) return;
+			ServerLevel leaderLevel = leader == null ? null : (ServerLevel) leader.level();
+			if (leaderLevel != null) tickCommanderSparring(server, leaderLevel, now);
 			for (Bot bot : bots) {
 				if (bot.failed || !bot.equipped || bot.personalTask != null || bot.returnToMainTeamPending
 					|| bot.foodForaging || !bot.deliveryCargo.isEmpty() || botAttackTargets.containsKey(bot.name)
 					|| botFollowTargets.containsKey(bot.name)) continue;
 				ServerPlayer soldier = onlineBot(server, bot);
-				if (soldier == null || soldier.level() != leaderLevel) {
-					bot.idleWanderTarget = null;
-					continue;
-				}
+					if (soldier == null || (!civilizationMode && soldier.level() != leaderLevel)) {
+						bot.idleWanderTarget = null;
+						continue;
+					}
+					ServerLevel soldierLevel = (ServerLevel) soldier.level();
 				Entity lastHurt = soldier.getLastHurtMob();
 				boolean recentCombat = lastHurt != null && lastHurt.isAlive() && soldier.distanceToSqr(lastHurt) < 1024.0;
 				if (hasNearbyHostileMob(bot, soldier, now) || recentCombat) {
 					if (!bot.idleCombatYield) {
 						if (bot.idleWanderTarget != null) {
-							Map<String, String> stopVars = baseVars(Config.get(), ownerName, bot.name, leaderLevel, soldier.position());
-							CommandRunner.run(server, leaderLevel, soldier.position(), stopVars, Config.get().commands.stopGoTo);
+								Map<String, String> stopVars = baseVars(Config.get(), ownerName, bot.name, soldierLevel, soldier.position());
+								CommandRunner.run(server, soldierLevel, soldier.position(), stopVars, Config.get().commands.stopGoTo);
 						}
 						bot.idleWanderPreviousTarget = bot.idleWanderTarget;
 						bot.idleWanderDirection = null;
@@ -2061,8 +2175,9 @@ public final class CannonSession {
 
 			if (bot.idleWanderTarget != null) {
 				boolean arrived = soldier.position().distanceToSqr(bot.idleWanderTarget) <= 4.0;
-				boolean outsideRoamingArea = bot.idleWanderTarget.distanceToSqr(leader.position())
-					> (IDLE_WANDER_RADIUS + 8.0) * (IDLE_WANDER_RADIUS + 8.0);
+					boolean outsideRoamingArea = !civilizationMode && leader != null
+						&& bot.idleWanderTarget.distanceToSqr(leader.position())
+						> (IDLE_WANDER_RADIUS + 8.0) * (IDLE_WANDER_RADIUS + 8.0);
 				if (arrived || outsideRoamingArea) {
 					bot.idleWanderPreviousTarget = bot.idleWanderTarget;
 					bot.idleWanderTarget = null;
@@ -2081,18 +2196,18 @@ public final class CannonSession {
 			bot.idleWanderLastPosition = soldier.position();
 			if (bot.idleWanderTarget != null) continue;
 
-			Vec3 destination = chooseIdleWanderTarget(leaderLevel, leader, soldier, bot);
+				Vec3 destination = chooseIdleWanderTarget(soldierLevel, leader, soldier, bot);
 			if (destination == null) {
-				Map<String, String> stopVars = baseVars(Config.get(), ownerName, bot.name, leaderLevel, soldier.position());
-				CommandRunner.run(server, leaderLevel, soldier.position(), stopVars, Config.get().commands.stopGoTo);
+					Map<String, String> stopVars = baseVars(Config.get(), ownerName, bot.name, soldierLevel, soldier.position());
+					CommandRunner.run(server, soldierLevel, soldier.position(), stopVars, Config.get().commands.stopGoTo);
 				bot.idleWanderNextCheckTick = now + 100L;
 				continue;
 			}
-			Map<String, String> vars = baseVars(Config.get(), ownerName, bot.name, leaderLevel, soldier.position());
+			Map<String, String> vars = baseVars(Config.get(), ownerName, bot.name, soldierLevel, soldier.position());
 			vars.put("x", CommandRunner.coord(destination.x));
 			vars.put("y", CommandRunner.coord(destination.y));
 			vars.put("z", CommandRunner.coord(destination.z));
-			int result = CommandRunner.run(server, leaderLevel, soldier.position(), vars, Config.get().commands.goToPosition);
+				int result = CommandRunner.run(server, soldierLevel, soldier.position(), vars, Config.get().commands.goToPosition);
 			if (result > 0) {
 				bot.idleWanderTarget = destination;
 				bot.idleWanderNoProgressTicks = 0;
@@ -2120,9 +2235,10 @@ public final class CannonSession {
 				double hop = random.nextDouble(IDLE_WANDER_MIN_HOP, IDLE_WANDER_MAX_HOP);
 				double x = soldier.getX() + Math.cos(angle) * hop;
 				double z = soldier.getZ() + Math.sin(angle) * hop;
-				double fromLeaderX = x - leader.getX();
-				double fromLeaderZ = z - leader.getZ();
-				if (fromLeaderX * fromLeaderX + fromLeaderZ * fromLeaderZ > IDLE_WANDER_RADIUS * IDLE_WANDER_RADIUS) {
+				double fromLeaderX = leader == null ? 0.0 : x - leader.getX();
+				double fromLeaderZ = leader == null ? 0.0 : z - leader.getZ();
+				if (!civilizationMode && leader != null
+					&& fromLeaderX * fromLeaderX + fromLeaderZ * fromLeaderZ > IDLE_WANDER_RADIUS * IDLE_WANDER_RADIUS) {
 					double towardLeader = Math.atan2(leader.getZ() - soldier.getZ(), leader.getX() - soldier.getX());
 					angle = towardLeader + random.nextDouble(-Math.PI / 3.0, Math.PI / 3.0);
 					x = soldier.getX() + Math.cos(angle) * hop;
@@ -2142,7 +2258,8 @@ public final class CannonSession {
 				if (!WorldUtil.isSafeDryStandingPosition(level, candidate)
 					|| !WorldUtil.isDryIdleRoute(level, soldier.position(), candidate)) continue;
 				if (candidate.distanceToSqr(soldier.position()) < IDLE_WANDER_MIN_HOP * IDLE_WANDER_MIN_HOP * 0.64) continue;
-				if (candidate.distanceToSqr(leader.position()) > IDLE_WANDER_RADIUS * IDLE_WANDER_RADIUS) continue;
+				if (!civilizationMode && leader != null
+					&& candidate.distanceToSqr(leader.position()) > IDLE_WANDER_RADIUS * IDLE_WANDER_RADIUS) continue;
 				if (fallback == null) fallback = candidate;
 				if (bot.idleWanderPreviousTarget != null
 					&& candidate.distanceToSqr(bot.idleWanderPreviousTarget) < IDLE_WANDER_MIN_HOP * IDLE_WANDER_MIN_HOP) continue;
@@ -3230,6 +3347,9 @@ public final class CannonSession {
 	}
 
 	private record MiningTool(int slot, Item item) {
+	}
+
+	private record BuildPlacement(BlockPos pos, Block block) {
 	}
 
 	private static final class PersonalTask {

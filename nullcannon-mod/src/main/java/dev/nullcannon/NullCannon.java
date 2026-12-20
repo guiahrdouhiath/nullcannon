@@ -65,7 +65,8 @@ public final class NullCannon implements ModInitializer {
 					.then(Commands.literal("give")
 						.executes(ctx -> give(ctx.getSource(), false, false, false))
 						.then(Commands.literal("notview").executes(ctx -> give(ctx.getSource(), false, true, false)))
-						.then(Commands.literal("super").executes(ctx -> give(ctx.getSource(), false, false, true))))
+						.then(Commands.literal("super").executes(ctx -> give(ctx.getSource(), false, false, true)))
+						.then(Commands.literal("civilization").executes(ctx -> give(ctx.getSource(), false, false, false, true))))
 				.then(Commands.literal("test").executes(ctx -> give(ctx.getSource(), true)))
 			.then(Commands.literal("stop").executes(ctx -> stop(ctx.getSource())))
 			.then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
@@ -83,6 +84,10 @@ public final class NullCannon implements ModInitializer {
 		}
 
 		private static int give(CommandSourceStack source, boolean test, boolean notView, boolean superMode) {
+			return give(source, test, notView, superMode, false);
+		}
+
+		private static int give(CommandSourceStack source, boolean test, boolean notView, boolean superMode, boolean civilizationMode) {
 		ServerPlayer player = source.getPlayer();
 		if (player == null) {
 			source.sendFailure(Component.literal("Only a player can receive the NULL rod and totem."));
@@ -116,12 +121,14 @@ public final class NullCannon implements ModInitializer {
 		}
 		inv.add(NullItems.createRod(owner));
 		inv.add(NullItems.createTotem(owner));
-			CannonSession session = new CannonSession(owner, player.getName().getString(), test, notView, superMode, server.getTickCount());
+			CannonSession session = new CannonSession(owner, player.getName().getString(), test, notView, superMode, civilizationMode, server.getTickCount());
 		CannonManager.put(session);
 		LOG.info("[NULL Cannon] {} received the rod and totem (test={}, replaced {} old items)", session.ownerName(), test, removed);
 		Config cfg = Config.get();
-			int n = test ? cfg.testPearlCount : (superMode ? cfg.superPearlCount : cfg.pearlCount);
-			String modeNotice = superMode
+			int n = test ? cfg.testPearlCount : (civilizationMode ? cfg.civilizationPearlCount : (superMode ? cfg.superPearlCount : cfg.pearlCount));
+			String modeNotice = civilizationMode
+				? " Civilization NULL: 50 autonomous soldiers with the full Super NULL kit will build a settlement; only the leader's control totem ends the session."
+				: superMode
 				? " Super NULL: 8 surface, 7 artillery and 8 flying soldiers, plus Commander and Colonel."
 				: notView
 				? " Invisible NULL mode: soldiers stay unarmored and invisible until 'нулл заряжай'."
