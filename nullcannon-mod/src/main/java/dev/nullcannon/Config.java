@@ -62,6 +62,7 @@ public final class Config {
 
 	public Retreat retreat = new Retreat();
 	public Commands commands = new Commands();
+	public Civilization civilization = new Civilization();
 
 	public static final class Retreat {
 		public String dimension = "minecraft:overworld";
@@ -106,6 +107,30 @@ public final class Config {
 		public String teleport = "execute in {dim} run tp {name} {x} {y} {z}";
 		public String remove = "vexbot kill {name}";
 		public String done = "execute as {owner} run msg @s done";
+	}
+
+	/** Version 2 civilization guardrails; the legacy plan remains enabled until the importer is ready. */
+	public static final class Civilization {
+		public boolean legacyPlanEnabled = true;
+		public String terrainModeDefault = "adopt";
+		public int maxActiveWorkPackages = 1;
+		public int maxWorkPackageBlocks = 250000;
+		public int maxBlocksPerTick = 256;
+		public int maxTerrainChangePerWorkPackage = 500000;
+		public int maxTotalTerrainChange = 5000000;
+		public int maxFoundationDepth = 24;
+		public int searchRadius = 128;
+		public int maxSiteSlopeBlocks = 48;
+		public boolean protectPlayerBuilds = true;
+		public boolean protectLiquids = true;
+		public boolean rollbackEnabled = true;
+		public int rollbackMaxBlocks = 2000000;
+		public double tickBudgetMs = 5.0;
+		public int lagPauseTicks = 40;
+		public int retryMaxAttempts = 3;
+		public int retryBackoffTicks = 100;
+		public String unknownBlockPolicy = "SUBSTITUTE";
+		public String licenseGate = "approved_only";
 	}
 
 	private Config() {
@@ -409,8 +434,27 @@ public final class Config {
 			if (lootSweepRadius < 1) lootSweepRadius = 1;
 			if (targetVisibilityRange < 1.0) targetVisibilityRange = 1.0;
 			if (targetVisibilityRange > 256.0) targetVisibilityRange = 256.0;
-		if (retreat == null) retreat = new Retreat();
-		if (retreat.dimension == null || retreat.dimension.isBlank()) retreat.dimension = "minecraft:overworld";
+			if (retreat == null) retreat = new Retreat();
+			if (retreat.dimension == null || retreat.dimension.isBlank()) retreat.dimension = "minecraft:overworld";
+			if (civilization == null) civilization = new Civilization();
+			if (civilization.terrainModeDefault == null || civilization.terrainModeDefault.isBlank()) civilization.terrainModeDefault = "adopt";
+			civilization.terrainModeDefault = civilization.terrainModeDefault.toLowerCase(java.util.Locale.ROOT);
+			if (!civilization.terrainModeDefault.equals("adopt") && !civilization.terrainModeDefault.equals("terrace") && !civilization.terrainModeDefault.equals("level")) civilization.terrainModeDefault = "adopt";
+			if (civilization.maxActiveWorkPackages < 1) civilization.maxActiveWorkPackages = 1;
+			if (civilization.maxActiveWorkPackages > 4) civilization.maxActiveWorkPackages = 4;
+			if (civilization.maxWorkPackageBlocks < 1024) civilization.maxWorkPackageBlocks = 1024;
+			if (civilization.maxBlocksPerTick < 1) civilization.maxBlocksPerTick = 1;
+			if (civilization.maxBlocksPerTick > 4096) civilization.maxBlocksPerTick = 4096;
+			if (civilization.maxTerrainChangePerWorkPackage < 0) civilization.maxTerrainChangePerWorkPackage = 0;
+			if (civilization.maxTotalTerrainChange < 0) civilization.maxTotalTerrainChange = 0;
+			if (civilization.maxFoundationDepth < 0) civilization.maxFoundationDepth = 0;
+			if (civilization.searchRadius < 16) civilization.searchRadius = 16;
+			if (civilization.maxSiteSlopeBlocks < 1) civilization.maxSiteSlopeBlocks = 1;
+			if (civilization.rollbackMaxBlocks < 0) civilization.rollbackMaxBlocks = 0;
+			if (civilization.tickBudgetMs <= 0.0) civilization.tickBudgetMs = 5.0;
+			if (civilization.lagPauseTicks < 1) civilization.lagPauseTicks = 1;
+			if (civilization.retryMaxAttempts < 1) civilization.retryMaxAttempts = 1;
+			if (civilization.retryBackoffTicks < 1) civilization.retryBackoffTicks = 1;
 			if (commands == null) commands = new Commands();
 			if (commands.vexbotRoot == null || commands.vexbotRoot.isBlank()) commands.vexbotRoot = "vexbot";
 			if (commands.teamPlayStyle == null || commands.teamPlayStyle.isBlank()) commands.teamPlayStyle = "vexbot teamplaystyle {team} aggressive";

@@ -78,3 +78,59 @@
 ## NULL-тематическая реколоризация
 
 По запросу владельца шаблоны recolor-ятся под самих NULL: основная палитра использует blackstone, polished blackstone bricks, deepslate, basalt и polished basalt; белые акценты — quartz/white stained glass; демонические акценты — crimson wood family, nether bricks, nether wart blocks и soul lanterns/soul campfires. Красные banners/carpets остаются редкими акцентами, а не основной палитрой. При такой обработке меняются только состояния блоков в готовом NBT; геометрия, скатные крыши, интерьеры и terrain-aware размещение сохраняются.
+
+## Новая проверка NULL-тематических кандидатов
+
+### Кандидат 6 — PlanetMinecraft `Demon of the Abyss`
+
+- Страница и автор: https://www.planetminecraft.com/project/demon-of-the-abyss/ — FatPat666; на странице есть прямой download schematic и галерея из четырёх screenshots.
+- Визуальная/материальная проверка: это крупное демоническое здание с преобладанием `blackstone` (15,775), `black wool` (8,485), deepslate tiles/bricks, obsidian и basalt; присутствуют красные/фиолетовые акценты. По screenshots это объёмная форма с полноценной верхней геометрией, а не плоский фасад.
+- Формат: downloadable schematic; страница публикует material list, но точные размеры в извлечённой странице не указаны и должны быть получены при скачивании/конвертации.
+- Лицензия: **CC BY 4.0**. Страница явно разрешает share и adapt, в том числе коммерчески, при attribution, ссылке на лицензию и указании изменений.
+- Важная оговорка provenance: страница указывает `Added Credit Insane_Membrane From Sketchfab` и помечает работу как transformative (изменённая палитра/размер). Перед встраиванием нужно сохранить attribution обоих источников и проверить, что исходная Sketchfab-модель также допускает такой способ перераспределения. До этой проверки файл не вкладывать в jar.
+- Статус: **лучший визуальный кандидат, условно разрешённый**; требует проверки upstream Sketchfab и технической проверки размеров/крыши после импорта.
+
+### Кандидат 7 — PlanetMinecraft `Steampunk House`
+
+- Страница и автор: https://www.planetminecraft.com/project/steampunk-house-6946388/ — FatPat666; есть schematic download и галерея screenshots.
+- Визуальная/материальная проверка: крупный чёрно-серый дом/крепостной steampunk-комплекс с большим количеством `black concrete` (9,472), `black terracotta` (7,015), `blackstone`, deepslate tiles/bricks, basalt, obsidian и серо-белых акцентов. По галерее видны полноценные крыши/верхние объёмы и пригодная для NULL цивилизации вертикальная композиция.
+- Формат: downloadable schematic; точные габариты в извлечённом тексте не указаны и должны быть измерены после скачивания.
+- Лицензия: **CC BY 4.0**, с явным разрешением копировать/распространять и адаптировать, включая коммерческое использование, при attribution и ссылке на лицензию.
+- Provenance: страница указывает `Added Credit -X-ScornGames From Sketchfab` и описывает изменения палитры/размера через objtoschematic.com/editor. Поэтому, как и для Demon of the Abyss, нужно проверить upstream Sketchfab attribution/permissions до включения бинарного schematic в MIT-мод.
+- Статус: **условно разрешённый кандидат для большого дома/центрального корпуса**, не встраивать до проверки upstream provenance.
+
+### Кандидат 8 — PlanetMinecraft `Dark Gothic Castle`
+
+- Страница: https://www.planetminecraft.com/project/dark-gothic-castle/ — автор Krevelir; опубликована галерея из нескольких screenshots.
+- Визуальная проверка: прямо описан как небольшой жилой замок с несколькими этажами, залами и шпилями; построен в основном из blackstone и red nether bricks, на холме из obsidian среди лавы. Это наиболее точное совпадение с black/demon/Nether-тематикой и требованием полноценных крыш/шпилей.
+- Формат/скачивание: на проверенной странице не найден прямой schematic download; в описании нет явной лицензии и разрешения на redistribution.
+- Статус: **не встраивать**. Сохраняется только как визуальный референс, пока автор отдельно не даст письменное разрешение или не опубликует ясную совместимую лицензию.
+
+### Кандидат 9 — PlanetMinecraft `Blackspire Gothic Manor`
+
+- Страница: https://www.planetminecraft.com/project/blackspire-gothic-manor-download/ — автор MrLionUS; есть два screenshots.
+- Визуальная проверка: вертикальный gothic manor/stronghold с чёрным камнем, подвесными платформами и башенной силуэтикой; подходит по NULL-атмосфере и имеет верхнюю геометрию/крыши.
+- Формат/доступ: download ведёт на сторонний Patreon mirror; страница описывает его как exclusive for supporters. Ясной открытой лицензии CC/MIT и разрешения на redistributing внутри jar нет.
+- Статус: **исключить**: платный/закрытый источник, несмотря на подходящий screenshot.
+
+### Исключённые конкретные `Blackstone Gothic Cathedral`
+
+- `https://www.minecraft-schematics.com/schematic/30573/` (`Blackstone Gothic Cathedral`) помечен как **non-free**, скачивание доступно через Patreon.
+- `https://www.minecraft-schematics.com/schematic/31489/` (`Blackstone Gothic Cathedral Original`, WitherLeo) также помечен как **non-free** и требует payment/subscription.
+- `https://schematics.9minecraft.net/schematic/blackstone-home-design/` визуально и технически интересен: 1,341 блок, 11 × 15 × 17, polished blackstone/blackstone, black stained glass, crimson doors и nether-themed details; однако страница не показывает ясную лицензию автора или право на redistribution в стороннем моде. **Не встраивать**.
+
+## Решение по следующему импорту
+
+Из новых страниц только `Demon of the Abyss` и `Steampunk House` имеют на самой странице лицензию CC BY 4.0 и прямой schematic download. Однако обе страницы указывают внешний Sketchfab source/credit и преобразование чужого исходника; поэтому перед упаковкой нужно получить/проверить лицензию upstream. `Dark Gothic Castle` оставляется визуальным референсом без импорта, а платные/неясные источники исключаются. Простая реколоризация старых craftmatic-шаблонов не считается заменой этих кандидатов.
+
+## Вторая волна визуального поиска после отклонения первых вариантов
+
+Пользователь отклонил предыдущие `Demon of the Abyss` и `Steampunk House` как неподходящие по внешнему виду. В новой выдаче были просмотрены следующие более мрачные варианты:
+
+- `Astaroth. The Demonic Castle`: https://www.planetminecraft.com/project/astaroth-the-demonic-castle/ — сильный демонический замок, прямой schematic download, автор Oskeyarr, attribution XANT. Визуально ближе к требуемой адской цитадели, но на странице нет открытой лицензии или разрешения на включение файла в сторонний jar. **Только референс, не импортировать**.
+- `Creepy Blackstone Castle | Halloween Edition`: https://www.planetminecraft.com/project/creepy-blackstone-castle-halloween-edition/ — полноценный чёрный замок с декорациями и крышей, доступен world download. Страница прямо говорит `Do not publish our maps with a download on another site without permission`. **Исключить**.
+- `Huge Sinister Castle Made Of Black Stone`: https://www.planetminecraft.com/project/huge-sinister-castle-made-of-black-stone/ — визуально подходящая огромная чёрная крепость, заявлены `.litematic` и `.schematic`, есть screenshots. Лицензия не указана, download ведёт на Google Drive; **не импортировать без письменного разрешения автора tempis335**.
+- `Blackstone castle`: https://www.planetminecraft.com/project/blackstone-castle-6010966/ — есть screenshots и schematic mirror, но автор пишет, что дизайн принадлежит STEVLER, а открытой лицензии/права на redistribution нет. **Исключить до разрешения обоих правообладателей**.
+- `Demon Castle`: https://www.planetminecraft.com/project/demon-castle-5208866/ — сильный визуальный демон-замок и галерея, но автор не предоставляет download и в комментариях отвечает, что скачать нельзя. **Только референс**.
+
+Итог второй волны: визуально наиболее близки `Astaroth`, `Creepy Blackstone Castle` и `Huge Sinister Castle`, но ни один нельзя легально положить в jar на основании текущих страниц. Следующий поиск должен идти не по агрегаторам schematics, а по исходным репозиториям/проектам с явной лицензией или по авторам, готовым письменно разрешить redistribution.
