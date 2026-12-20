@@ -74,3 +74,7 @@
 - Для Tectonic/Terralith не использовать один `anchor.y + offset`. Разрешённые стратегии: найти подходящую площадку в радиусе, либо строить ступенчатый foundation/terrace по колонкам; большие срезы/засыпки не выполнять без явного приказа.
 - Материалы должны идти через storage/stockpile и действия нуллов: gather/smelt/craft/deliver/build. Нельзя заменять это прямым `setBlock` для всех блоков.
 - Автоматическое начало строительства после `/nullcannon give civilization` запрещено. Только приказ лидера `нулл здесь строим цивилизацию` (и английский эквивалент) переводит сессию в ordered state.
+
+## NULL-тематическая реколоризация
+
+По запросу владельца шаблоны recolor-ятся под самих NULL: основная палитра использует blackstone, polished blackstone bricks, deepslate, basalt и polished basalt; белые акценты — quartz/white stained glass; демонические акценты — crimson wood family, nether bricks, nether wart blocks и soul lanterns/soul campfires. Красные banners/carpets остаются редкими акцентами, а не основной палитрой. При такой обработке меняются только состояния блоков в готовом NBT; геометрия, скатные крыши, интерьеры и terrain-aware размещение сохраняются.
