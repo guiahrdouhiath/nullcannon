@@ -176,10 +176,30 @@ public final class Config {
 									appendMissingEntries(mergedCommands, "colonelEquip",
 										"item replace entity {name} armor.chest with minecraft:netherite_chestplate[minecraft:trim={material:\"minecraft:quartz\",pattern:\"minecraft:silence\"},minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1");
 								}
-								merged.addProperty("_officerTrimEquipmentMigrated", true);
-								NullCannon.LOG.info("[NULL Cannon] migrated Commander/Colonel chestplate templates to Silence trim with quartz material");
-							}
-							if (!merged.has("_movementCombatSetupMigrated")) {
+									merged.addProperty("_officerTrimEquipmentMigrated", true);
+									NullCannon.LOG.info("[NULL Cannon] migrated Commander/Colonel chestplate templates to Silence trim with quartz material");
+								}
+								if (!merged.has("_commanderTrimmedChestplateWithInventoryElytraMigrated")) {
+									JsonObject mergedCommands = merged.getAsJsonObject("commands");
+									if (mergedCommands != null && mergedCommands.has("commanderEquip")
+										&& mergedCommands.get("commanderEquip").isJsonArray()) {
+										JsonArray commanderEquip = mergedCommands.getAsJsonArray("commanderEquip");
+										String trimmedChestplate = "item replace entity {name} armor.chest with minecraft:netherite_chestplate[minecraft:trim={material:\"minecraft:quartz\",pattern:\"minecraft:silence\"},minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1";
+										String inventoryElytra = "item replace entity {name} inventory.13 with minecraft:elytra[minecraft:enchantments={\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1";
+										for (int i = commanderEquip.size() - 1; i >= 0; i--) {
+											String command = commanderEquip.get(i).getAsString();
+											if (command.contains(" armor.chest with minecraft:elytra")
+												|| command.contains(" inventory.13 with minecraft:netherite_chestplate")) {
+												commanderEquip.remove(i);
+											}
+										}
+										if (!commanderEquip.contains(new com.google.gson.JsonPrimitive(trimmedChestplate))) commanderEquip.add(trimmedChestplate);
+										if (!commanderEquip.contains(new com.google.gson.JsonPrimitive(inventoryElytra))) commanderEquip.add(inventoryElytra);
+									}
+									merged.addProperty("_commanderTrimmedChestplateWithInventoryElytraMigrated", true);
+									NullCannon.LOG.info("[NULL Cannon] migrated Commander to wear the trimmed chestplate and carry elytra in inventory");
+								}
+								if (!merged.has("_movementCombatSetupMigrated")) {
 						if (userConfig != null) {
 							JsonObject mergedCommands = merged.getAsJsonObject("commands");
 							if (mergedCommands != null) {
