@@ -77,6 +77,9 @@ public final class CannonSession {
 	private static final int MINE_SCAN_BUDGET_PER_TICK = 1024;
 	private static final int MINE_HORIZONTAL_RADIUS = 16;
 	private static final int MINE_VERTICAL_RADIUS = 32;
+	/** TeamMine needs room to approach multiple matching blocks instead of receiving a 1x1x1 job. */
+	private static final int MINE_JOB_HORIZONTAL_RADIUS = 12;
+	private static final int MINE_JOB_VERTICAL_RADIUS = 8;
 	private static final int DEATH_LOOT_TTL_TICKS = 6000;
 		private static final int MAX_DEATH_LOOT_RECORDS = 32;
 		private static final int IDLE_WANDER_CHECK_TICKS = 10;
@@ -2355,8 +2358,16 @@ public final class CannonSession {
 			Method start = teamMine.getMethod("startFiltered", String.class, ServerLevel.class, BlockPos.class,
 				BlockPos.class, BiPredicate.class);
 			BiPredicate<ServerLevel, BlockPos> filter = (candidateLevel, candidatePos) ->
-				candidatePos.equals(pos) && task.mineSpec.blocks.contains(candidateLevel.getBlockState(candidatePos).getBlock());
-			Object job = start.invoke(null, task.mineTeam, level, pos, pos, filter);
+				task.mineSpec.blocks.contains(candidateLevel.getBlockState(candidatePos).getBlock());
+			BlockPos min = new BlockPos(
+				pos.getX() - MINE_JOB_HORIZONTAL_RADIUS,
+				Math.max(level.getMinY(), pos.getY() - MINE_JOB_VERTICAL_RADIUS),
+				pos.getZ() - MINE_JOB_HORIZONTAL_RADIUS);
+			BlockPos max = new BlockPos(
+				pos.getX() + MINE_JOB_HORIZONTAL_RADIUS,
+				Math.min(level.getMaxY() - 1, pos.getY() + MINE_JOB_VERTICAL_RADIUS),
+				pos.getZ() + MINE_JOB_HORIZONTAL_RADIUS);
+			Object job = start.invoke(null, task.mineTeam, level, min, max, filter);
 			if (job == null) return false;
 			task.currentBlock = pos;
 			task.currentBlockDimension = level.dimension();
