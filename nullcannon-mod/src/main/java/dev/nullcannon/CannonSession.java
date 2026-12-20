@@ -490,7 +490,7 @@ public final class CannonSession {
 				commanderMessage(server, "Wait until the army is fully deployed before sending /nullsay.");
 				return true;
 			}
-			Bot bot = bots.stream().filter(candidate -> candidate.name.equalsIgnoreCase(botName)).findFirst().orElse(null);
+			Bot bot = bots.stream().filter(candidate -> CommandAliases.namesMatch(candidate.name, botName)).findFirst().orElse(null);
 			if (bot != null && bot.returnToMainTeamPending) {
 				commanderMessage(server, bot.name + " is still being returned to the main team; retry this request shortly.");
 				return true;
@@ -499,18 +499,18 @@ public final class CannonSession {
 			commanderMessage(server, "Soldier '" + botName + "' is not currently available in your army.");
 			return true;
 		}
-		List<String> tokens = CommanderChat.tokenize(request == null ? "" : request.strip());
-		if (tokens.size() < 2) {
-			commanderMessage(server, "Use /nullsay <soldier> <kill|find|mine> <target or item> [amount].");
-			return true;
-		}
-		String verb = tokens.get(0).toLowerCase(java.util.Locale.ROOT);
-		boolean kill = verb.equals("убить") || verb.equals("убей") || verb.equals("убейте") || verb.equals("kill");
-		boolean find = verb.equals("найти") || verb.equals("найди") || verb.equals("ищи") || verb.equals("find");
-		boolean mine = verb.equals("накопать") || verb.equals("добыть") || verb.equals("mine") || verb.equals("dig");
-		if (kill || find) {
-			String targetName = String.join(" ", tokens.subList(1, tokens.size()));
-			ServerPlayer target = server.getPlayerList().getPlayerByName(targetName);
+			List<String> tokens = CommanderChat.tokenize(request == null ? "" : request.strip());
+			if (tokens.size() < 2) {
+				commanderMessage(server, "Use /nullsay <soldier> <kill|find|mine/dig/chop> <target or item> [amount].");
+				return true;
+			}
+			String verb = tokens.get(0).toLowerCase(java.util.Locale.ROOT);
+			int miningVerbStart = CommandAliases.findMiningVerbStart(tokens);
+			boolean kill = Set.of("убить", "убей", "убейте", "уничтожь", "уничтожьте", "атакуй", "атакуйте", "kill", "attack", "eliminate").contains(verb);
+			boolean find = Set.of("найти", "найди", "найдите", "ищи", "ищите", "отыщи", "отыщите", "find", "locate", "search").contains(verb);
+			if (kill || find) {
+				String targetName = String.join(" ", tokens.subList(1, tokens.size()));
+				ServerPlayer target = findOnlinePlayer(server, targetName);
 			if (target == null || !target.isAlive()) {
 				commanderMessage(server, "Target player '" + targetName + "' is not online and alive.");
 				return true;
@@ -536,47 +536,68 @@ public final class CannonSession {
 			commanderMessage(server, bot.name + " received the order to " + (kill ? "kill " : "find ") + target.getName().getString() + ".");
 			return true;
 		}
-		if (mine) {
-			if (tokens.size() != 3) {
-				commanderMessage(server, "Use: /nullsay <soldier> накопать <item-or-block> <amount>.");
-				return true;
-			}
-			int amount;
-			try {
-				amount = Integer.parseInt(tokens.get(2));
-			} catch (NumberFormatException e) {
-				commanderMessage(server, "Mining amount must be a whole number from 1 to 256.");
-				return true;
-			}
-			if (amount < 1 || amount > 256) {
-				commanderMessage(server, "Mining amount must be from 1 to 256 items.");
-				return true;
-			}
-			MineSpec spec = resolveMineSpec(tokens.get(1));
-			if (spec == null) {
-				commanderMessage(server, "Unsupported mining item '" + tokens.get(1) + "'. Use a vanilla item or block id such as dirt, cobblestone, raw_iron, or minecraft:diamond.");
-				return true;
-			}
+			if (miningVerbStart >= 0) {
+				int itemStart = miningVerbStart + CommandAliases.miningVerbLength(tokens, miningVerbStart);
+				if (itemStart >= tokens.size()) {
+					commanderMessage(server, "Add a block/item after the mining verb, optionally followed by an amount (1–256). Without an amount, the soldier mines until its tool breaks.");
+					return true;
+				}
+				Integer amount = null;
+				int itemEnd = tokens.size();
+				if (itemEnd > itemStart + 1) {
+					try {
+						amount = Integer.parseInt(tokens.get(itemEnd - 1));
+						itemEnd--;
+					} catch (NumberFormatException ignored) {
+						// The whole remaining phrase names the requested block/item.
+					}
+				}
+				if (amount != null && (amount < 1 || amount > 256)) {
+					commanderMessage(server, "Mining amount must be from 1 to 256 items.");
+					return true;
+				}
+				String itemName = String.join(" ", tokens.subList(itemStart, itemEnd));
+				if (itemName.isBlank()) {
+					commanderMessage(server, "Add a block/item after the mining verb.");
+					return true;
+				}
+				MineSpec spec = resolveMineSpec(itemName);
+				if (spec == null) {
+					commanderMessage(server, "Unsupported mining item '" + itemName + "'. Try dirt/земля, stone/камень, logs/брёвна, or a vanilla item/block ID.");
+					return true;
+				}
 				ServerPlayer soldier = onlineBot(server, bot);
+				MiningTool tool = amount == null ? findMiningTool(soldier, spec) : null;
+				if (amount == null && tool == null) {
+					commanderMessage(server, bot.name + " has no suitable tool to mine " + spec.displayName + ".");
+					return true;
+				}
 				clearPersonalTask(server, bot, null);
 				if (bot.returnToMainTeamPending) return true;
 				stopBotOrders(server, bot, soldier);
-			int before = countItem(soldier, spec.item);
-			PersonalTask task = new PersonalTask(PersonalOrder.MINE, null, spec.displayName);
-			task.mineSpec = spec;
-			task.targetItemCount = before + amount;
-			task.mineTeam = "nc_m_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+				int before = countItems(soldier, spec.items);
+				PersonalTask task = new PersonalTask(PersonalOrder.MINE, null, spec.displayName);
+				task.mineSpec = spec;
+				task.mineUntilToolBreak = amount == null;
+				task.targetItemCount = amount == null ? before : before + amount;
+				if (tool != null) {
+					task.mineToolSlot = tool.slot();
+					task.mineToolItem = tool.item();
+				}
+				task.mineTeam = "nc_m_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
 				bot.personalTask = task;
 			if (!assignBotTeam(task.mineTeam, bot.name)) {
 				bot.personalTask = null;
 				commanderMessage(server, "Could not isolate the soldier in a mining team; VexBot TeamMine is unavailable.");
 				return true;
+				}
+				configureMovementTeam(server, soldier, task.mineTeam);
+				commanderMessage(server, amount == null
+					? bot.name + " will mine " + spec.displayName + " until the suitable tool breaks."
+					: bot.name + " will mine " + amount + " " + spec.displayName + " item(s); VexBot will select the suitable tool.");
+				return true;
 			}
-			configureMovementTeam(server, soldier, task.mineTeam);
-			commanderMessage(server, bot.name + " will mine " + amount + " " + spec.displayName + " item(s); VexBot will select the suitable tool.");
-			return true;
-		}
-		commanderMessage(server, "Unknown /nullsay request. Use: убить <ник>, найти <ник>, or накопать <предмет> <количество>.");
+			commanderMessage(server, "Unknown /nullsay request. Use kill/find <name> or a mining verb such as dig, mine, вскопай, накопай, or наруби.");
 		return true;
 	}
 
@@ -669,43 +690,44 @@ public final class CannonSession {
 			sendHelp(server);
 			return true;
 		}
-		if (verb.equals("накопай") || verb.equals("накопайте") || verb.equals("накопать")
-			|| verb.equals("добыть") || verb.equals("mine") || verb.equals("dig")) {
-			if (phase != Phase.ACTIVE) {
-				commanderMessage(server, "Wait until the army is fully deployed before assigning a group mining order.");
-				return true;
-			}
-				if (tokens.size() < 2) {
-					commanderMessage(server, "Use: null mine <item> [amount]; without an amount, each miner works until its tool breaks or you order 'null stop'.");
+			int miningVerbStart = CommandAliases.findMiningVerbStart(tokens);
+			if (miningVerbStart >= 0) {
+				if (phase != Phase.ACTIVE) {
+					commanderMessage(server, "Wait until the army is fully deployed before assigning a group mining order.");
+					return true;
+				}
+				int itemStart = miningVerbStart + CommandAliases.miningVerbLength(tokens, miningVerbStart);
+				if (itemStart >= tokens.size()) {
+					commanderMessage(server, "Add a block/item after the mining verb; amount is optional.");
 					return true;
 				}
 				Integer amount = null;
 				int itemEnd = tokens.size();
-				if (tokens.size() > 2) {
+				if (itemEnd > itemStart + 1) {
 					try {
-						amount = Integer.parseInt(tokens.get(tokens.size() - 1));
+						amount = Integer.parseInt(tokens.get(itemEnd - 1));
 						itemEnd--;
 					} catch (NumberFormatException ignored) {
-						// No numeric amount: the full remaining phrase is the requested item.
+						// No numeric amount: keep the full multi-word item/block name.
 					}
 				}
 				if (amount != null && (amount < 1 || amount > 256)) {
 					commanderMessage(server, "Mining amount must be from 1 to 256 items.");
 					return true;
 				}
-				String itemName = String.join(" ", tokens.subList(1, itemEnd));
+				String itemName = String.join(" ", tokens.subList(itemStart, itemEnd));
 				if (itemName.isBlank()) {
-					commanderMessage(server, "Use: null mine <item> [amount].");
+					commanderMessage(server, "Add a block/item after the mining verb.");
 					return true;
 				}
-			MineSpec spec = resolveMineSpec(itemName);
-			if (spec == null) {
-				commanderMessage(server, "Unsupported mining item '" + itemName + "'. Use a vanilla item or block id such as dirt, cobblestone, raw_iron, or minecraft:diamond.");
+				MineSpec spec = resolveMineSpec(itemName);
+				if (spec == null) {
+					commanderMessage(server, "Unsupported mining item '" + itemName + "'. Try dirt/земля, stone/камень, logs/брёвна, or a vanilla item/block ID.");
+					return true;
+				}
+				orderArmyMine(server, spec, amount);
 				return true;
 			}
-				orderArmyMine(server, spec, amount);
-			return true;
-		}
 		if (tokens.size() < 2) {
 			unknownCommand(server, joined);
 			return true;
@@ -733,8 +755,8 @@ public final class CannonSession {
 			// "следуйте за Nick" / "follow for Nick"
 			targetFrom = 2;
 		}
-		String targetName = String.join(" ", tokens.subList(targetFrom, tokens.size()));
-		ServerPlayer target = server.getPlayerList().getPlayerByName(targetName);
+			String targetName = String.join(" ", tokens.subList(targetFrom, tokens.size()));
+			ServerPlayer target = findOnlinePlayer(server, targetName);
 		if (target == null) {
 			commanderMessage(server, "Player '" + targetName + "' is not online.");
 			return true;
@@ -835,7 +857,7 @@ public final class CannonSession {
 
 			PersonalTask task = new PersonalTask(PersonalOrder.MINE, null, spec.displayName);
 			task.mineSpec = spec;
-			task.targetItemCount = countItem(soldier, spec.item) + share;
+			task.targetItemCount = countItems(soldier, spec.items) + share;
 			task.mineTeam = "nc_m_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
 			bot.personalTask = task;
 			if (!assignBotTeam(task.mineTeam, bot.name)) {
@@ -915,7 +937,7 @@ public final class CannonSession {
 			"  null guard \"nick\" / нулл охраняйте «ник»",
 			"  null follow \"nick\" / нулл следуйте «ник» - circle while target is still, single file while moving",
 				"  null ranks <1-25> / нулл шеренга <число> - stable rows behind you; null stop cancels",
-				"  null mine <item> [amount] / нулл накопай «предмет» [количество] - shared amount, or mine until tools break",
+					"  null mine/dig/harvest/chop down <item> [amount] / нулл вскопай/накопай/наруби <предмет> [количество] - amount optional",
 				"  null to \"nick\" / нулл к «ник», null from \"nick\" / нулл от «ник»",
 			"  null stop / нулл стоп - stop following and hold position",
 			"  null neutral / нулл нейтрально - roam and hunt hostile mobs, ignore players until attacked",
@@ -1870,7 +1892,7 @@ public final class CannonSession {
 			clearPersonalTask(server, bot, bot.name + "'s mining tool broke; mining stopped.");
 			return;
 		}
-		if (!task.mineUntilToolBreak && countItem(soldier, task.mineSpec.item) >= task.targetItemCount) {
+		if (!task.mineUntilToolBreak && countItems(soldier, task.mineSpec.items) >= task.targetItemCount) {
 			clearPersonalTask(server, bot, bot.name + " collected the requested " + task.mineSpec.displayName + " amount.");
 			return;
 		}
@@ -2043,24 +2065,47 @@ public final class CannonSession {
 		if (notice != null && !bot.returnToMainTeamPending) commanderMessage(server, notice);
 	}
 
+	private static ServerPlayer findOnlinePlayer(MinecraftServer server, String requestedName) {
+		if (requestedName == null || requestedName.isBlank()) return null;
+		ServerPlayer exact = server.getPlayerList().getPlayerByName(requestedName);
+		if (exact != null) return exact;
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			if (CommandAliases.namesMatch(player.getName().getString(), requestedName)) return player;
+		}
+		return null;
+	}
+
 	private MineSpec resolveMineSpec(String rawName) {
-		String requestedName = rawName.strip().toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", "_");
+		String requestedName = rawName.strip().toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", "_").replace('ё', 'е');
 		if (requestedName.startsWith("minecraft:")) requestedName = requestedName.substring("minecraft:".length());
 		boolean cobblestoneBlockOnly = Set.of("булыжник", "булыжники", "cobblestone").contains(requestedName);
-		String name = switch (requestedName) {
-			case "земля", "грунт" -> "dirt";
+		boolean allLogs = Set.of("дерево", "деревья", "древесина", "бревно", "бревна", "брёвно", "брёвна", "брёвна_дерева",
+			"бревна_дерева", "ствол", "стволы", "log", "logs", "wood", "tree", "trees", "all_logs", "all_wood", "wood_logs").contains(requestedName);
+		String name = allLogs ? "oak_log" : switch (requestedName) {
+			case "земля", "землю", "грунт", "почва", "почву" -> "dirt";
 			case "песок" -> "sand";
 			case "гравий" -> "gravel";
-			case "камень", "булыжник", "булыжники", "stone" -> "cobblestone";
-			case "железо" -> "raw_iron";
-			case "медь" -> "raw_copper";
-			case "золото" -> "raw_gold";
-			case "алмаз", "алмазы" -> "diamond";
-			case "уголь" -> "coal";
-			case "редстоун" -> "redstone";
+			case "камень", "камни", "булыжник", "булыжники", "stone" -> "cobblestone";
+			case "железо", "железная_руда", "железную_руду" -> "raw_iron";
+			case "медь", "медная_руда", "медную_руду" -> "raw_copper";
+			case "золото", "золотая_руда", "золотую_руду" -> "raw_gold";
+			case "алмаз", "алмазы", "алмазную_руду" -> "diamond";
+			case "уголь", "угольная_руда", "угольную_руду" -> "coal";
+			case "редстоун", "редстоуновую_руду" -> "redstone";
 			case "лазурит" -> "lapis_lazuli";
-			case "изумруд" -> "emerald";
+			case "изумруд", "изумрудную_руду" -> "emerald";
 			case "колотый_глубинный_сланец", "колотого_глубинного_сланца", "cobbled_deepslate" -> "cobbled_deepslate";
+			case "дуб", "дубовое_бревно", "дубовые_брёвна", "дубовые_бревна", "oak", "oak_log", "oak_logs", "oak_wood" -> "oak_log";
+			case "ель", "еловое_бревно", "еловые_брёвна", "еловые_бревна", "spruce", "spruce_log", "spruce_logs", "spruce_wood" -> "spruce_log";
+			case "берёза", "береза", "берёзовое_бревно", "березовое_бревно", "берёзовые_брёвна", "березовые_бревна", "birch", "birch_log", "birch_logs", "birch_wood" -> "birch_log";
+			case "тропическое_дерево", "джунгли", "джунглевое_бревно", "jungle", "jungle_log", "jungle_logs", "jungle_wood" -> "jungle_log";
+			case "акация", "акациевое_бревно", "acacia", "acacia_log", "acacia_logs", "acacia_wood" -> "acacia_log";
+			case "тёмный_дуб", "темный_дуб", "бревно_тёмного_дуба", "бревно_темного_дуба", "dark_oak", "dark_oak_log", "dark_oak_logs", "dark_oak_wood" -> "dark_oak_log";
+			case "мангр", "мангровое_дерево", "мангровое_бревно", "mangrove", "mangrove_log", "mangrove_logs", "mangrove_wood" -> "mangrove_log";
+			case "вишня", "вишнёвое_дерево", "вишневое_дерево", "вишнёвое_бревно", "вишневое_бревно", "cherry", "cherry_log", "cherry_logs", "cherry_wood" -> "cherry_log";
+			case "бледный_дуб", "pale_oak", "pale_oak_log", "pale_oak_logs", "pale_oak_wood" -> "pale_oak_log";
+			case "багровое_дерево", "багровый_стебель", "crimson", "crimson_stem", "crimson_stems", "crimson_hyphae" -> "crimson_stem";
+			case "искажённое_дерево", "искаженное_дерево", "искажённый_стебель", "искаженный_стебель", "warped", "warped_stem", "warped_stems", "warped_hyphae" -> "warped_stem";
 			case "iron_ore", "deepslate_iron_ore" -> "raw_iron";
 			case "copper_ore", "deepslate_copper_ore" -> "raw_copper";
 			case "gold_ore", "deepslate_gold_ore" -> "raw_gold";
@@ -2081,28 +2126,74 @@ public final class CannonSession {
 		}
 		Item item = BuiltInRegistries.ITEM.getOptional(itemId).orElse(null);
 		if (item == null || item == BuiltInRegistries.ITEM.getValue(Identifier.parse("minecraft:air"))) return null;
-		List<String> blockIds = switch (name) {
-			case "cobblestone" -> cobblestoneBlockOnly ? List.of("cobblestone") : List.of("stone", "cobblestone");
-			case "raw_iron" -> List.of("iron_ore", "deepslate_iron_ore");
-			case "raw_copper" -> List.of("copper_ore", "deepslate_copper_ore");
-			case "raw_gold" -> List.of("gold_ore", "deepslate_gold_ore");
-			case "gold_nugget" -> List.of("nether_gold_ore");
-			case "diamond" -> List.of("diamond_ore", "deepslate_diamond_ore");
-			case "coal" -> List.of("coal_ore", "deepslate_coal_ore");
-			case "emerald" -> List.of("emerald_ore", "deepslate_emerald_ore");
-			case "lapis_lazuli" -> List.of("lapis_ore", "deepslate_lapis_ore");
-			case "redstone" -> List.of("redstone_ore", "deepslate_redstone_ore");
-			case "dirt" -> List.of("dirt", "grass_block");
-			case "sand" -> List.of("sand");
-			default -> List.of(name);
-		};
+		List<String> blockIds = allLogs ? allLogBlockIds() : woodBlockIds(name);
+		if (blockIds == null) {
+			blockIds = switch (name) {
+				case "cobblestone" -> cobblestoneBlockOnly ? List.of("cobblestone") : List.of("stone", "cobblestone");
+				case "raw_iron" -> List.of("iron_ore", "deepslate_iron_ore");
+				case "raw_copper" -> List.of("copper_ore", "deepslate_copper_ore");
+				case "raw_gold" -> List.of("gold_ore", "deepslate_gold_ore");
+				case "gold_nugget" -> List.of("nether_gold_ore");
+				case "diamond" -> List.of("diamond_ore", "deepslate_diamond_ore");
+				case "coal" -> List.of("coal_ore", "deepslate_coal_ore");
+				case "emerald" -> List.of("emerald_ore", "deepslate_emerald_ore");
+				case "lapis_lazuli" -> List.of("lapis_ore", "deepslate_lapis_ore");
+				case "redstone" -> List.of("redstone_ore", "deepslate_redstone_ore");
+				case "dirt" -> List.of("dirt", "grass_block");
+				case "sand" -> List.of("sand");
+				default -> List.of(name);
+			};
+		}
 		Set<Block> blocks = new HashSet<>();
 		Block air = BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:air"));
 		for (String blockId : blockIds) {
 			Block block = BuiltInRegistries.BLOCK.getOptional(Identifier.parse("minecraft:" + blockId)).orElse(air);
 			if (block != air) blocks.add(block);
 		}
-		return blocks.isEmpty() ? null : new MineSpec(item, blocks, name);
+		if (blocks.isEmpty()) return null;
+		Set<Item> items = new HashSet<>();
+		if (allLogs || isWoodSpec(name)) {
+			for (Block block : blocks) {
+				Item blockItem = block.asItem();
+				if (blockItem != Items.AIR) items.add(blockItem);
+			}
+		} else {
+			items.add(item);
+		}
+		return new MineSpec(items, blocks, allLogs ? "logs" : name);
+	}
+
+	private static List<String> allLogBlockIds() {
+		return List.of(
+			"oak_log", "stripped_oak_log", "oak_wood", "stripped_oak_wood",
+			"spruce_log", "stripped_spruce_log", "spruce_wood", "stripped_spruce_wood",
+			"birch_log", "stripped_birch_log", "birch_wood", "stripped_birch_wood",
+			"jungle_log", "stripped_jungle_log", "jungle_wood", "stripped_jungle_wood",
+			"acacia_log", "stripped_acacia_log", "acacia_wood", "stripped_acacia_wood",
+			"dark_oak_log", "stripped_dark_oak_log", "dark_oak_wood", "stripped_dark_oak_wood",
+			"mangrove_log", "stripped_mangrove_log", "mangrove_wood", "stripped_mangrove_wood",
+			"cherry_log", "stripped_cherry_log", "cherry_wood", "stripped_cherry_wood",
+			"pale_oak_log", "stripped_pale_oak_log", "pale_oak_wood", "stripped_pale_oak_wood",
+			"crimson_stem", "stripped_crimson_stem", "crimson_hyphae", "stripped_crimson_hyphae",
+			"warped_stem", "stripped_warped_stem", "warped_hyphae", "stripped_warped_hyphae",
+			"bamboo_block", "stripped_bamboo_block");
+	}
+
+	private static List<String> woodBlockIds(String name) {
+		String suffix;
+		if (name.endsWith("_log")) {
+			suffix = name.substring(0, name.length() - 4);
+		} else if (name.equals("crimson_stem") || name.equals("warped_stem")) {
+			String base = name.substring(0, name.length() - 5);
+			return List.of(name, "stripped_" + name, base + "_hyphae", "stripped_" + base + "_hyphae");
+		} else {
+			return null;
+		}
+		return List.of(suffix + "_log", "stripped_" + suffix + "_log", suffix + "_wood", "stripped_" + suffix + "_wood");
+	}
+
+	private static boolean isWoodSpec(String name) {
+		return name.endsWith("_log") || name.equals("crimson_stem") || name.equals("warped_stem");
 	}
 
 	private static MiningTool findMiningTool(ServerPlayer soldier, MineSpec spec) {
@@ -2127,12 +2218,12 @@ public final class CannonSession {
 		return null;
 	}
 
-	private static int countItem(ServerPlayer player, Item item) {
+	private static int countItems(ServerPlayer player, Set<Item> items) {
 		Inventory inventory = player.getInventory();
 		int total = 0;
 		for (int i = 0; i < inventory.getContainerSize(); i++) {
 			ItemStack stack = inventory.getItem(i);
-			if (!stack.isEmpty() && stack.getItem() == item) total += stack.getCount();
+			if (!stack.isEmpty() && items.contains(stack.getItem())) total += stack.getCount();
 		}
 		return total;
 	}
@@ -2727,7 +2818,7 @@ public final class CannonSession {
 	private record MineBlockKey(ResourceKey<Level> dimension, long pos) {
 	}
 
-	private record MineSpec(Item item, Set<Block> blocks, String displayName) {
+	private record MineSpec(Set<Item> items, Set<Block> blocks, String displayName) {
 	}
 
 	private record MiningTool(int slot, Item item) {

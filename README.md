@@ -40,7 +40,7 @@ Because everything happens on the server with plain vanilla items, sounds and pa
 | `/nullcannon stop` | OP level 2 | Finishes the own session with the full cleanup |
 | `/nullcannon status` | OP level 2 | Lists live sessions (owner, phase, soldiers) |
 | `/nullcannon reload` | OP level 2 | Re-reads `config/nullcannon.json` |
-| `/nullsay <bot> <request>` | OP level 2 | Assigns one online soldier a `kill`, `find`, or `mine` task |
+| `/nullsay <bot> <request>` | OP level 2 | Assigns one online soldier a `kill`, `find`, or mining task; mining aliases and amount are optional |
 
 
 ### Commander chat control
@@ -55,7 +55,7 @@ The OP who owns the active session may issue these commands without `/`, using `
 * `null from "nick"` / `нулл от «ник»` — retreats to a fixed point 16 blocks away instead of continually moving its destination
 * `null follow "nick"` / `нулл следуйте «ник»` — circles a stationary target and follows a moving target in single file; movement, not look jitter, controls the heading
 * `null ranks N` / `нулл шеренга по N` — follows the commander in stable rows of N soldiers (1–25 per row)
-* `null mine <item> [amount]` / `нулл накопай «предмет» [количество]` — shares a supplied total (1–256); without an amount, each miner works until its suitable tool breaks or `null stop` is issued
+* `null mine/dig/excavate/harvest/chop down <item> [amount]` / `нулл вскопай/накопай/наруби «предмет» [количество]` — accepts natural verb variants and multi-word item names; amount is optional. Without it each miner works until its tool breaks or `null stop` is issued. `wood`, `logs`, and `дерево` mean all vanilla log/stem types.
 * `null stop` / `нулл стоп` — cancels movement, attacks and personal orders, then holds position without removing the army
 * `null destroy everyone` / `нулл уничтожьте всех` — splits the army as evenly as possible across eligible visible players. Commander and Colonel lead separate target groups when at least two targets are available; with 25 bots, 2 targets produce groups of 13/12 and 3 targets produce 8/8/9, with no officer assigned to the third group.
 * `null ignore everyone` / `нулл никого не трогать`
@@ -69,7 +69,7 @@ After a target dies or the owner disconnects, the soldiers remain in the world; 
 
 ### Addressed soldier requests (`/nullsay`)
 
-Only an OP can issue this command, and it addresses a bot in that operator's own active army. Examples: `/nullsay ___________ "убить Alex"`, `/nullsay botname "найти Alex"`, `/nullsay botname "накопать dirt 32"`. English verbs `kill`, `find`, and `mine` are also accepted. `kill` pursues and attacks the named online player; `find` approaches without attacking. Mining gathers the requested number of additional drops, recognizes common Russian resource names and vanilla item/block IDs, and searches loaded blocks within 16 horizontal and 32 vertical blocks of the soldier. `stone` maps to cobblestone drops and searches both `stone` and `cobblestone`; an explicit `булыжник` / `cobblestone` request searches only actual cobblestone blocks, so it will not tunnel through natural stone. A block ID such as `cobbled_deepslate` targets that block type, not natural `deepslate`; the group chat command also accepts quoted multi-word Russian names such as `«колотый глубинный сланец»`. These filters match block type, not provenance: the mod cannot tell who placed a matching block. Ore IDs normalize to their normal drops (`iron_ore` → `raw_iron`, `nether_gold_ore` → `gold_nugget`); it does not use Silk Touch. VexBot TeamMine is isolated to each miner and selects an appropriate tool from its inventory; move soldiers closer if the target block is outside the loaded search area.
+Only an OP can issue this command, and it addresses a bot in that operator's own active army. Examples: `/nullsay ___________ "убить Alex"`, `/nullsay авренин "найди Alex"`, `/nullsay авренин "наруби дубовые брёвна 32"`, and `/nullsay awrenin "chop down logs"`. Cyrillic spellings of bot/player nicks match their Latin names (`авренин` → `awrenin`; `в` → `w`). Kill/find verbs work in Russian or English. Mining accepts variants such as `вскопай`, `накопайте`, `выкопай`, `добывай`, `наруби`, `сруби`, `dig`, `mine`, `harvest`, `gather`, and `chop down`, plus courtesy leads such as `please` / `пожалуйста`. Multi-word item names stay together; amount is optional, and without one the soldier mines until its suitable tool breaks. Mining recognizes common Russian resource names and vanilla item/block IDs, and searches loaded blocks within 16 horizontal and 32 vertical blocks of the soldier. `дерево` / `logs` searches all vanilla logs and stems; species names such as `дубовые брёвна` / `oak logs` select that wood family. `stone` maps to cobblestone drops and searches both `stone` and `cobblestone`; an explicit `булыжник` / `cobblestone` request searches only actual cobblestone blocks, so it will not tunnel through natural stone. A block ID such as `cobbled_deepslate` targets that block type, not natural `deepslate`; quoted multi-word Russian names are supported. These filters match block type, not provenance: the mod cannot tell who placed a matching block. Ore IDs normalize to their normal drops (`iron_ore` → `raw_iron`, `nether_gold_ore` → `gold_nugget`); it does not use Silk Touch. VexBot TeamMine is isolated to each miner and selects an appropriate tool from its inventory; move soldiers closer if the target block is outside the loaded search area.
 
 ### Automatic death-drop delivery
 
@@ -77,7 +77,7 @@ No chat command is needed. During an active session the mod captures fresh drops
 
 ### Installation
 
-1. Download `nullcannon-1.3.33.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
+1. Download `nullcannon-1.3.34.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
 2. The server needs Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 and VexBot 3.3.29+mc26.3 in `mods/` as well.
 3. Set `pause-when-empty-seconds=0` in `server.properties` (a paused server never places bots).
 4. Start the server once. `config/nullcannon.json` is created next to the other mods' configs; edit it, then `/nullcannon reload`.
@@ -144,20 +144,20 @@ Requirements: JDK 25. Minecraft 26.3 is shipped unobfuscated, so the build uses 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# result: nullcannon-mod/build/libs/nullcannon-1.3.33.jar
+# result: nullcannon-mod/build/libs/nullcannon-1.3.34.jar
 ```
 
 (Windows: `gradlew.bat build`. The Gradle wrapper downloads Gradle 9.9.4, Minecraft 26.3 and Fabric API from the Fabric/Mojang Maven repositories.)
 
 ### Test checklist
 
-1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 1.3.33`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces; session timeout defaults are `0`.
+1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 1.3.34`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces; session timeout defaults are `0`.
 2. **`/nullcannon test`.** As an OP run `/nullcannon test` and cast/reel the rod. Expect the Commander `___________` with its mace/elytra/wind charges/spear and tools, plus a Silence/Quartz trimmed chestplate in inventory. The test army remains until `/nullcannon stop` or totem loss unless an explicit test timeout is configured.
 3. **Full drop.** `/nullcannon` and fire once: 25 pearls, 25 soldiers. `vexbot team <team> targets list` shows `mode = specific`; a nearby loaded player is added, while the owner is excluded by default (the owner's explicit `null attack me` order opts in), and soldiers or distant/unloaded players are not. The radius-35 / diameter-70 trajectory and this new target filter still need a fresh live-server run; the previous live test covered the Bedrock connection and the earlier radius-75 build.
 4. **Control totem loss.** During a session run `clear <owner>` (or throw the totem away). The session logs `control totem lost`, performs the full cleanup and sends `done`.
 5. **No loot.** After `done`, `vexbot list` does not show any session bot and there are no dropped items near the retreat point (`/execute if entity @e[type=item,distance=..5]` around `0 300 0`).
 6. **Settings restored.** After a finished session the global `vexbot settings autotarget` and `targetbots`, plus the NULL team's `autotarget` and `targetmobs`, show `off` (see `teardown`); team `targetplayers false` is intentionally retained to preserve player neutrality.
-7. **Chat orders and neutral behavior.** During an active session, send `null neutral` without a slash and verify that players are ignored until one damages the commander or a NULL soldier; then verify that the attacker is targeted. Also check `/nullsay <bot> "убить Nick"`, `/nullsay <bot> "найти Nick"` and `/nullsay <bot> "накопать dirt 3"`. Test `null follow me`: the army should hold a circle while you stand, switch to one-by-one behind you while moving, and not jitter when you turn without moving. Test `null ranks 5` while walking and standing. Place cobblestone nearby and test both `null mine cobblestone 4` (shared total) and `null mine cobblestone` (until each pickaxe breaks); verify `null stop` cancels the latter and returns miners to the main team. With 25 soldiers and 2 eligible targets, run `null destroy everyone`: expect 13/12 with Commander and Colonel on separate targets. With 3 targets, expect 8/8/9 and no officer on the third target.
+7. **Chat orders and neutral behavior.** Test Cyrillic nick matching with `/nullsay авренин "найди Nick"` when the bot is named `awrenin`. Test Russian/English mining verbs and multi-word items: `null вскопай землю 4`, `null please chop down дубовые брёвна 4`, `/nullsay авренин "наруби дубовые брёвна 3"`, and mining without an amount until tool break. `дерево` / `logs` should search multiple wood types; verify `null stop` cancels mining and returns miners to the main team. Also regression-test `null neutral`, kill/find, and the 13/12 and 8/8/9 target splits.
 8. **Stop and dismiss.** While the army attacks/follows a player and one bot has a `/nullsay` task, send `null stop`; verify movement, attacks, personal tasks, roaming and mob targeting all stop without removing bots. Send another order and verify idle behavior is restored; then send `null thanks` and verify every removed bot gets a “left the game” line in chat.
 9. **Creative and idle behavior.** A creative player must not be added as a target or attacked by neutral retaliation, `null kill` or `/nullsay ... kill`; `find` may still approach them. With no player target, verify long irregular walks across the 64-block area, no short repeated loops or formations, ordinary walking without Speed or sprinting, and a brief scaffold window only every several minutes. Routes should change on arrival or after 30 seconds without progress; combat/food tasks interrupt the patrol. Confirm random mining does not start (explicit `null mine` remains available). Very rare Commander sparring may target only a nearby healthy ordinary Soldier, never the Colonel. Verify adult meat-animal hunting only at food level ≤6 with no edible inventory food.
 10. **Death-drop courier.** Kill a player who drops items in the same dimension. Verify a single available soldier gets the captured items, approaches the leader, and throws them toward the leader; confirm another nearby player cannot pick up the owner-locked items. Test full soldier inventory and `keepInventory` as well.
@@ -220,14 +220,16 @@ cd nullcannon-mod
 | `/nullcannon reload` | OP уровень 2 | Перечитывает `config/nullcannon.json` |
 | `/nullsay <ник-бота> "убить <Ник>"` | OP уровень 2 | Даёт одному боту приказ атаковать указанного игрока |
 | `/nullsay <ник-бота> "найти <ник>"` | OP уровень 2 | Просит одного бота найти указанного онлайн-игрока в том же измерении |
-| `/nullsay <ник-бота> "накопать <предмет> <сколько>"` | OP уровень 2 | Назначает этому боту добычу требуемого количества; инструмент выбирает VexBot по содержимому инвентаря |
+| `/nullsay <ник-бота> "вскопай/накопай/наруби <предмет> [сколько]"` | OP уровень 2 | Русские и английские синонимы, многословные предметы; без количества добывает до поломки инструмента |
 
-Количество считается по фактическим предметам-дропам. Например, `камень`/`stone` даёт булыжник (без Silk Touch), обычная золотая руда — `raw_gold`, а `nether_gold_ore` — `gold_nugget`. Если явно запросить `булыжник`/`cobblestone`, боты ищут только блоки булыжника, а запрос `«колотый глубинный сланец»` / `cobbled_deepslate` — только блоки `cobbled_deepslate`, не природный `deepslate`. Так же работают другие vanilla block IDs, например `andesite` или `polished_deepslate`; их можно вводить как ID, а русское многословное название — в кавычках/гильеметах. Фильтр распознаёт тип блока, но не автора установки: армия может подобрать любой соответствующий блок в радиусе поиска, не только поставленный ею.
+Количество считается по фактическим предметам-дропам. Можно писать `вскопай`, `копай`, `накопай`, `выкопай`, `добывай`, `наруби`, `сруби`, а по-английски — `dig`, `mine`, `excavate`, `harvest`, `gather`, `chop down`, `cut down` и другие варианты; количество необязательно. Названия предметов могут состоять из нескольких слов и заключаться в кавычки/гильеметы. `дерево`/`logs` охватывает ванильные породы брёвен и стеблей, а `дубовые брёвна`/`oak logs` выбирает дуб. Кириллический ник сопоставляется с латинским: `/nullsay авренин ...` найдёт `awrenin` (`в` → `w`; остальные русские буквы транслитерируются). Например, `камень`/`stone` даёт булыжник (без Silk Touch), обычная золотая руда — `raw_gold`, а `nether_gold_ore` — `gold_nugget`. Если явно запросить `булыжник`/`cobblestone`, боты ищут только блоки булыжника, а запрос `«колотый глубинный сланец»` / `cobbled_deepslate` — только блоки `cobbled_deepslate`, не природный `deepslate`. Так же работают другие vanilla block IDs, например `andesite` или `polished_deepslate`; русское многословное название можно вводить в кавычках/гильеметах. Фильтр распознаёт тип блока, но не автора установки: армия может подобрать любой соответствующий блок в радиусе поиска, не только поставленный ею.
 
 
 ### Управление армией через чат
 
 Большинство команд чата принимает только OP — владелец активной сессии. Владелец без OP может только явно направить собственную армию на себя и остановить этот приказ; он остаётся владельцем сессии. Команды вводятся без `/`, в формате `null "command"` или `нулл «команда»`; адресный `/nullsay` доступен только OP и направляется боту именно в его собственной армии:
+
+Кириллическое написание ника принимается вместо латинского: `авренин` найдёт бота `awrenin` (например, `а` → `a`, `в` → `w`, `р` → `r`, `н` → `n`).
 
 * `null guard "nick"` / `нулл охраняйте «ник»`
 * `null kill "nick"` / `нулл убейте «ник»`
@@ -237,7 +239,7 @@ cd nullcannon-mod
 * `null from "nick"` / `нулл от «ник»` — отходит в фиксированную точку в 16 блоках от цели, а не уводит её дальше каждый тик
 * `null follow "nick"` / `нулл следуйте «ник»` — пока цель стоит, NULL располагаются кругом вокруг неё; когда идёт — следуют колонной по одному. Направление берётся из перемещения, не из поворотов головы
 * `null ranks N` / `нулл шеренга по N` — следует за командиром устойчивыми рядами, по N солдат в шеренге (от 1 до 25)
-* `null mine <item> [amount]` / `нулл накопай «предмет» [количество]` — заданное количество (1–256) делится между доступными солдатами; без числа каждый копает, пока не сломается подходящий инструмент или не будет приказа `нулл стоп`. Например: `нулл накопай «колотый глубинный сланец» 16` ищет именно `cobbled_deepslate`; обычные block IDs вроде `andesite` также ищут только блок с этим ID
+* `null mine/dig/excavate/harvest/chop down <item> [amount]` / `нулл вскопай/накопай/выкопай/наруби/сруби «предмет» [количество]` — синонимы и многословные названия; количество необязательно. Без числа каждый копает до поломки инструмента или команды `нулл стоп`. `дерево`/`logs` означает все ванильные типы брёвен и стеблей; `дубовые брёвна`/`oak logs` выбирает дуб. Например: `нулл накопай «колотый глубинный сланец» 16` ищет именно `cobbled_deepslate`.
 * `null stop` / `нулл стоп` — отменяет движение, атаки и личные приказы, затем удерживает позицию без удаления армии
 * `null destroy everyone` / `нулл уничтожьте всех` — равномерно делит армию между видимыми допустимыми целями. Commander и Colonel назначаются в разные группы, если есть минимум две цели; из 25 ботов на 2 цели получится 13/12, на 3 цели — 8/8/9, причём в третьей группе офицера нет.
 * `null ignore everyone` / `нулл никого не трогать`
@@ -255,7 +257,7 @@ NULL никогда не выбирает и не атакует игроков 
 
 ### Установка
 
-1. Возьмите `nullcannon-1.3.33.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
+1. Возьмите `nullcannon-1.3.34.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
 2. На сервере должны быть Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 и VexBot 3.3.29+mc26.3.
 3. В `server.properties` поставьте `pause-when-empty-seconds=0` (на сервере в паузе боты не ставятся).
 4. Запустите сервер один раз. Создастся `config/nullcannon.json`; отредактируйте его и выполните `/nullcannon reload`.
@@ -323,20 +325,20 @@ NULL никогда не выбирает и не атакует игроков 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# результат: nullcannon-mod/build/libs/nullcannon-1.3.33.jar
+# результат: nullcannon-mod/build/libs/nullcannon-1.3.34.jar
 ```
 
 (На Windows: `gradlew.bat build`. Gradle wrapper сам скачает Gradle 9.9.4, Minecraft 26.3 и Fabric API с Maven-репозиториев Fabric/Mojang.)
 
 ### Чек-лист проверки
 
-1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 1.3.33`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет; тайм-ауты по умолчанию равны `0`.
+1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 1.3.34`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет; тайм-ауты по умолчанию равны `0`.
 2. **`/nullcannon test`.** Забросьте и смотайте удочку. Ожидайте Commander `___________` с булавой, элитрами, зарядами ветра, копьём и инструментами. Тестовая армия остаётся до `/nullcannon stop` или потери тотема, если тайм-аут явно не включён в конфиге.
 3. **Полный залп.** `/nullcannon` и один выстрел: 25 жемчужин, 25 солдат. `vexbot team <team> targets list` показывает `mode = specific`: ближайший загруженный игрок добавляется; владелец исключён по умолчанию, но может включить себя приказом `нулл убейте меня`; солдаты и дальние/незагруженные игроки не добавляются. Траекторию радиуса 35 (диаметра 70) и новый фильтр видимости ещё нужно отдельно прогнать на живом сервере; предыдущий live-тест покрывал подключение Bedrock и сборку с радиусом 75.
 4. **Потеря контрольного тотема.** Во время сессии выполните `clear <owner>` (или выбросьте тотем). В логе `control totem lost`, идёт полная очистка, приходит `done`.
 5. **Без лута.** После `done` в `vexbot list` нет ботов сессии, рядом с точкой отхода нет выпавших предметов (`/execute if entity @e[type=item,distance=..5]` вокруг `0 300 0`).
 6. **Настройки после очистки.** После завершённой сессии глобальные `vexbot settings autotarget` и `targetbots`, а также командные `autotarget` и `targetmobs`, должны быть `off` (см. `teardown`); командный `targetplayers false` намеренно сохраняется для нейтралитета к игрокам.
-7. **Чат-команды и нейтралитет.** Во время активной сессии без слеша введите `нулл нейтрально`: игроки игнорируются, пока один из них не атакует командира или солдата NULL; затем проверьте, что нападающий становится целью. Регрессионно проверьте `нулл накопай булыжник 256`: после разделения по временным командам солдаты не должны выбирать друг друга целями. Проверьте `/nullsay <бот> "убить Nick"`, `/nullsay <бот> "найти Nick"` и `/nullsay <бот> "накопать dirt 3"`. Поставьте несколько блоков булыжника и проверьте `нулл накопай булыжник 4`, затем `нулл накопай булыжник` и его отмену `нулл стоп`; бессрочные добытчики должны вернуться в основную команду. Затем проверьте `нулл уничтожьте всех`: при 2 целях армия из 25 ботов делится 13/12, Commander и Colonel ведут разные группы; при 3 целях — 8/8/9, третья группа состоит из обычных солдат без офицера.
+7. **Чат-команды и добыча.** Проверьте `/nullsay авренин «наруби дубовые брёвна 3»` для бота с ником `awrenin`; испытайте `вскопай`, `накопай`, `выкопай`, `добывай`, `наруби`, `сруби`, английские `dig`/`chop down`, многословные ресурсы и отсутствие количества (добыча до поломки инструмента). `дерево`/`logs` должны выбирать разные типы брёвен и стеблей. Убедитесь, что `нулл стоп` отменяет добычу и возвращает солдат в главную команду; проверьте нейтралитет к игрокам и прежнее деление целей.
 8. **Остановка и уход.** Когда армия атакует/следует за игроком и у солдата есть `/nullsay` приказ, введите `нулл стоп`: должны остановиться атаки, движение, личные задания, блуждание и охота на мобов; сами боты остаются. Новый приказ возвращает idle-поведение. Затем `нулл спасибо` должен показать лидеру, что каждый бот покинул игру, и не отправлять уведомления остальным игрокам.
 9. **Креатив и idle-поведение.** Игрок в креативе не добавляется в цели и не атакуется обычной нейтральной реакцией, `null kill` или `/nullsay ... убить`; `найти` может приблизиться к нему. Без цели среди игроков проверить длинные хаотичные маршруты по зоне 64 блока, отсутствие коротких повторяющихся кругов и строя, обычную ходьбу без Speed и спринта, редкое шестисекундное строительное окно, смену точки после достижения/30 секунд без прогресса; бой и добыча еды должны прерывать патруль. Убедиться, что случайная добыча не запускается (для неё остаётся `нулл накопай`), а редкий удар командира может быть направлен только на обычного солдата, не полковника. Проверить добычу взрослых животных только при голоде (уровень ≤6) и без еды в инвентаре.
 10. **Курьер дропа.** Убить игрока с выпадающими предметами в том же измерении; проверить, что один свободный солдат получает свежие вещи, подходит к лидеру и бросает их именно ему, а другой игрок не может их подобрать. Проверить полное хранилище солдата и `keepInventory`.
