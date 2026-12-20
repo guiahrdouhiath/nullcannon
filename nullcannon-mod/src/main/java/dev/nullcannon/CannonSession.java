@@ -516,13 +516,16 @@ public final class CannonSession {
 				}
 			}
 		}
-			for (String template : cfg.commands.effects) {
-				int r = CommandRunner.run(server, level, player.position(), vars, template);
-			if (r < 0) {
-				NullCannon.LOG.warn("[NULL Cannon] effect '{}' failed ({})", CommandRunner.apply(template, vars), r);
+				for (String template : cfg.commands.effects) {
+					int r = CommandRunner.run(server, level, player.position(), vars, template);
+					if (r < 0) {
+						NullCannon.LOG.warn("[NULL Cannon] effect '{}' failed ({})", CommandRunner.apply(template, vars), r);
+					}
 				}
+				if (!notView) {
+					runEffect(server, level, player, vars, "effect clear {name} minecraft:invisibility");
 				}
-			if (notView) {
+				if (notView) {
 				if (!notViewCharged) {
 					clearArmor(server, level, player, vars);
 					runEffect(server, level, player, vars, "effect give {name} minecraft:invisibility 1000000 0 true");
