@@ -84,6 +84,7 @@ public final class CannonSession {
 		private String ownerName;
 		private final boolean test;
 		private final boolean notView;
+		private final boolean superMode;
 		private boolean notViewCharged;
 		private final long startedAt;
 	private Phase phase = Phase.ARMED;
@@ -147,14 +148,19 @@ public final class CannonSession {
 	private long finishNextAt;
 
 		public CannonSession(UUID ownerUuid, String ownerName, boolean test, long now) {
-			this(ownerUuid, ownerName, test, false, now);
+			this(ownerUuid, ownerName, test, false, false, now);
 		}
 
 		public CannonSession(UUID ownerUuid, String ownerName, boolean test, boolean notView, long now) {
+			this(ownerUuid, ownerName, test, notView, false, now);
+		}
+
+		public CannonSession(UUID ownerUuid, String ownerName, boolean test, boolean notView, boolean superMode, long now) {
 			this.ownerUuid = ownerUuid;
 			this.ownerName = ownerName;
 			this.test = test;
 			this.notView = notView;
+			this.superMode = superMode;
 			this.startedAt = now;
 		this.phaseSince = now;
 		this.order = Config.get().neutralUntilAttacked ? Order.NEUTRAL : Order.HUNT;
@@ -178,6 +184,10 @@ public final class CannonSession {
 
 		public boolean isNotView() {
 			return notView;
+		}
+
+		public boolean isSuper() {
+			return superMode;
 		}
 
 	public int soldierCount() {
@@ -307,17 +317,17 @@ public final class CannonSession {
 			}
 		}
 
-		consumeRod(owner);
-		launchPearls(level, owner, hookPos);
-		enter(Phase.DROPPING, now);
-		int n = test ? cfg.testPearlCount : cfg.pearlCount;
+			consumeRod(owner);
+			launchPearls(level, owner, hookPos);
+			enter(Phase.DROPPING, now);
+			int n = pearlCount(cfg);
 		message(server, Component.literal("Orbital drop launched: " + n + (n == 1 ? " pearl." : " pearls.")).withStyle(ChatFormatting.DARK_PURPLE));
 		NullCannon.LOG.info("[NULL Cannon] {} fired at {} ({}, {}) with {} pearls", ownerName, level.dimension().identifier(), hookPos.x, hookPos.z, n);
 	}
 
-	private void launchPearls(ServerLevel level, ServerPlayer owner, Vec3 center) {
-		Config cfg = Config.get();
-		int n = test ? cfg.testPearlCount : cfg.pearlCount;
+		private void launchPearls(ServerLevel level, ServerPlayer owner, Vec3 center) {
+			Config cfg = Config.get();
+			int n = pearlCount(cfg);
 		double radius = n <= 1 ? 0.0 : cfg.ringRadius;
 		double height = center.y + cfg.dropHeight;
 		double base = Math.toRadians(cfg.ringStartAngleDegrees);
@@ -426,9 +436,10 @@ public final class CannonSession {
 		Set<String> used = new HashSet<>();
 		for (Bot bot : bots) {
 			used.add(bot.name);
-		}
-		BotRole role = nextRole();
-		for (int attempt = 0; attempt < 3; attempt++) {
+			}
+			BotRole role = nextRole();
+			SuperDivision division = superMode && role == BotRole.SOLDIER ? nextSuperDivision() : SuperDivision.NONE;
+			for (int attempt = 0; attempt < 3; attempt++) {
 			String name = switch (role) {
 				case COMMANDER -> NullNames.commanderName(server, used);
 				case COLONEL -> NullNames.colonelName(server, used);
@@ -439,9 +450,9 @@ public final class CannonSession {
 				return false;
 			}
 			Map<String, String> vars = baseVars(cfg, ownerName, name, landing.level, landing.pos);
-			int result = CommandRunner.run(server, landing.level, landing.pos, vars, cfg.commands.spawn);
-			if (result > 0) {
-				bots.add(new Bot(name, role, now + cfg.botJoinTimeoutTicks));
+				int result = CommandRunner.run(server, landing.level, landing.pos, vars, cfg.commands.spawn);
+				if (result > 0) {
+					bots.add(new Bot(name, role, division, now + cfg.botJoinTimeoutTicks));
 				NullCannon.LOG.info("[NULL Cannon] {} {} spawned at {} {} {}", role, name, landing.pos.x, landing.pos.y, landing.pos.z);
 				return true;
 			}
@@ -459,13 +470,26 @@ public final class CannonSession {
 		if (team <= 0) {
 			NullCannon.LOG.warn("[NULL Cannon] could not add {} to team '{}' (result {})", bot.name, cfg.team, team);
 		}
-		for (String template : cfg.commands.equip) {
-			int r = CommandRunner.run(server, level, player.position(), vars, template);
-			if (r < 0) {
-				NullCannon.LOG.warn("[NULL Cannon] equip '{}' failed ({})", CommandRunner.apply(template, vars), r);
+			for (String template : cfg.commands.equip) {
+				int r = CommandRunner.run(server, level, player.position(), vars, template);
+				if (r < 0) {
+					NullCannon.LOG.warn("[NULL Cannon] equip '{}' failed ({})", CommandRunner.apply(template, vars), r);
+				}
 			}
-		}
-		List<String> roleGear = switch (bot.role) {
+			if (superMode && bot.role == BotRole.SOLDIER) {
+				List<String> specialGear = switch (bot.superDivision) {
+					case ARTILLERY -> cfg.commands.superArtilleryEquip;
+					case FLYER -> cfg.commands.superFlyerEquip;
+					default -> List.of();
+				};
+				for (String template : specialGear) {
+					int r = CommandRunner.run(server, level, player.position(), vars, template);
+					if (r < 0) {
+						NullCannon.LOG.warn("[NULL Cannon] super {} equipment '{}' failed ({})", bot.superDivision, CommandRunner.apply(template, vars), r);
+					}
+				}
+			}
+			List<String> roleGear = switch (bot.role) {
 			case COMMANDER -> cfg.commands.commanderEquip;
 			case COLONEL -> cfg.commands.colonelEquip;
 			case SOLDIER -> List.of();
@@ -551,13 +575,25 @@ public final class CannonSession {
 		}
 	}
 
-	private BotRole nextRole() {
-		if (bots.stream().noneMatch(bot -> bot.role == BotRole.COMMANDER)) return BotRole.COMMANDER;
-		if (bots.stream().noneMatch(bot -> bot.role == BotRole.COLONEL)) return BotRole.COLONEL;
-		return BotRole.SOLDIER;
-	}
+		private BotRole nextRole() {
+			if (bots.stream().noneMatch(bot -> bot.role == BotRole.COMMANDER)) return BotRole.COMMANDER;
+			if (bots.stream().noneMatch(bot -> bot.role == BotRole.COLONEL)) return BotRole.COLONEL;
+			return BotRole.SOLDIER;
+		}
 
-	public boolean handleNullSay(MinecraftServer server, String botName, String request) {
+		private SuperDivision nextSuperDivision() {
+			long surface = bots.stream().filter(bot -> bot.superDivision == SuperDivision.SURFACE).count();
+			long artillery = bots.stream().filter(bot -> bot.superDivision == SuperDivision.ARTILLERY).count();
+			if (surface < 8) return SuperDivision.SURFACE;
+			if (artillery < 7) return SuperDivision.ARTILLERY;
+			return SuperDivision.FLYER;
+		}
+
+		private int pearlCount(Config cfg) {
+			return test ? cfg.testPearlCount : (superMode ? cfg.superPearlCount : cfg.pearlCount);
+		}
+
+		public boolean handleNullSay(MinecraftServer server, String botName, String request) {
 			if (phase != Phase.ACTIVE) {
 				commanderMessage(server, "Wait until the army is fully deployed before sending /nullsay.");
 				return true;
@@ -2937,9 +2973,13 @@ public final class CannonSession {
 		}
 	}
 
-	private enum BotRole {
-		COMMANDER, COLONEL, SOLDIER
-	}
+		private enum BotRole {
+			COMMANDER, COLONEL, SOLDIER
+		}
+
+		private enum SuperDivision {
+			NONE, SURFACE, ARTILLERY, FLYER
+		}
 
 	private enum PersonalOrder {
 		KILL, FIND, FOLLOW, MINE
@@ -2991,6 +3031,7 @@ public final class CannonSession {
 	private static final class Bot {
 		final String name;
 		final BotRole role;
+		final SuperDivision superDivision;
 		UUID uuid;
 		boolean joined;
 		boolean equipped;
@@ -3019,9 +3060,10 @@ public final class CannonSession {
 		long idleWanderNextCheckTick;
 		int idleWanderNoProgressTicks;
 
-		Bot(String name, BotRole role, long joinDeadline) {
+		Bot(String name, BotRole role, SuperDivision superDivision, long joinDeadline) {
 			this.name = name;
 			this.role = role;
+			this.superDivision = superDivision;
 			this.joinDeadline = joinDeadline;
 		}
 	}

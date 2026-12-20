@@ -31,6 +31,7 @@ public final class Config {
 
 		public int pearlCount = 25;
 		public int testPearlCount = 1;
+		public int superPearlCount = 25;
 		public double dropHeight = 50.0;
 			public double ringRadius = 35.0;
 		public double ringStartAngleDegrees = 0.0;
@@ -89,8 +90,10 @@ public final class Config {
 		public String goTo = "vexbot goto {name} {target}";
 		public String goToPosition = "vexbot goto {name} {x} {y} {z}";
 		public String stopGoTo = "vexbot goto {name} stop";
-		public List<String> equip = new ArrayList<>();
-		public List<String> commanderEquip = new ArrayList<>();
+			public List<String> equip = new ArrayList<>();
+			public List<String> superArtilleryEquip = new ArrayList<>();
+			public List<String> superFlyerEquip = new ArrayList<>();
+			public List<String> commanderEquip = new ArrayList<>();
 		public List<String> colonelEquip = new ArrayList<>();
 		public List<String> commanderSetup = new ArrayList<>();
 		public List<String> effects = new ArrayList<>();
@@ -310,9 +313,11 @@ public final class Config {
 
 	private void sanitize() {
 		if (team == null || team.isBlank()) team = "nullcannon";
-		if (pearlCount < 1) pearlCount = 1;
-		if (pearlCount > 200) pearlCount = 200;
-		if (testPearlCount < 1) testPearlCount = 1;
+			if (pearlCount < 1) pearlCount = 1;
+			if (pearlCount > 200) pearlCount = 200;
+			if (testPearlCount < 1) testPearlCount = 1;
+			if (superPearlCount < 3) superPearlCount = 3;
+			if (superPearlCount > 200) superPearlCount = 200;
 		if (pearlMaxFlightTicks < 20) pearlMaxFlightTicks = 20;
 		if (spawnPerTick < 1) spawnPerTick = 1;
 		if (equipPerTick < 1) equipPerTick = 1;
@@ -341,7 +346,9 @@ public final class Config {
 		if (commands.setupTest == null) commands.setupTest = new ArrayList<>();
 		if (commands.teardown == null) commands.teardown = new ArrayList<>();
 		if (commands.movementTeamSetup == null) commands.movementTeamSetup = new ArrayList<>();
-		if (commands.equip == null) commands.equip = new ArrayList<>();
+			if (commands.equip == null) commands.equip = new ArrayList<>();
+			if (commands.superArtilleryEquip == null) commands.superArtilleryEquip = new ArrayList<>();
+			if (commands.superFlyerEquip == null) commands.superFlyerEquip = new ArrayList<>();
 		if (commands.commanderEquip == null) commands.commanderEquip = new ArrayList<>();
 		if (commands.colonelEquip == null) commands.colonelEquip = new ArrayList<>();
 		if (commands.commanderSetup == null) commands.commanderSetup = new ArrayList<>();
