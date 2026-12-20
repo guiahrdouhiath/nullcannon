@@ -536,8 +536,11 @@ public final class CannonSession {
 					runEffect(server, level, player, vars, "effect give {name} minecraft:invisibility 6000 0 true");
 				}
 			}
-			bot.equipped = true;
-			NullCannon.LOG.info("[NULL Cannon] {} {} is ready in team '{}'", bot.role, bot.name, cfg.team);
+				bot.equipped = true;
+				if (bot.superDivision == SuperDivision.ARTILLERY) {
+					syncArtilleryWeapon(server, level, player, bot, false, vars);
+				}
+				NullCannon.LOG.info("[NULL Cannon] {} {} is ready in team '{}'", bot.role, bot.name, cfg.team);
 		}
 
 		private void syncArtilleryWeapon(MinecraftServer server, ServerLevel level, ServerPlayer player, Bot bot, boolean combat, Map<String, String> vars) {
@@ -1497,8 +1500,15 @@ public final class CannonSession {
 						if (selected != null) botsByTarget.computeIfAbsent(selected.getUUID(), ignored -> new ArrayList<>()).add(bot);
 					}
 						for (Bot bot : bots) {
-						if (bot.personalTask != null || bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty()) {
-							continue;
+							if (bot.superDivision == SuperDivision.ARTILLERY) {
+								ServerPlayer artillery = onlineBot(server, bot);
+								if (artillery != null && (bot.personalTask != null || bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty())) {
+									Map<String, String> travelVars = baseVars(cfg, ownerName, bot.name, (ServerLevel) artillery.level(), artillery.position());
+									syncArtilleryWeapon(server, (ServerLevel) artillery.level(), artillery, bot, false, travelVars);
+								}
+							}
+							if (bot.personalTask != null || bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty()) {
+								continue;
 						}
 					String oldTarget = botAttackTargets.get(bot.name);
 					String oldFollowTarget = botFollowTargets.get(bot.name);
@@ -1509,7 +1519,9 @@ public final class CannonSession {
 							ServerPlayer artillery = onlineBot(server, bot);
 							if (artillery != null) {
 								Map<String, String> weaponVars = baseVars(cfg, ownerName, bot.name, (ServerLevel) artillery.level(), artillery.position());
-								syncArtilleryWeapon(server, (ServerLevel) artillery.level(), artillery, bot, attack, weaponVars);
+								boolean closeCombat = attack && selectedTarget != null
+									&& artillery.distanceToSqr(selectedTarget) <= 1024.0;
+								syncArtilleryWeapon(server, (ServerLevel) artillery.level(), artillery, bot, closeCombat, weaponVars);
 							}
 						}
 						if (oldTarget != null && (!oldTarget.equalsIgnoreCase(newTarget == null ? "" : newTarget) || !attack)) {
