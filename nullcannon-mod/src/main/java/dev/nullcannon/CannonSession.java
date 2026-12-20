@@ -880,9 +880,17 @@ public final class CannonSession {
 					return true;
 				}
 				boolean creativeBuild = joined.endsWith("с креативом") || joined.endsWith("in creative");
-				if (creativeBuild) setCivilizationBuildersCreative(server);
+					if (creativeBuild) setCivilizationBuildersCreative(server);
 					List<CivilizationPackageStore.Manifest> manifests = CivilizationPackageStore.manifests();
 					ServerPlayer commander = owner(server);
+					if (CivilizationExecutor.isActive(ownerUuid.toString())) {
+						civilizationBuildOrdered = false;
+						order = Order.HOLD;
+						commanderMessage(server, creativeBuild
+							? "Runtime executor уже активен; NULL продолжают строительство в Creative."
+							: "Runtime executor уже активен; NULL продолжают строительство.");
+						return true;
+					}
 					if (commander != null && commander.level() instanceof ServerLevel level && civilizationAnchor != null && !manifests.isEmpty()) {
 						CivilizationPackageStore.Manifest manifest = manifests.get(0);
 						boolean started = CivilizationExecutor.start(ownerUuid.toString(), level, BlockPos.containing(civilizationAnchor), manifest.id());

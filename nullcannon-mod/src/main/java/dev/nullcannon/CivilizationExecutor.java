@@ -27,6 +27,10 @@ public final class CivilizationExecutor {
 		return List.copyOf(JOBS.keySet());
 	}
 
+	public static synchronized boolean isActive(String ownerKey) {
+		return JOBS.containsKey(ownerKey);
+	}
+
 	public static synchronized boolean start(String ownerKey, ServerLevel level, BlockPos origin, String civilizationId) {
 		if (JOBS.containsKey(ownerKey)) return false;
 		CivilizationPackageStore.Manifest manifest = CivilizationPackageStore.manifest(civilizationId);
