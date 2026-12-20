@@ -2,6 +2,7 @@ package dev.nullcannon;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import java.util.List;
 import java.util.UUID;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -34,6 +35,7 @@ public final class NullCannon implements ModInitializer {
 		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> register(dispatcher));
 		ServerTickEvents.END_SERVER_TICK.register(server -> {
 			CannonManager.tick(server);
+			CivilizationExecutor.tick(server);
 			CannonManager.refreshServerListStatus(server);
 		});
 		ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
@@ -65,12 +67,17 @@ public final class NullCannon implements ModInitializer {
 				dispatcher.register(Commands.literal(MOD_ID)
 					.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 					.executes(ctx -> give(ctx.getSource(), false, false, false))
-					.then(Commands.literal("give")
-						.executes(ctx -> give(ctx.getSource(), false, false, false))
-						.then(Commands.literal("notview").executes(ctx -> give(ctx.getSource(), false, true, false)))
-						.then(Commands.literal("super").executes(ctx -> give(ctx.getSource(), false, false, true)))
-						.then(Commands.literal("civilization").executes(ctx -> give(ctx.getSource(), false, false, false, true))))
-				.then(Commands.literal("test").executes(ctx -> give(ctx.getSource(), true)))
+						.then(Commands.literal("give")
+							.executes(ctx -> give(ctx.getSource(), false, false, false))
+							.then(Commands.literal("notview").executes(ctx -> give(ctx.getSource(), false, true, false)))
+							.then(Commands.literal("super").executes(ctx -> give(ctx.getSource(), false, false, true)))
+							.then(Commands.literal("civilization").executes(ctx -> give(ctx.getSource(), false, false, false, true))))
+					.then(Commands.literal("civilization")
+						.then(Commands.literal("list").executes(ctx -> listCivilizations(ctx.getSource())))
+						.then(Commands.literal("build")
+							.then(Commands.argument("id", StringArgumentType.word())
+								.executes(ctx -> buildCivilization(ctx.getSource(), StringArgumentType.getString(ctx, "id"))))))
+					.then(Commands.literal("test").executes(ctx -> give(ctx.getSource(), true)))
 			.then(Commands.literal("stop").executes(ctx -> stop(ctx.getSource())))
 			.then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
 			.then(Commands.literal("reload").executes(ctx -> reload(ctx.getSource()))));
@@ -173,6 +180,37 @@ public final class NullCannon implements ModInitializer {
 		Config.load();
 		CivilizationPackageStore.reload();
 		source.sendSuccess(() -> Component.literal("[NULL Cannon] Config and civilization manifests reloaded."), false);
+		return 1;
+	}
+
+	private static int listCivilizations(CommandSourceStack source) {
+		List<CivilizationPackageStore.Manifest> manifests = CivilizationPackageStore.manifests();
+		if (manifests.isEmpty()) {
+			source.sendSuccess(() -> Component.literal("[NULL Cannon] No validated civilization manifests loaded."), false);
+			return 0;
+		}
+		for (CivilizationPackageStore.Manifest manifest : manifests) {
+			source.sendSuccess(() -> Component.literal("[NULL Cannon] " + manifest.id() + " — " + manifest.packages().size() + " packages, " + manifest.totalNonAirBlocks() + " blocks"), false);
+		}
+		return manifests.size();
+	}
+
+	private static int buildCivilization(CommandSourceStack source, String id) {
+		ServerPlayer player = source.getPlayer();
+		if (player == null || !(player.level() instanceof ServerLevel level)) {
+			source.sendFailure(Component.literal("Only an online player can start a civilization build."));
+			return 0;
+		}
+		if (CivilizationPackageStore.manifest(id) == null) {
+			source.sendFailure(Component.literal("Unknown or invalid civilization manifest: " + id));
+			return 0;
+		}
+		boolean started = CivilizationExecutor.start(player.getUUID().toString(), level, player.blockPosition(), id);
+		if (!started) {
+			source.sendFailure(Component.literal("You already have an executor job, or the civilization has no packages."));
+			return 0;
+		}
+		source.sendSuccess(() -> Component.literal("[NULL Cannon] Executor started for " + id + " at your position. Default terrain protection is active."), true);
 		return 1;
 	}
 }

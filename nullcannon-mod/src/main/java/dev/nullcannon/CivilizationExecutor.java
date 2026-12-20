@@ -1,0 +1,142 @@
+package dev.nullcannon;
+
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import net.minecraft.commands.arguments.blocks.BlockStateParser;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.BlockState;
+
+/** Server-thread, throttled installer for one sparse work package at a time. */
+public final class CivilizationExecutor {
+	private static final Map<String, Job> JOBS = new HashMap<>();
+
+	private CivilizationExecutor() {
+	}
+
+	public static synchronized List<String> activeJobs() {
+		return List.copyOf(JOBS.keySet());
+	}
+
+	public static synchronized boolean start(String ownerKey, ServerLevel level, BlockPos origin, String civilizationId) {
+		if (JOBS.containsKey(ownerKey)) return false;
+		CivilizationPackageStore.Manifest manifest = CivilizationPackageStore.manifest(civilizationId);
+		if (manifest == null || manifest.packages().isEmpty()) return false;
+		JOBS.put(ownerKey, new Job(ownerKey, level, origin.immutable(), manifest));
+		return true;
+	}
+
+	public static synchronized void cancel(String ownerKey) {
+		JOBS.remove(ownerKey);
+	}
+
+	public static synchronized void tick(MinecraftServer server) {
+		if (JOBS.isEmpty()) return;
+		for (Iterator<Job> iterator = JOBS.values().iterator(); iterator.hasNext();) {
+			Job job = iterator.next();
+			try {
+				if (job.tick(server)) iterator.remove();
+			} catch (Exception e) {
+				NullCannon.LOG.warn("[NULL Cannon] civilization job {} paused after error: {}", job.ownerKey, e.toString());
+				job.retryAt = server.getTickCount() + Config.get().civilization.retryBackoffTicks;
+				job.failures++;
+				if (job.failures >= Config.get().civilization.retryMaxAttempts) iterator.remove();
+			}
+		}
+	}
+
+	private static final class Job {
+		private final String ownerKey;
+		private final ServerLevel level;
+		private final BlockPos origin;
+		private final CivilizationPackageStore.Manifest manifest;
+		private final ArrayDeque<String> pending = new ArrayDeque<>();
+		private List<ResolvedBlock> blocks = List.of();
+		private int cursor;
+		private int packageNumber;
+		private long retryAt;
+		private int failures;
+		private int placed;
+		private int skipped;
+
+		private Job(String ownerKey, ServerLevel level, BlockPos origin, CivilizationPackageStore.Manifest manifest) {
+			this.ownerKey = ownerKey;
+			this.level = level;
+			this.origin = origin;
+			this.manifest = manifest;
+			this.pending.addAll(manifest.packages());
+		}
+
+		private boolean tick(MinecraftServer server) throws IOException {
+			long now = server.getTickCount();
+			if (now < retryAt) return false;
+			Config.Civilization config = Config.get().civilization;
+			if (blocks.isEmpty() && !pending.isEmpty()) loadNextPackage();
+			if (blocks.isEmpty()) {
+				NullCannon.LOG.info("[NULL Cannon] civilization {} completed: placed {}, skipped {}", manifest.id(), placed, skipped);
+				return true;
+			}
+			int budget = Math.max(1, config.maxBlocksPerTick);
+			while (budget-- > 0 && cursor < blocks.size()) {
+				ResolvedBlock block = blocks.get(cursor++);
+				BlockPos pos = origin.offset(block.x, block.y, block.z);
+				if (!level.hasChunkAt(pos)) {
+					cursor--;
+					return false;
+				}
+				if (config.protectLiquids && !level.getFluidState(pos).isEmpty() && !block.state.getFluidState().isEmpty()) {
+					skipped++;
+					continue;
+				}
+				BlockState current = level.getBlockState(pos);
+				if (current.equals(block.state)) {
+					skipped++;
+					continue;
+				}
+				if (config.protectPlayerBuilds && !current.isAir()) {
+					skipped++;
+					continue;
+				}
+				if (block.state.isAir()) {
+					skipped++;
+					continue;
+				}
+				if (level.setBlock(pos, block.state, 2, 512)) placed++;
+			}
+			if (cursor >= blocks.size()) {
+				blocks = List.of();
+				cursor = 0;
+				packageNumber++;
+			}
+			return false;
+		}
+
+		private void loadNextPackage() throws IOException {
+			String packageName = pending.pollFirst();
+			if (packageName == null) return;
+			CivilizationPackageStore.WorkPackage packageData = CivilizationPackageStore.readPackage(manifest.id(), packageName);
+			List<ResolvedBlock> resolved = new ArrayList<>(packageData.blocks().size());
+			for (CivilizationPackageStore.BlockEntry entry : packageData.blocks()) {
+				try {
+					BlockStateParser.BlockResult parsed = BlockStateParser.parseForBlock(BuiltInRegistries.BLOCK, entry.state(), false);
+					resolved.add(new ResolvedBlock(entry.x(), entry.y(), entry.z(), parsed.blockState()));
+				} catch (CommandSyntaxException e) {
+					throw new IOException("invalid block state in " + packageName + ": " + entry.state(), e);
+				}
+			}
+			blocks = List.copyOf(resolved);
+		}
+	}
+
+	private record ResolvedBlock(int x, int y, int z, BlockState state) {
+	}
+}
