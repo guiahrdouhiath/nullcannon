@@ -151,6 +151,7 @@ public final class CannonSession {
 			private int civilizationBuildCursor;
 			private long nextCivilizationBuildTick;
 			private boolean civilizationBuildOrdered;
+			private long nextRuntimeBuilderDispatch;
 		private long commanderSparCheckAt;
 		private long commanderSparReadyAt;
 		private Order order;
@@ -254,7 +255,10 @@ public final class CannonSession {
 							tickFoodForaging(server, now);
 						tickIdleWander(server, now);
 							tickCourierTasks(server, now);
-							if (civilizationMode) tickCivilizationConstruction(server, now);
+								if (civilizationMode) {
+									tickCivilizationConstruction(server, now);
+									tickRuntimeBuilderSupport(server, now);
+								}
 					if (phase == Phase.SPAWNING || phase == Phase.ACTIVE) {
 						tickControl(server, now);
 					}
@@ -2111,6 +2115,33 @@ public final class CannonSession {
 			}
 			NullCannon.LOG.info("[NULL Cannon] creative civilization test mode enabled for {} bot(s)", changed);
 			return changed;
+		}
+
+		/** Gives runtime construction a visible VexBot work assignment without replacing the exact sparse executor. */
+		private void tickRuntimeBuilderSupport(MinecraftServer server, long now) {
+			if (phase != Phase.ACTIVE || civilizationAnchor == null || order != Order.HOLD
+				|| !CivilizationExecutor.isActive(ownerUuid.toString()) || now < nextRuntimeBuilderDispatch) return;
+			nextRuntimeBuilderDispatch = now + 40L;
+			Config cfg = Config.get();
+			int assigned = 0;
+			for (Bot bot : bots) {
+				if (assigned >= 12 || bot.failed || !bot.equipped || bot.role != BotRole.SOLDIER) continue;
+				ServerPlayer player = onlineBot(server, bot);
+				if (player == null || !(player.level() instanceof ServerLevel level)) continue;
+				Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, player.position());
+				vars.put("value", "true");
+				CommandRunner.run(server, level, player.position(), vars, "vexbot team {team} settings buildup true");
+				CommandRunner.run(server, level, player.position(), vars, "vexbot team {team} settings buildupminheight 1");
+				CommandRunner.run(server, level, player.position(), vars, cfg.commands.teamPlaceBlocksMoving);
+				CommandRunner.run(server, level, player.position(), vars, "item replace entity {name} inventory.9 with minecraft:cobblestone 64");
+				int ring = assigned++;
+				double angle = ring * (Math.PI * 2.0 / 12.0);
+				vars.put("x", CommandRunner.coord(civilizationAnchor.x + Math.cos(angle) * 18.0));
+				vars.put("y", CommandRunner.coord(civilizationAnchor.y));
+				vars.put("z", CommandRunner.coord(civilizationAnchor.z + Math.sin(angle) * 18.0));
+				CommandRunner.run(server, level, player.position(), vars, cfg.commands.goToPosition);
+			}
+			if (assigned > 0) NullCannon.LOG.debug("[NULL Cannon] dispatched {} runtime civilization builders", assigned);
 		}
 
 		/** Places open MIT structure templates only after the leader's explicit order. */
