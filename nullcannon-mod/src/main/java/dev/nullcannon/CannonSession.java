@@ -48,6 +48,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
@@ -869,11 +870,17 @@ public final class CannonSession {
 				if (civilizationMode && (joined.equals("нулл здесь строим цивилизацию")
 					|| joined.equals("здесь строим цивилизацию")
 					|| joined.equals("null here we build a civilization")
-					|| joined.equals("here we build a civilization"))) {
+					|| joined.equals("here we build a civilization")
+					|| joined.equals("нулл постройте цивилизацию здесь с креативом")
+					|| joined.equals("постройте цивилизацию здесь с креативом")
+					|| joined.equals("null build a civilization here in creative")
+					|| joined.equals("build a civilization here in creative"))) {
 				if (phase != Phase.ACTIVE) {
 					commanderMessage(server, "Сначала дождитесь полной высадки NULL.");
 					return true;
 				}
+				boolean creativeBuild = joined.endsWith("с креативом") || joined.endsWith("in creative");
+				if (creativeBuild) setCivilizationBuildersCreative(server);
 					List<CivilizationPackageStore.Manifest> manifests = CivilizationPackageStore.manifests();
 					ServerPlayer commander = owner(server);
 					if (commander != null && commander.level() instanceof ServerLevel level && civilizationAnchor != null && !manifests.isEmpty()) {
@@ -882,7 +889,9 @@ public final class CannonSession {
 						if (started) {
 							civilizationBuildOrdered = false;
 							order = Order.HOLD;
-							commanderMessage(server, "Приказ принят: NULL начинают строить " + manifest.displayName() + " из sparse work packages. Пакеты устанавливаются постепенно, чанки и существующие блоки защищены.");
+							commanderMessage(server, creativeBuild
+								? "Приказ принят: NULL переведены в Creative и начинают быстро строить " + manifest.displayName() + "."
+								: "Приказ принят: NULL начинают строить " + manifest.displayName() + " из sparse work packages. Пакеты устанавливаются постепенно, чанки и существующие блоки защищены.");
 							return true;
 						}
 					}
@@ -2078,6 +2087,15 @@ public final class CannonSession {
 			}
 		}
 	}
+
+		private void setCivilizationBuildersCreative(MinecraftServer server) {
+			int changed = 0;
+			for (Bot bot : bots) {
+				ServerPlayer player = onlineBot(server, bot);
+				if (player != null && !bot.failed && player.setGameMode(GameType.CREATIVE)) changed++;
+			}
+			NullCannon.LOG.info("[NULL Cannon] creative civilization test mode enabled for {} bot(s)", changed);
+		}
 
 		/** Places open MIT structure templates only after the leader's explicit order. */
 		private void tickCivilizationConstruction(MinecraftServer server, long now) {
