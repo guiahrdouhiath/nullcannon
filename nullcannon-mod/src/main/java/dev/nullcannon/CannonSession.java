@@ -80,10 +80,12 @@ public final class CannonSession {
 		private static final double IDLE_WANDER_MAX_HOP = 40.0;
 		private static final long IDLE_BUILD_WINDOW_TICKS = 120L;
 
-	private final UUID ownerUuid;
-	private String ownerName;
-	private final boolean test;
-	private final long startedAt;
+		private final UUID ownerUuid;
+		private String ownerName;
+		private final boolean test;
+		private final boolean notView;
+		private boolean notViewCharged;
+		private final long startedAt;
 	private Phase phase = Phase.ARMED;
 	private long phaseSince;
 
@@ -144,11 +146,16 @@ public final class CannonSession {
 	private int finishStep;
 	private long finishNextAt;
 
-	public CannonSession(UUID ownerUuid, String ownerName, boolean test, long now) {
-		this.ownerUuid = ownerUuid;
-		this.ownerName = ownerName;
-		this.test = test;
-		this.startedAt = now;
+		public CannonSession(UUID ownerUuid, String ownerName, boolean test, long now) {
+			this(ownerUuid, ownerName, test, false, now);
+		}
+
+		public CannonSession(UUID ownerUuid, String ownerName, boolean test, boolean notView, long now) {
+			this.ownerUuid = ownerUuid;
+			this.ownerName = ownerName;
+			this.test = test;
+			this.notView = notView;
+			this.startedAt = now;
 		this.phaseSince = now;
 		this.order = Config.get().neutralUntilAttacked ? Order.NEUTRAL : Order.HUNT;
 	}
@@ -165,9 +172,13 @@ public final class CannonSession {
 		return phase;
 	}
 
-	public boolean isTest() {
-		return test;
-	}
+		public boolean isTest() {
+			return test;
+		}
+
+		public boolean isNotView() {
+			return notView;
+		}
 
 	public int soldierCount() {
 		return bots.size();
@@ -473,15 +484,57 @@ public final class CannonSession {
 				}
 			}
 		}
-		for (String template : cfg.commands.effects) {
-			int r = CommandRunner.run(server, level, player.position(), vars, template);
+			for (String template : cfg.commands.effects) {
+				int r = CommandRunner.run(server, level, player.position(), vars, template);
 			if (r < 0) {
 				NullCannon.LOG.warn("[NULL Cannon] effect '{}' failed ({})", CommandRunner.apply(template, vars), r);
-			}
+				}
+				}
+			if (notView) {
+				if (!notViewCharged) {
+					clearArmor(server, level, player, vars);
+					runEffect(server, level, player, vars, "effect give {name} minecraft:invisibility 1000000 0 true");
+				} else {
+					runEffect(server, level, player, vars, "effect give {name} minecraft:invisibility 6000 0 true");
+				}
 			}
 			bot.equipped = true;
 			NullCannon.LOG.info("[NULL Cannon] {} {} is ready in team '{}'", bot.role, bot.name, cfg.team);
-	}
+		}
+
+		private void clearArmor(MinecraftServer server, ServerLevel level, ServerPlayer player, Map<String, String> vars) {
+			for (String slot : List.of("head", "chest", "legs", "feet")) {
+				int result = CommandRunner.run(server, level, player.position(), vars,
+					"item replace entity {name} armor." + slot + " with minecraft:air 1");
+				if (result < 0) {
+					NullCannon.LOG.warn("[NULL Cannon] could not clear notview armor slot {} for {} (result {})", slot, player.getName().getString(), result);
+				}
+			}
+		}
+
+		private void runEffect(MinecraftServer server, ServerLevel level, ServerPlayer player, Map<String, String> vars, String template) {
+			int result = CommandRunner.run(server, level, player.position(), vars, template);
+			if (result < 0) {
+				NullCannon.LOG.warn("[NULL Cannon] effect '{}' failed ({})", CommandRunner.apply(template, vars), result);
+			}
+		}
+
+		private void chargeNotView(MinecraftServer server) {
+			if (!notView) return;
+			if (notViewCharged) {
+				commanderMessage(server, "NULL is already charged.");
+				return;
+			}
+			notViewCharged = true;
+			for (Bot bot : bots) {
+				if (bot.failed || !bot.joined) continue;
+				ServerPlayer player = onlineBot(server, bot);
+				if (player != null) {
+					equipBot(server, bot, player);
+				}
+			}
+			commanderMessage(server, "NULL charged: armor equipped, invisibility lasts 5 minutes.");
+		}
 
 	private void applyNullSkinIfAvailable(MinecraftServer server, Bot bot, ServerPlayer player) {
 		if (server.getCommands().getDispatcher().getRoot().getChild("skin") == null) {
@@ -647,10 +700,20 @@ public final class CannonSession {
 	public boolean handleCommanderCommand(MinecraftServer server, String raw) {
 		java.util.List<String> tokens = CommanderChat.tokenize(stripQuotes(raw.strip()));
 		if (tokens.isEmpty()) return false;
-		String verb = tokens.get(0).toLowerCase(java.util.Locale.ROOT);
-		String joined = CommanderChat.joinLower(tokens, 0);
+			String verb = tokens.get(0).toLowerCase(java.util.Locale.ROOT);
+			String joined = CommanderChat.joinLower(tokens, 0);
 
-		if (isOwnerAttackCommand(joined)) {
+			if (joined.equals("нулл заряжай") || joined.equals("null charge")
+				|| joined.equals("заряжай") || joined.equals("charge")) {
+				if (!notView) {
+					commanderMessage(server, "This is a regular NULL army; it is already charged.");
+				} else {
+					chargeNotView(server);
+				}
+				return true;
+			}
+
+			if (isOwnerAttackCommand(joined)) {
 			ServerPlayer commander = owner(server);
 			if (commander == null) return false;
 			if (commander.isCreative()) {

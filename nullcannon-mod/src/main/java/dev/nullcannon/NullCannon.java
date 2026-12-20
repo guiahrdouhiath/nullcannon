@@ -59,11 +59,13 @@ public final class NullCannon implements ModInitializer {
 				.then(Commands.argument("request", StringArgumentType.greedyString())
 					.executes(ctx -> CannonManager.handleNullSay(ctx.getSource(),
 						StringArgumentType.getString(ctx, "bot"), StringArgumentType.getString(ctx, "request"))))));
-		dispatcher.register(Commands.literal(MOD_ID)
-			.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-			.executes(ctx -> give(ctx.getSource(), false))
-			.then(Commands.literal("give").executes(ctx -> give(ctx.getSource(), false)))
-			.then(Commands.literal("test").executes(ctx -> give(ctx.getSource(), true)))
+			dispatcher.register(Commands.literal(MOD_ID)
+				.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+				.executes(ctx -> give(ctx.getSource(), false, false))
+				.then(Commands.literal("give")
+					.executes(ctx -> give(ctx.getSource(), false, false))
+					.then(Commands.literal("notview").executes(ctx -> give(ctx.getSource(), false, true))))
+				.then(Commands.literal("test").executes(ctx -> give(ctx.getSource(), true)))
 			.then(Commands.literal("stop").executes(ctx -> stop(ctx.getSource())))
 			.then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
 			.then(Commands.literal("reload").executes(ctx -> reload(ctx.getSource()))));
@@ -71,7 +73,11 @@ public final class NullCannon implements ModInitializer {
 
 	// ------------------------------------------------------------------ commands
 
-	private static int give(CommandSourceStack source, boolean test) {
+		private static int give(CommandSourceStack source, boolean test) {
+			return give(source, test, false);
+		}
+
+		private static int give(CommandSourceStack source, boolean test, boolean notView) {
 		ServerPlayer player = source.getPlayer();
 		if (player == null) {
 			source.sendFailure(Component.literal("Only a player can receive the NULL rod and totem."));
@@ -105,13 +111,16 @@ public final class NullCannon implements ModInitializer {
 		}
 		inv.add(NullItems.createRod(owner));
 		inv.add(NullItems.createTotem(owner));
-		CannonSession session = new CannonSession(owner, player.getName().getString(), test, server.getTickCount());
+			CannonSession session = new CannonSession(owner, player.getName().getString(), test, notView, server.getTickCount());
 		CannonManager.put(session);
 		LOG.info("[NULL Cannon] {} received the rod and totem (test={}, replaced {} old items)", session.ownerName(), test, removed);
 		Config cfg = Config.get();
 		int n = test ? cfg.testPearlCount : cfg.pearlCount;
-		player.sendSystemMessage(Component.literal("[NULL Cannon] ").withStyle(ChatFormatting.DARK_PURPLE)
-			.append(Component.literal("Rod and control totem received. Cast and reel the rod to fire " + n + (n == 1 ? " pearl" : " pearls") + ".").withStyle(ChatFormatting.LIGHT_PURPLE)));
+			String modeNotice = notView
+				? " Invisible NULL mode: soldiers stay unarmored and invisible until 'нулл заряжай'."
+				: "";
+			player.sendSystemMessage(Component.literal("[NULL Cannon] ").withStyle(ChatFormatting.DARK_PURPLE)
+				.append(Component.literal("Rod and control totem received. Cast and reel the rod to fire " + n + (n == 1 ? " pearl" : " pearls") + "." + modeNotice).withStyle(ChatFormatting.LIGHT_PURPLE)));
 		return 1;
 	}
 
