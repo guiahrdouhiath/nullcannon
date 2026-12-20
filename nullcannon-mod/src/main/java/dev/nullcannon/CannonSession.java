@@ -28,6 +28,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
@@ -39,9 +41,12 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.projectile.FishingHook;
+import net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.WindCharge;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
@@ -110,6 +115,8 @@ public final class CannonSession {
 			private final Map<String, String> botAttackTargets = new HashMap<>();
 			private final Map<String, Boolean> artilleryCombatMode = new HashMap<>();
 			private final Map<String, UUID> huntEntityTargets = new HashMap<>();
+			private final Map<String, Long> lastArtilleryShotTicks = new HashMap<>();
+			private final Map<String, Long> lastFlyerActionTicks = new HashMap<>();
 			private final Map<String, String> botFollowTargets = new HashMap<>();
 				private final Map<String, Vec3> botGotoPositions = new HashMap<>();
 				private final Map<String, Long> botGotoLastSentTicks = new HashMap<>();
@@ -220,6 +227,7 @@ public final class CannonSession {
 							tickTargeting(server, now);
 							tickDestroyEveryone(server);
 							tickArtilleryTravelWeapons(server);
+							tickSpecializedCombat(server, now);
 							tickFoodForaging(server, now);
 						tickIdleWander(server, now);
 						tickCourierTasks(server, now);
@@ -1634,8 +1642,8 @@ public final class CannonSession {
 								boolean sendMove = targetChanged || (destinationChanged
 									&& (!stablePositioningMove || gotoCooldownPassed || largeCorrection));
 								int moveResult = 1;
-								if (sendMove) {
-									moveResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.goToPosition);
+									if (sendMove && bot.superDivision != SuperDivision.FLYER) {
+										moveResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.goToPosition);
 									if (moveResult > 0) {
 										botGotoPositions.put(bot.name, destination);
 										botGotoLastSentTicks.put(bot.name, now);
@@ -1649,9 +1657,12 @@ public final class CannonSession {
 							// VexBot may accept an attack command during fake-player warmup
 							// without starting combat. Re-send it on every sync tick while
 							// the target remains selected instead of issuing it only once.
-								int attackResult = attack ? CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.attack) : 1;
-							if (attack && attackResult > 0) {
-								botAttackTargets.put(bot.name, newTarget);
+								boolean useVexBotMelee = bot.superDivision == SuperDivision.NONE
+									|| bot.superDivision == SuperDivision.SURFACE;
+								int attackResult = attack && useVexBotMelee
+									? CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.attack) : 1;
+								if (attack && attackResult > 0) {
+									botAttackTargets.put(bot.name, newTarget);
 							} else if (attack) {
 								NullCannon.LOG.warn("[NULL Cannon] attack for {} -> {} returned {}", bot.name, newTarget, attackResult);
 							} else {
@@ -1886,6 +1897,99 @@ public final class CannonSession {
 						syncArtilleryWeapon(server, level, soldier, bot, true, vars);
 					}
 				}
+			}
+		}
+
+		private void tickSpecializedCombat(MinecraftServer server, long now) {
+			if (phase != Phase.ACTIVE) return;
+			for (Bot bot : bots) {
+				if (bot.failed || !bot.equipped || bot.personalTask != null) continue;
+				ServerPlayer soldier = onlineBot(server, bot);
+				if (soldier == null) continue;
+				LivingEntity target = specializedTarget(server, bot, soldier);
+				if (target == null || target.level() != soldier.level() || !target.isAlive()) continue;
+				if (bot.superDivision == SuperDivision.ARTILLERY) {
+					double distance = soldier.distanceTo(target);
+					if (distance >= 16.0 && distance <= 34.0
+						&& now - lastArtilleryShotTicks.getOrDefault(bot.name, Long.MIN_VALUE) >= 20L) {
+						ServerLevel level = (ServerLevel) soldier.level();
+						Map<String, String> vars = baseVars(Config.get(), ownerName, bot.name, level, soldier.position());
+						syncArtilleryWeapon(server, level, soldier, bot, true, vars);
+						if (fireArtilleryShot(soldier, target)) {
+							lastArtilleryShotTicks.put(bot.name, now);
+						}
+					}
+				} else if (bot.superDivision == SuperDivision.FLYER) {
+					tickFlyerCombat(soldier, target, now, bot);
+				}
+			}
+		}
+
+		private LivingEntity specializedTarget(MinecraftServer server, Bot bot, ServerPlayer soldier) {
+			String playerName = botAttackTargets.get(bot.name);
+			if (playerName != null) {
+				ServerPlayer target = server.getPlayerList().getPlayerByName(playerName);
+				if (target != null && target.level() == soldier.level() && attacksTarget(target)) return target;
+			}
+			UUID entityUuid = huntEntityTargets.get(bot.name);
+			if (entityUuid != null) {
+				Entity target = soldier.level().getEntity(entityUuid);
+				if (target instanceof LivingEntity living && living.isAlive()) return living;
+			}
+			return null;
+		}
+
+		private boolean fireArtilleryShot(ServerPlayer shooter, LivingEntity target) {
+			if (shooter.level().isClientSide()) return false;
+			shooter.lookAt(EntityAnchorArgument.Anchor.EYES, target.getEyePosition());
+			ItemStack stack = shooter.getMainHandItem();
+			if (stack.getItem() instanceof BowItem bow) {
+				shooter.startUsingItem(InteractionHand.MAIN_HAND);
+				boolean fired = bow.releaseUsing(stack, shooter.level(), shooter, 0);
+				shooter.stopUsingItem();
+				return fired;
+			}
+			if (stack.getItem() instanceof CrossbowItem crossbow) {
+				if (!CrossbowItem.isCharged(stack)) {
+					shooter.startUsingItem(InteractionHand.MAIN_HAND);
+					int chargeTicks = CrossbowItem.getChargeDuration(stack, shooter);
+					crossbow.onUseTick(shooter.level(), shooter, stack,
+						crossbow.getUseDuration(stack, shooter) - chargeTicks);
+					shooter.stopUsingItem();
+				}
+				if (CrossbowItem.isCharged(stack)) {
+					crossbow.performShooting(shooter.level(), shooter, InteractionHand.MAIN_HAND, stack, 3.15F, 1.0F, target);
+					return true;
+				}
+			}
+			return false;
+		}
+
+		private void tickFlyerCombat(ServerPlayer flyer, LivingEntity target, long now, Bot bot) {
+			flyer.lookAt(EntityAnchorArgument.Anchor.EYES, target.getEyePosition());
+			Vec3 direction = target.getEyePosition().subtract(flyer.getEyePosition()).normalize();
+			double distance = flyer.distanceTo(target);
+			if (distance > 5.0) {
+				flyer.startFallFlying();
+				flyer.setDeltaMovement(direction.scale(0.65).add(0.0, 0.08, 0.0));
+				if (distance <= 30.0 && now - lastFlyerActionTicks.getOrDefault(bot.name, Long.MIN_VALUE) >= 30L) {
+					Inventory inventory = flyer.getInventory();
+					for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+						ItemStack stack = inventory.getItem(slot);
+						if (stack.is(Items.WIND_CHARGE)) {
+							stack.shrink(1);
+							ServerLevel level = (ServerLevel) flyer.level();
+							WindCharge charge = new WindCharge(flyer, level, flyer.getX(), flyer.getEyePosition().y, flyer.getZ());
+							charge.setDeltaMovement(direction.scale(1.35));
+							level.addFreshEntity(charge);
+							lastFlyerActionTicks.put(bot.name, now);
+							break;
+						}
+					}
+				}
+			} else if (now - lastFlyerActionTicks.getOrDefault(bot.name, Long.MIN_VALUE) >= 10L) {
+				flyer.attack(target);
+				lastFlyerActionTicks.put(bot.name, now);
 			}
 		}
 
