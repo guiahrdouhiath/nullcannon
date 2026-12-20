@@ -880,25 +880,25 @@ public final class CannonSession {
 					return true;
 				}
 				boolean creativeBuild = joined.endsWith("с креативом") || joined.endsWith("in creative");
-					if (creativeBuild) setCivilizationBuildersCreative(server);
+					int creativeBuilders = creativeBuild ? setCivilizationBuildersCreative(server) : 0;
 					List<CivilizationPackageStore.Manifest> manifests = CivilizationPackageStore.manifests();
 					ServerPlayer commander = owner(server);
-					if (CivilizationExecutor.isActive(ownerUuid.toString())) {
-						civilizationBuildOrdered = false;
-						order = Order.HOLD;
-						commanderMessage(server, creativeBuild
-							? "Runtime executor уже активен; NULL продолжают строительство в Creative."
-							: "Runtime executor уже активен; NULL продолжают строительство.");
+						if (CivilizationExecutor.isActive(ownerUuid.toString())) {
+							civilizationBuildOrdered = false;
+							order = Order.HOLD;
+							commanderMessage(server, creativeBuild
+								? "Runtime executor уже активен; " + creativeBuilders + " NULL подтверждены в Creative и продолжают строительство."
+								: "Runtime executor уже активен; NULL продолжают строительство.");
 						return true;
 					}
 					if (commander != null && commander.level() instanceof ServerLevel level && civilizationAnchor != null && !manifests.isEmpty()) {
 						CivilizationPackageStore.Manifest manifest = manifests.get(0);
-						boolean started = CivilizationExecutor.start(ownerUuid.toString(), level, BlockPos.containing(civilizationAnchor), manifest.id());
+							boolean started = CivilizationExecutor.start(ownerUuid.toString(), level, BlockPos.containing(civilizationAnchor), manifest.id(), creativeBuild);
 						if (started) {
 							civilizationBuildOrdered = false;
 							order = Order.HOLD;
 							commanderMessage(server, creativeBuild
-								? "Приказ принят: NULL переведены в Creative и начинают быстро строить " + manifest.displayName() + "."
+									? "Приказ принят: " + creativeBuilders + " NULL подтверждены в Creative и начинают строить " + manifest.displayName() + "."
 								: "Приказ принят: NULL начинают строить " + manifest.displayName() + " из sparse work packages. Пакеты устанавливаются постепенно, чанки и существующие блоки защищены.");
 							return true;
 						}
@@ -2096,13 +2096,21 @@ public final class CannonSession {
 		}
 	}
 
-		private void setCivilizationBuildersCreative(MinecraftServer server) {
+		private int setCivilizationBuildersCreative(MinecraftServer server) {
 			int changed = 0;
 			for (Bot bot : bots) {
 				ServerPlayer player = onlineBot(server, bot);
-				if (player != null && !bot.failed && player.setGameMode(GameType.CREATIVE)) changed++;
+				if (player == null || bot.failed) continue;
+				player.setGameMode(GameType.CREATIVE);
+				if (!player.isCreative()) {
+					ServerLevel level = (ServerLevel) player.level();
+					Map<String, String> vars = baseVars(Config.get(), ownerName, bot.name, level, player.position());
+					CommandRunner.run(server, level, player.position(), vars, "gamemode creative {name}");
+				}
+				if (player.isCreative()) changed++;
 			}
 			NullCannon.LOG.info("[NULL Cannon] creative civilization test mode enabled for {} bot(s)", changed);
+			return changed;
 		}
 
 		/** Places open MIT structure templates only after the leader's explicit order. */

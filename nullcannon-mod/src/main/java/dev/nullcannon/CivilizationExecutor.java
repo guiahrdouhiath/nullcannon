@@ -32,10 +32,14 @@ public final class CivilizationExecutor {
 	}
 
 	public static synchronized boolean start(String ownerKey, ServerLevel level, BlockPos origin, String civilizationId) {
+		return start(ownerKey, level, origin, civilizationId, false);
+	}
+
+	public static synchronized boolean start(String ownerKey, ServerLevel level, BlockPos origin, String civilizationId, boolean accelerated) {
 		if (JOBS.containsKey(ownerKey)) return false;
 		CivilizationPackageStore.Manifest manifest = CivilizationPackageStore.manifest(civilizationId);
 		if (manifest == null || manifest.packages().isEmpty()) return false;
-		JOBS.put(ownerKey, new Job(ownerKey, level, origin.immutable(), manifest));
+		JOBS.put(ownerKey, new Job(ownerKey, level, origin.immutable(), manifest, accelerated));
 		return true;
 	}
 
@@ -62,7 +66,8 @@ public final class CivilizationExecutor {
 		private final String ownerKey;
 		private final ServerLevel level;
 		private final BlockPos origin;
-		private final CivilizationPackageStore.Manifest manifest;
+			private final CivilizationPackageStore.Manifest manifest;
+			private final boolean accelerated;
 		private final ArrayDeque<String> pending = new ArrayDeque<>();
 		private List<ResolvedBlock> blocks = List.of();
 		private int cursor;
@@ -72,11 +77,12 @@ public final class CivilizationExecutor {
 		private int placed;
 		private int skipped;
 
-		private Job(String ownerKey, ServerLevel level, BlockPos origin, CivilizationPackageStore.Manifest manifest) {
+		private Job(String ownerKey, ServerLevel level, BlockPos origin, CivilizationPackageStore.Manifest manifest, boolean accelerated) {
 			this.ownerKey = ownerKey;
 			this.level = level;
 			this.origin = origin;
 			this.manifest = manifest;
+			this.accelerated = accelerated;
 			this.pending.addAll(manifest.packages());
 		}
 
@@ -89,14 +95,12 @@ public final class CivilizationExecutor {
 				NullCannon.LOG.info("[NULL Cannon] civilization {} completed: placed {}, skipped {}", manifest.id(), placed, skipped);
 				return true;
 			}
-			int budget = Math.max(1, config.maxBlocksPerTick);
+			int budget = accelerated ? Math.max(1, Math.min(4096, Math.max(config.maxBlocksPerTick, 4096)))
+				: Math.max(1, config.maxBlocksPerTick);
 			while (budget-- > 0 && cursor < blocks.size()) {
 				ResolvedBlock block = blocks.get(cursor++);
 				BlockPos pos = origin.offset(block.x, block.y, block.z);
-				if (!level.hasChunkAt(pos)) {
-					cursor--;
-					return false;
-				}
+				if (!level.hasChunkAt(pos)) level.getChunkAt(pos);
 				if (config.protectLiquids && !level.getFluidState(pos).isEmpty() && !block.state.getFluidState().isEmpty()) {
 					skipped++;
 					continue;
