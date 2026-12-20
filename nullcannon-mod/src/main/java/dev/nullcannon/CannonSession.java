@@ -628,9 +628,15 @@ public final class CannonSession {
 		if (joined.equals("нейтрально") || joined.equals("нейтральный") || joined.equals("нейтрален") || joined.equals("нейтралитет")
 			|| joined.equals("neutral") || joined.equals("neutral mode") || joined.equals("passive")) {
 			switchTo(server, Order.NEUTRAL, null);
-			commanderMessage(server, "Order accepted: neutral. NULL ignores players until one attacks the army or you.");
+			commanderMessage(server, "Order accepted: neutral. NULL will roam and hunt hostile mobs while ignoring players until attacked.");
 			return true;
 		}
+		if (joined.equals("свободны") || joined.equals("свободен") || joined.equals("свободно")
+			|| joined.equals("free") || joined.equals("roam") || joined.equals("wander")) {
+			switchTo(server, Order.NEUTRAL, null);
+			commanderMessage(server, "Order accepted: free roam. NULL will wander and hunt hostile mobs, while remaining neutral to players.");
+				return true;
+			}
 			if (joined.equals("никого не трогать") || joined.equals("никого") || joined.equals("стойте смирно") || joined.equals("стойте")
 				|| joined.equals("стой") || joined.equals("hold position") || joined.equals("hold") || joined.equals("ignore everyone")) {
 				switchTo(server, Order.HOLD, null);
@@ -902,7 +908,8 @@ public final class CannonSession {
 				"  null mine <item> [amount] / нулл накопай «предмет» [количество] - shared amount, or mine until tools break",
 				"  null to \"nick\" / нулл к «ник», null from \"nick\" / нулл от «ник»",
 			"  null stop / нулл стоп - stop following and hold position",
-			"  null neutral / нулл нейтрально - ignore players until attacked",
+			"  null neutral / нулл нейтрально - roam and hunt hostile mobs, ignore players until attacked",
+			"  null free / нулл свободны - resume independent roaming while remaining neutral to players",
 			"  null destroy everyone / нулл уничтожьте всех",
 			"  null hold position / нулл стойте смирно",
 			"  null thanks / нулл спасибо - withdraw the army"
@@ -2111,9 +2118,11 @@ public final class CannonSession {
 
 	private boolean hasNearbyHostileMob(Bot bot, ServerPlayer soldier, long now) {
 		if (now >= bot.hostileMobScanAt) {
-			AABB scan = soldier.getBoundingBox().inflate(64.0);
+			// Only hand over movement when a hostile is close enough to be an immediate fight.
+			// A distant mob anywhere in the 64-block auto-target radius must not freeze patrol routes.
+			AABB scan = soldier.getBoundingBox().inflate(12.0);
 			bot.hostileMobNearby = !soldier.level().getEntitiesOfClass(Mob.class, scan,
-				mob -> mob.isAlive() && mob instanceof Enemy).isEmpty();
+				mob -> mob.isAlive() && mob instanceof Enemy && mob.distanceToSqr(soldier) <= 144.0).isEmpty();
 			bot.hostileMobScanAt = now + 10L;
 		}
 		return bot.hostileMobNearby;
