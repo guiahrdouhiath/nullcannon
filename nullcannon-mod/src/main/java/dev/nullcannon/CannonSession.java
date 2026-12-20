@@ -2,6 +2,7 @@ package dev.nullcannon;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -44,7 +45,6 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -107,9 +107,10 @@ public final class CannonSession {
 		private final Set<String> targetedPlayers = new HashSet<>();
 		/** Players who hit the commander or a NULL soldier first; they lose their neutral status. */
 		private final Map<UUID, String> hostilePlayers = new java.util.LinkedHashMap<>();
-				private final Map<String, String> botAttackTargets = new HashMap<>();
-				private final Map<String, Boolean> artilleryCombatMode = new HashMap<>();
-				private final Map<String, String> botFollowTargets = new HashMap<>();
+			private final Map<String, String> botAttackTargets = new HashMap<>();
+			private final Map<String, Boolean> artilleryCombatMode = new HashMap<>();
+			private final Map<String, UUID> huntEntityTargets = new HashMap<>();
+			private final Map<String, String> botFollowTargets = new HashMap<>();
 				private final Map<String, Vec3> botGotoPositions = new HashMap<>();
 				private final Map<String, Long> botGotoLastSentTicks = new HashMap<>();
 				private final Map<String, Vec3> retreatDirections = new HashMap<>();
@@ -529,6 +530,7 @@ public final class CannonSession {
 				if (notView) {
 				if (!notViewCharged) {
 					clearArmor(server, level, player, vars);
+					clearHands(server, level, player, vars);
 					runEffect(server, level, player, vars, "effect give {name} minecraft:invisibility 1000000 0 true");
 				} else {
 					runEffect(server, level, player, vars, "effect give {name} minecraft:invisibility 6000 0 true");
@@ -538,8 +540,12 @@ public final class CannonSession {
 			NullCannon.LOG.info("[NULL Cannon] {} {} is ready in team '{}'", bot.role, bot.name, cfg.team);
 		}
 
-			private void syncArtilleryWeapon(MinecraftServer server, ServerLevel level, ServerPlayer player, Bot bot, boolean combat, Map<String, String> vars) {
-				Boolean previous = artilleryCombatMode.get(bot.name);
+		private void syncArtilleryWeapon(MinecraftServer server, ServerLevel level, ServerPlayer player, Bot bot, boolean combat, Map<String, String> vars) {
+			if (notView && !notViewCharged) {
+				clearHands(server, level, player, vars);
+				return;
+			}
+			Boolean previous = artilleryCombatMode.get(bot.name);
 				if (previous != null && previous == combat) return;
 				Config.Commands commands = Config.get().commands;
 				String template = combat ? commands.superArtilleryCombatWeapon : commands.superArtilleryTravelWeapon;
@@ -551,12 +557,22 @@ public final class CannonSession {
 				}
 			}
 
-			private void clearArmor(MinecraftServer server, ServerLevel level, ServerPlayer player, Map<String, String> vars) {
+		private void clearArmor(MinecraftServer server, ServerLevel level, ServerPlayer player, Map<String, String> vars) {
 			for (String slot : List.of("head", "chest", "legs", "feet")) {
 				int result = CommandRunner.run(server, level, player.position(), vars,
 					"item replace entity {name} armor." + slot + " with minecraft:air 1");
 				if (result < 0) {
 					NullCannon.LOG.warn("[NULL Cannon] could not clear notview armor slot {} for {} (result {})", slot, player.getName().getString(), result);
+				}
+			}
+		}
+
+		private void clearHands(MinecraftServer server, ServerLevel level, ServerPlayer player, Map<String, String> vars) {
+			for (String slot : List.of("weapon.mainhand", "weapon.offhand")) {
+				int result = CommandRunner.run(server, level, player.position(), vars,
+					"item replace entity {name} " + slot + " with minecraft:air 1");
+				if (result < 0) {
+					NullCannon.LOG.warn("[NULL Cannon] could not clear notview hand slot {} for {} (result {})", slot, player.getName().getString(), result);
 				}
 			}
 		}
@@ -1773,18 +1789,61 @@ public final class CannonSession {
 		}
 	}
 
-		/** The explicit destroy-everyone order also covers passive mobs, pets and bosses. */
+		/**
+		 * HUNT is deliberately handled by the normal target synchronizer and VexBot combat.
+		 * Do not call LivingEntity#kill here: that would make every target disappear in one
+		 * server tick instead of being attacked by the NULL army.
+		 */
 		private void tickDestroyEveryone(MinecraftServer server) {
 			if (phase != Phase.ACTIVE || order != Order.HUNT) return;
-			for (ServerLevel level : server.getAllLevels()) {
-				for (Entity rawEntity : new ArrayList<>(level.getEntities(EntityTypeTest.forClass(Entity.class), entity -> entity instanceof LivingEntity))) {
-					if (!(rawEntity instanceof LivingEntity entity)) continue;
-					if (!entity.isAlive() || entity.getUUID().equals(ownerUuid) || isSessionBot(entity)) continue;
-					if (entity instanceof ServerPlayer player
-						&& (player.isCreative() || player.isSpectator() || eliminated.contains(player.getUUID()))) continue;
-					entity.kill(level);
+			Config cfg = Config.get();
+			for (Bot bot : bots) {
+				ServerPlayer soldier = onlineBot(server, bot);
+				if (soldier == null || bot.failed || !bot.equipped || bot.personalTask != null
+					|| bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty()
+					|| botAttackTargets.containsKey(bot.name)) continue;
+
+				LivingEntity target = nearestHuntEntity(soldier);
+				if (target == null) {
+					huntEntityTargets.remove(bot.name);
+					continue;
+				}
+				UUID oldTarget = huntEntityTargets.put(bot.name, target.getUUID());
+				ServerLevel level = (ServerLevel) soldier.level();
+				Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, soldier.position());
+				vars.put("x", CommandRunner.coord(target.getX()));
+				vars.put("y", CommandRunner.coord(target.getY()));
+				vars.put("z", CommandRunner.coord(target.getZ()));
+				Vec3 destination = target.position();
+				Vec3 previous = botGotoPositions.get(bot.name);
+				long lastGoto = botGotoLastSentTicks.getOrDefault(bot.name, Long.MIN_VALUE);
+				boolean changed = oldTarget == null || !oldTarget.equals(target.getUUID());
+				boolean moved = previous == null || destination.subtract(previous).lengthSqr() >= 1.0;
+				if (changed || (moved && server.getTickCount() - lastGoto >= 10L)) {
+					int result = CommandRunner.run(server, level, soldier.position(), vars, cfg.commands.goToPosition);
+					if (result > 0) {
+						botGotoPositions.put(bot.name, destination);
+						botGotoLastSentTicks.put(bot.name, (long) server.getTickCount());
+					}
+				}
+				if (soldier.level() == target.level() && soldier.distanceToSqr(target) <= 20.25) {
+					soldier.attack(target);
+					if (bot.superDivision == SuperDivision.ARTILLERY) {
+						syncArtilleryWeapon(server, level, soldier, bot, true, vars);
+					}
 				}
 			}
+		}
+
+		private LivingEntity nearestHuntEntity(ServerPlayer soldier) {
+			ServerLevel level = (ServerLevel) soldier.level();
+			return level.getEntitiesOfClass(LivingEntity.class, soldier.getBoundingBox().inflate(70.0), entity -> {
+				if (!entity.isAlive() || entity.getUUID().equals(ownerUuid) || isSessionBot(entity)) return false;
+				if (entity instanceof ServerPlayer player) {
+					return !player.isCreative() && !player.isSpectator() && !eliminated.contains(player.getUUID());
+				}
+				return true;
+			}).stream().min(Comparator.comparingDouble(soldier::distanceToSqr)).orElse(null);
 		}
 
 		private void tickFoodForaging(MinecraftServer server, long now) {

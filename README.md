@@ -63,7 +63,7 @@ The OP who owns the active session may issue these commands without `/`, using `
 * `null mine/dig/excavate/harvest/chop down <item> [amount]` / `нулл вскопай/накопай/наруби «предмет» [количество]` — accepts natural verb variants and multi-word item names; amount is optional. Without it each miner works until its tool breaks or `null stop` is issued. `wood`, `logs`, and `дерево` mean all vanilla log/stem types.
 * `null stop` / `нулл стоп` — cancels movement, attacks and personal orders, then holds position without removing the army
 * `null charge` / `нулл заряжай` — in a `notview` session, equips every available NULL bot and refreshes invisibility for 5 minutes
-* `null destroy everyone` / `нулл уничтожьте всех` (also `все`, `destroy all`, `kill all`) — destroys every loaded living entity in every loaded dimension, including passive animals, dogs and the Warden. It excludes creative/spectator/dead players, the leader and all NULL soldiers.
+* `null destroy everyone` / `нулл уничтожьте всех` (also `все`, `destroy all`, `kill all`) — orders the NULL army to fight every loaded living entity in every loaded dimension, including passive animals, dogs and the Warden. Targets die through normal NULL attacks rather than a server-side instant kill. It excludes creative/spectator/dead players, the leader and all NULL soldiers.
 * `null ignore everyone` / `нулл никого не трогать`
 * `null neutral` / `нулл нейтрально` — roams and hunts hostile mobs while ignoring players until one attacks the commander or a NULL soldier
 * `null free` / `нулл свободны` — resumes independent roaming while remaining neutral to players
@@ -255,7 +255,7 @@ cd nullcannon-mod
 * `null ranks N` / `нулл шеренга по N` — следует за командиром устойчивыми рядами, по N солдат в шеренге (от 1 до 25)
 * `null mine/dig/excavate/harvest/chop down <item> [amount]` / `нулл вскопай/накопай/выкопай/наруби/сруби «предмет» [количество]` — синонимы и многословные названия; количество необязательно. Без числа каждый копает до поломки инструмента или команды `нулл стоп`. `дерево`/`logs` означает все ванильные типы брёвен и стеблей; `дубовые брёвна`/`oak logs` выбирает дуб. Например: `нулл накопай «колотый глубинный сланец» 16` ищет именно `cobbled_deepslate`.
 * `null stop` / `нулл стоп` — отменяет движение, атаки и личные приказы, затем удерживает позицию без удаления армии
-* `null destroy everyone` / `нулл уничтожьте всех` (также `все`, `destroy all`, `kill all`) — уничтожает всех загруженных живых сущностей во всех загруженных измерениях, включая животных, собак и Вардена; исключает игроков в креативе/спектаторе/уже умерших, лидера и всех NULL-солдат.
+* `null destroy everyone` / `нулл уничтожьте всех` (также `все`, `destroy all`, `kill all`) — приказывает NULL сражаться со всеми загруженными живыми сущностями во всех загруженных измерениях, включая животных, собак и Вардена. Сущности погибают от обычных атак NULL, а не от мгновенного серверного `kill`; исключаются игроки в креативе/спектаторе/уже умершие, лидер и все NULL-солдаты.
 * `null ignore everyone` / `нулл никого не трогать`
 * `null neutral` / `нулл нейтрально` — свободно ходит и охотится на враждебных мобов, игнорируя игроков до атаки на командира или солдата NULL
 * `null free` / `нулл свободны` — возобновляет независимое блуждание, сохраняя нейтралитет к игрокам
