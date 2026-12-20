@@ -109,6 +109,8 @@
       "item replace entity {name} inventory.13 with minecraft:firework_rocket 64",
       "item replace entity {name} inventory.14 with minecraft:arrow 64"
     ],
+    "superArtilleryTravelWeapon": "item replace entity {name} weapon.mainhand with minecraft:bow[minecraft:enchantments={\"minecraft:power\":5,\"minecraft:flame\":1,\"minecraft:punch\":2,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+    "superArtilleryCombatWeapon": "item replace entity {name} weapon.mainhand with minecraft:crossbow[minecraft:enchantments={\"minecraft:quick_charge\":3,\"minecraft:piercing\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
     "superFlyerEquip": [
       "item replace entity {name} weapon.mainhand with minecraft:mace[minecraft:enchantments={\"minecraft:density\":5,\"minecraft:wind_burst\":3,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
       "item replace entity {name} inventory.11 with minecraft:wind_charge 64",

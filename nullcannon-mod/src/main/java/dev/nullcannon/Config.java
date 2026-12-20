@@ -92,6 +92,8 @@ public final class Config {
 		public String stopGoTo = "vexbot goto {name} stop";
 			public List<String> equip = new ArrayList<>();
 			public List<String> superArtilleryEquip = new ArrayList<>();
+			public String superArtilleryTravelWeapon = "item replace entity {name} weapon.mainhand with minecraft:bow 1";
+			public String superArtilleryCombatWeapon = "item replace entity {name} weapon.mainhand with minecraft:crossbow 1";
 			public List<String> superFlyerEquip = new ArrayList<>();
 				public List<String> commanderEquip = new ArrayList<>();
 			public List<String> colonelEquip = new ArrayList<>();
@@ -375,6 +377,12 @@ public final class Config {
 		if (commands.movementTeamSetup == null) commands.movementTeamSetup = new ArrayList<>();
 			if (commands.equip == null) commands.equip = new ArrayList<>();
 			if (commands.superArtilleryEquip == null) commands.superArtilleryEquip = new ArrayList<>();
+			if (commands.superArtilleryTravelWeapon == null || commands.superArtilleryTravelWeapon.isBlank()) {
+				commands.superArtilleryTravelWeapon = "item replace entity {name} weapon.mainhand with minecraft:bow 1";
+			}
+			if (commands.superArtilleryCombatWeapon == null || commands.superArtilleryCombatWeapon.isBlank()) {
+				commands.superArtilleryCombatWeapon = "item replace entity {name} weapon.mainhand with minecraft:crossbow 1";
+			}
 			if (commands.superFlyerEquip == null) commands.superFlyerEquip = new ArrayList<>();
 			if (commands.superColonelEquip == null) commands.superColonelEquip = new ArrayList<>();
 		if (commands.commanderEquip == null) commands.commanderEquip = new ArrayList<>();

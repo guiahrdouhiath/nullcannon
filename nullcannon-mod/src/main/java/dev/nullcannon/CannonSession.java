@@ -108,6 +108,7 @@ public final class CannonSession {
 		/** Players who hit the commander or a NULL soldier first; they lose their neutral status. */
 		private final Map<UUID, String> hostilePlayers = new java.util.LinkedHashMap<>();
 				private final Map<String, String> botAttackTargets = new HashMap<>();
+				private final Map<String, Boolean> artilleryCombatMode = new HashMap<>();
 				private final Map<String, String> botFollowTargets = new HashMap<>();
 				private final Map<String, Vec3> botGotoPositions = new HashMap<>();
 				private final Map<String, Long> botGotoLastSentTicks = new HashMap<>();
@@ -537,7 +538,20 @@ public final class CannonSession {
 			NullCannon.LOG.info("[NULL Cannon] {} {} is ready in team '{}'", bot.role, bot.name, cfg.team);
 		}
 
-		private void clearArmor(MinecraftServer server, ServerLevel level, ServerPlayer player, Map<String, String> vars) {
+			private void syncArtilleryWeapon(MinecraftServer server, ServerLevel level, ServerPlayer player, Bot bot, boolean combat, Map<String, String> vars) {
+				Boolean previous = artilleryCombatMode.get(bot.name);
+				if (previous != null && previous == combat) return;
+				Config.Commands commands = Config.get().commands;
+				String template = combat ? commands.superArtilleryCombatWeapon : commands.superArtilleryTravelWeapon;
+				int result = CommandRunner.run(server, level, player.position(), vars, template);
+				if (result < 0) {
+					NullCannon.LOG.warn("[NULL Cannon] could not switch artillery {} to {} weapon (result {})", bot.name, combat ? "combat" : "travel", result);
+				} else {
+					artilleryCombatMode.put(bot.name, combat);
+				}
+			}
+
+			private void clearArmor(MinecraftServer server, ServerLevel level, ServerPlayer player, Map<String, String> vars) {
 			for (String slot : List.of("head", "chest", "legs", "feet")) {
 				int result = CommandRunner.run(server, level, player.position(), vars,
 					"item replace entity {name} armor." + slot + " with minecraft:air 1");
@@ -1472,10 +1486,17 @@ public final class CannonSession {
 						}
 					String oldTarget = botAttackTargets.get(bot.name);
 					String oldFollowTarget = botFollowTargets.get(bot.name);
-					ServerPlayer selectedTarget = desiredByBot.get(bot.name);
-					String newTarget = selectedTarget == null ? null : selectedTarget.getName().getString();
-					boolean attack = selectedTarget != null && attacksTarget(selectedTarget);
-					if (oldTarget != null && (!oldTarget.equalsIgnoreCase(newTarget == null ? "" : newTarget) || !attack)) {
+						ServerPlayer selectedTarget = desiredByBot.get(bot.name);
+						String newTarget = selectedTarget == null ? null : selectedTarget.getName().getString();
+						boolean attack = selectedTarget != null && attacksTarget(selectedTarget);
+						if (bot.superDivision == SuperDivision.ARTILLERY) {
+							ServerPlayer artillery = onlineBot(server, bot);
+							if (artillery != null) {
+								Map<String, String> weaponVars = baseVars(cfg, ownerName, bot.name, (ServerLevel) artillery.level(), artillery.position());
+								syncArtilleryWeapon(server, (ServerLevel) artillery.level(), artillery, bot, attack, weaponVars);
+							}
+						}
+						if (oldTarget != null && (!oldTarget.equalsIgnoreCase(newTarget == null ? "" : newTarget) || !attack)) {
 					Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, commandSource.position());
 					CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.stopAttack);
 					botAttackTargets.remove(bot.name);
