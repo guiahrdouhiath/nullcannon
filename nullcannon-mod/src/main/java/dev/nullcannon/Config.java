@@ -93,9 +93,10 @@ public final class Config {
 			public List<String> equip = new ArrayList<>();
 			public List<String> superArtilleryEquip = new ArrayList<>();
 			public List<String> superFlyerEquip = new ArrayList<>();
-			public List<String> commanderEquip = new ArrayList<>();
-		public List<String> colonelEquip = new ArrayList<>();
-		public List<String> commanderSetup = new ArrayList<>();
+				public List<String> commanderEquip = new ArrayList<>();
+			public List<String> colonelEquip = new ArrayList<>();
+			public List<String> superColonelEquip = new ArrayList<>();
+			public List<String> commanderSetup = new ArrayList<>();
 		public List<String> effects = new ArrayList<>();
 		public String clear = "clear {name}";
 		public String teleport = "execute in {dim} run tp {name} {x} {y} {z}";
@@ -292,12 +293,38 @@ public final class Config {
 						commands.addProperty("attack", "vexbot attack {name} {target}");
 						NullCannon.LOG.info("[NULL Cannon] migrated commands.attack to VexBot 3.3.29 syntax 'vexbot attack <bot> <player>'");
 					}
-					if (commands != null && commands.has("stopAttack")
-						&& "vexbot attack stop botName {name}".equals(commands.get("stopAttack").getAsString())) {
-						commands.addProperty("stopAttack", "vexbot attack stop {name}");
-						NullCannon.LOG.info("[NULL Cannon] migrated commands.stopAttack to VexBot 3.3.29 syntax 'vexbot attack stop <bot>'");
-					}
-				Config loaded = GSON.fromJson(merged, Config.class);
+						if (commands != null && commands.has("stopAttack")
+							&& "vexbot attack stop botName {name}".equals(commands.get("stopAttack").getAsString())) {
+							commands.addProperty("stopAttack", "vexbot attack stop {name}");
+							NullCannon.LOG.info("[NULL Cannon] migrated commands.stopAttack to VexBot 3.3.29 syntax 'vexbot attack stop <bot>'");
+						}
+						if (!merged.has("_superColonelFlyerKitMigrated") && commands != null) {
+							JsonArray colonel = commands.has("colonelEquip") && commands.get("colonelEquip").isJsonArray()
+								? commands.getAsJsonArray("colonelEquip") : new JsonArray();
+							JsonArray superColonel = commands.has("superColonelEquip") && commands.get("superColonelEquip").isJsonArray()
+								? commands.getAsJsonArray("superColonelEquip") : new JsonArray();
+							String baseSpear = "item replace entity {name} weapon.mainhand with minecraft:netherite_spear[minecraft:enchantments={\"minecraft:lunge\":5,\"minecraft:sharpness\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1";
+							String[] flyerEntries = {
+								"item replace entity {name} weapon.mainhand with minecraft:mace[minecraft:enchantments={\"minecraft:density\":5,\"minecraft:wind_burst\":3,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+								"item replace entity {name} inventory.13 with minecraft:elytra[minecraft:enchantments={\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+								"item replace entity {name} inventory.14 with minecraft:wind_charge 64",
+								"item replace entity {name} inventory.15 with minecraft:firework_rocket 64",
+								"item replace entity {name} inventory.16 with minecraft:firework_rocket 64",
+								"item replace entity {name} inventory.17 with minecraft:netherite_spear[minecraft:enchantments={\"minecraft:lunge\":5,\"minecraft:sharpness\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1"
+							};
+							for (String entry : flyerEntries) {
+								for (int i = colonel.size() - 1; i >= 0; i--) {
+									if (entry.equals(colonel.get(i).getAsString())) colonel.remove(i);
+								}
+								if (!containsString(superColonel, entry)) superColonel.add(entry);
+							}
+							if (!containsString(colonel, baseSpear)) colonel.add(baseSpear);
+							commands.add("colonelEquip", colonel);
+							commands.add("superColonelEquip", superColonel);
+							merged.addProperty("_superColonelFlyerKitMigrated", true);
+							NullCannon.LOG.info("[NULL Cannon] separated Colonel flyer equipment into superColonelEquip");
+						}
+					Config loaded = GSON.fromJson(merged, Config.class);
 			instance = loaded == null ? new Config() : loaded;
 			instance.sanitize();
 			// Always write the merged result back so new keys show up in the file.
@@ -349,6 +376,7 @@ public final class Config {
 			if (commands.equip == null) commands.equip = new ArrayList<>();
 			if (commands.superArtilleryEquip == null) commands.superArtilleryEquip = new ArrayList<>();
 			if (commands.superFlyerEquip == null) commands.superFlyerEquip = new ArrayList<>();
+			if (commands.superColonelEquip == null) commands.superColonelEquip = new ArrayList<>();
 		if (commands.commanderEquip == null) commands.commanderEquip = new ArrayList<>();
 		if (commands.colonelEquip == null) commands.colonelEquip = new ArrayList<>();
 		if (commands.commanderSetup == null) commands.commanderSetup = new ArrayList<>();
@@ -400,8 +428,15 @@ public final class Config {
 				}
 			}
 			if (!present) {
-				array.add(entry);
+					array.add(entry);
+				}
 			}
 		}
+
+		private static boolean containsString(JsonArray array, String value) {
+			for (JsonElement element : array) {
+				if (element.isJsonPrimitive() && value.equals(element.getAsString())) return true;
+			}
+			return false;
+		}
 	}
-}

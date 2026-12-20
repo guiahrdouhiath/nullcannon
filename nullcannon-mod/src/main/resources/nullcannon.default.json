@@ -127,9 +127,12 @@
       "item replace entity {name} inventory.16 with minecraft:netherite_spear[minecraft:enchantments={\"minecraft:lunge\":5,\"minecraft:sharpness\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1"
     ],
     "colonelEquip": [
-      "item replace entity {name} weapon.mainhand with minecraft:mace[minecraft:enchantments={\"minecraft:density\":5,\"minecraft:wind_burst\":3,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+      "item replace entity {name} weapon.mainhand with minecraft:netherite_spear[minecraft:enchantments={\"minecraft:lunge\":5,\"minecraft:sharpness\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
       "item replace entity {name} armor.chest with minecraft:netherite_chestplate[minecraft:trim={material:\"minecraft:quartz\",pattern:\"minecraft:silence\"},minecraft:enchantments={\"minecraft:protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
-      "item replace entity {name} inventory.12 with minecraft:netherite_sword 1",
+      "item replace entity {name} inventory.12 with minecraft:netherite_sword 1"
+    ],
+    "superColonelEquip": [
+      "item replace entity {name} weapon.mainhand with minecraft:mace[minecraft:enchantments={\"minecraft:density\":5,\"minecraft:wind_burst\":3,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
       "item replace entity {name} inventory.13 with minecraft:elytra[minecraft:enchantments={\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
       "item replace entity {name} inventory.14 with minecraft:wind_charge 64",
       "item replace entity {name} inventory.15 with minecraft:firework_rocket 64",

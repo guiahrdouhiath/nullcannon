@@ -494,13 +494,21 @@ public final class CannonSession {
 			case COLONEL -> cfg.commands.colonelEquip;
 			case SOLDIER -> List.of();
 		};
-		for (String template : roleGear) {
-			int r = CommandRunner.run(server, level, player.position(), vars, template);
-			if (r < 0) {
-				NullCannon.LOG.warn("[NULL Cannon] {} equipment '{}' failed ({})", bot.role, CommandRunner.apply(template, vars), r);
+			for (String template : roleGear) {
+				int r = CommandRunner.run(server, level, player.position(), vars, template);
+				if (r < 0) {
+					NullCannon.LOG.warn("[NULL Cannon] {} equipment '{}' failed ({})", bot.role, CommandRunner.apply(template, vars), r);
+				}
 			}
-		}
-		if (bot.role == BotRole.COMMANDER) {
+			if (superMode && bot.role == BotRole.COLONEL) {
+				for (String template : cfg.commands.superColonelEquip) {
+					int r = CommandRunner.run(server, level, player.position(), vars, template);
+					if (r < 0) {
+						NullCannon.LOG.warn("[NULL Cannon] super Colonel equipment '{}' failed ({})", CommandRunner.apply(template, vars), r);
+					}
+				}
+			}
+			if (bot.role == BotRole.COMMANDER) {
 			for (String template : cfg.commands.commanderSetup) {
 				int r = CommandRunner.run(server, level, player.position(), vars, template);
 				if (r < 0) {
