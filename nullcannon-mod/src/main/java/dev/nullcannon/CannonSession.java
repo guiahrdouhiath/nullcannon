@@ -866,22 +866,36 @@ public final class CannonSession {
 				return true;
 			}
 
-			if (civilizationMode && (joined.equals("нулл здесь строим цивилизацию")
-				|| joined.equals("здесь строим цивилизацию")
-				|| joined.equals("null here we build a civilization")
-				|| joined.equals("here we build a civilization"))) {
+				if (civilizationMode && (joined.equals("нулл здесь строим цивилизацию")
+					|| joined.equals("здесь строим цивилизацию")
+					|| joined.equals("null here we build a civilization")
+					|| joined.equals("here we build a civilization"))) {
 				if (phase != Phase.ACTIVE) {
 					commanderMessage(server, "Сначала дождитесь полной высадки NULL.");
 					return true;
 				}
-				civilizationBuildOrdered = true;
-				civilizationBuildPlan = null;
-				civilizationBuildCursor = 0;
-				nextCivilizationBuildTick = server.getTickCount();
-				order = Order.HOLD;
-				commanderMessage(server, "Приказ принят: NULL начинают строить цивилизацию по ландшафту из открытых MIT-шаблонов.");
-				return true;
-			}
+					List<CivilizationPackageStore.Manifest> manifests = CivilizationPackageStore.manifests();
+					ServerPlayer commander = owner(server);
+					if (commander != null && commander.level() instanceof ServerLevel level && civilizationAnchor != null && !manifests.isEmpty()) {
+						CivilizationPackageStore.Manifest manifest = manifests.get(0);
+						boolean started = CivilizationExecutor.start(ownerUuid.toString(), level, BlockPos.containing(civilizationAnchor), manifest.id());
+						if (started) {
+							civilizationBuildOrdered = false;
+							order = Order.HOLD;
+							commanderMessage(server, "Приказ принят: NULL начинают строить " + manifest.displayName() + " из sparse work packages. Пакеты устанавливаются постепенно, чанки и существующие блоки защищены.");
+							return true;
+						}
+					}
+					civilizationBuildOrdered = true;
+					civilizationBuildPlan = null;
+					civilizationBuildCursor = 0;
+					nextCivilizationBuildTick = server.getTickCount();
+					order = Order.HOLD;
+					commanderMessage(server, manifests.isEmpty()
+						? "Приказ принят: runtime-схемы не загружены, использую старый fallback-план."
+						: "Приказ принят: runtime executor не смог запустить схему, использую fallback-план.");
+					return true;
+				}
 
 			if (isOwnerAttackCommand(joined)) {
 			ServerPlayer commander = owner(server);
@@ -3094,11 +3108,14 @@ public final class CannonSession {
 
 	// ------------------------------------------------------------------ finish
 
-	public void finish(MinecraftServer server, String reason, long now) {
-		if (phase == Phase.FINISHING || phase == Phase.DONE) {
-			return;
-		}
-		if (phase == Phase.ARMED) {
+		public void finish(MinecraftServer server, String reason, long now) {
+			if (phase == Phase.FINISHING || phase == Phase.DONE) {
+				return;
+			}
+			if (civilizationMode) {
+				CivilizationExecutor.cancel(ownerUuid.toString());
+			}
+			if (phase == Phase.ARMED) {
 			cancelArmed(server, reason);
 			return;
 		}
