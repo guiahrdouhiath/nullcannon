@@ -15,6 +15,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BiPredicate;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Vec3i;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.particles.ParticleTypes;
@@ -48,6 +49,11 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.HitResult;
@@ -140,9 +146,10 @@ public final class CannonSession {
 		private long nextIdleBuildWindowAt = Long.MIN_VALUE;
 		private long idleBuildWindowUntil;
 		private Vec3 civilizationAnchor;
-		private List<BuildPlacement> civilizationBuildPlan;
-		private int civilizationBuildCursor;
-		private long nextCivilizationBuildTick;
+			private List<CivilizationPlacement> civilizationBuildPlan;
+			private int civilizationBuildCursor;
+			private long nextCivilizationBuildTick;
+			private boolean civilizationBuildOrdered;
 		private long commanderSparCheckAt;
 		private long commanderSparReadyAt;
 		private Order order;
@@ -859,6 +866,23 @@ public final class CannonSession {
 				return true;
 			}
 
+			if (civilizationMode && (joined.equals("нулл здесь строим цивилизацию")
+				|| joined.equals("здесь строим цивилизацию")
+				|| joined.equals("null here we build a civilization")
+				|| joined.equals("here we build a civilization"))) {
+				if (phase != Phase.ACTIVE) {
+					commanderMessage(server, "Сначала дождитесь полной высадки NULL.");
+					return true;
+				}
+				civilizationBuildOrdered = true;
+				civilizationBuildPlan = null;
+				civilizationBuildCursor = 0;
+				nextCivilizationBuildTick = server.getTickCount();
+				order = Order.HOLD;
+				commanderMessage(server, "Приказ принят: NULL начинают строить цивилизацию по ландшафту из открытых MIT-шаблонов.");
+				return true;
+			}
+
 			if (isOwnerAttackCommand(joined)) {
 			ServerPlayer commander = owner(server);
 			if (commander == null) return false;
@@ -1197,8 +1221,9 @@ public final class CannonSession {
 			"  null stop / нулл стоп - stop following and hold position",
 			"  null neutral / нулл нейтрально - roam and hunt hostile mobs, ignore players until attacked",
 			"  null free / нулл свободны - resume independent roaming while remaining neutral to players",
-			"  null destroy everyone / нулл уничтожьте всех",
-			"  null hold position / нулл стойте смирно",
+				"  null destroy everyone / нулл уничтожьте всех",
+				"  null here we build a civilization / нулл здесь строим цивилизацию - start MIT templates on terrain (civilization mode only)",
+				"  null hold position / нулл стойте смирно",
 			"  null thanks / нулл спасибо - withdraw the army"
 		};
 			for (String line : lines) {
@@ -2040,98 +2065,94 @@ public final class CannonSession {
 		}
 	}
 
-		/** Builds the first settlement in small server-tick batches so construction cannot freeze the server. */
+		/** Places open MIT structure templates only after the leader's explicit order. */
 		private void tickCivilizationConstruction(MinecraftServer server, long now) {
-			if (phase != Phase.ACTIVE || civilizationAnchor == null || now < nextCivilizationBuildTick) return;
+			if (!civilizationBuildOrdered || phase != Phase.ACTIVE || civilizationAnchor == null || now < nextCivilizationBuildTick) return;
 			ServerLevel level = null;
 			for (Bot bot : bots) {
 				ServerPlayer player = onlineBot(server, bot);
 				if (player != null && player.level() instanceof ServerLevel candidate
-					&& candidate.hasChunkAt(BlockPos.containing(civilizationAnchor))) {
-					level = candidate;
-					break;
-				}
+					&& candidate.hasChunkAt(BlockPos.containing(civilizationAnchor))) { level = candidate; break; }
 			}
-			if (level == null) {
-				nextCivilizationBuildTick = now + 40L;
-				return;
-			}
+			if (level == null) { nextCivilizationBuildTick = now + 40L; return; }
 			if (civilizationBuildPlan == null) {
-				civilizationBuildPlan = createCivilizationBuildPlan(civilizationAnchor);
+				civilizationBuildPlan = createCivilizationTemplatePlan(level, BlockPos.containing(civilizationAnchor));
 				civilizationBuildCursor = 0;
+				message(server, Component.literal("NULL-строители подготовили шаблоны и нашли сухие площадки по рельефу.").withStyle(ChatFormatting.GREEN));
 			}
-			int budget = Config.get().civilizationBuildBlocksPerTick;
-			while (civilizationBuildCursor < civilizationBuildPlan.size() && budget-- > 0) {
-				BuildPlacement placement = civilizationBuildPlan.get(civilizationBuildCursor++);
-				if (level.hasChunkAt(placement.pos)) level.setBlock(placement.pos, placement.block.defaultBlockState(), 3);
+			if (civilizationBuildCursor >= civilizationBuildPlan.size()) { nextCivilizationBuildTick = Long.MAX_VALUE; return; }
+			CivilizationPlacement placement = civilizationBuildPlan.get(civilizationBuildCursor++);
+			StructureTemplate template = level.getStructureTemplateManager().getOrCreate(placement.template);
+			StructurePlaceSettings settings = new StructurePlaceSettings().setMirror(Mirror.NONE).setRotation(placement.rotation)
+				.setIgnoreEntities(false).setKnownShape(true).setRandom(net.minecraft.util.RandomSource.create(now));
+			if (template.placeInWorld(level, placement.base, placement.base, settings, net.minecraft.util.RandomSource.create(now), 2)) {
+				assignCivilizationBuilder(server, level, placement.base, now);
 			}
-			nextCivilizationBuildTick = now + 1L;
+			nextCivilizationBuildTick = now + 20L;
 			if (civilizationBuildCursor == civilizationBuildPlan.size()) {
-				NullCannon.LOG.info("[NULL Cannon] civilization settlement completed for {}", ownerName);
-				nextCivilizationBuildTick = Long.MAX_VALUE;
+				NullCannon.LOG.info("[NULL Cannon] MIT-template civilization settlement completed for {}", ownerName);
+				message(server, Component.literal("Цивилизация построена нуллами по готовым шаблонам.").withStyle(ChatFormatting.GREEN));
 			}
 		}
 
-		private List<BuildPlacement> createCivilizationBuildPlan(Vec3 anchor) {
-			List<BuildPlacement> plan = new ArrayList<>();
-			BlockPos center = BlockPos.containing(anchor.x, anchor.y - 1.0, anchor.z);
-			Block stone = BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:stone_bricks"));
-			Block wood = BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:oak_planks"));
-			Block log = BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:oak_log"));
-			Block glass = BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:glass"));
-			Block roof = BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:stone_brick_slab"));
-			Block lantern = BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:lantern"));
-			addSquareBuilding(plan, center, 8, 7, stone, wood, log, glass, roof);
-			for (int i = 0; i < 8; i++) {
-				double angle = i * Math.PI / 4.0;
-				BlockPos house = center.offset((int) Math.round(Math.cos(angle) * 30.0), 0, (int) Math.round(Math.sin(angle) * 30.0));
-				addSquareBuilding(plan, house, 4, 4, wood, wood, log, glass, roof);
-			}
-			int wall = 52;
-			for (int x = -wall; x <= wall; x++) for (int y = 0; y < 5; y++) {
-				plan.add(new BuildPlacement(center.offset(x, y, -wall), stone));
-				plan.add(new BuildPlacement(center.offset(x, y, wall), stone));
-			}
-			for (int z = -wall; z <= wall; z++) for (int y = 0; y < 5; y++) {
-				plan.add(new BuildPlacement(center.offset(-wall, y, z), stone));
-				plan.add(new BuildPlacement(center.offset(wall, y, z), stone));
-			}
-			for (int x = -wall; x <= wall; x += 4) {
-				plan.add(new BuildPlacement(center.offset(x, 5, -wall), roof));
-				plan.add(new BuildPlacement(center.offset(x, 5, wall), roof));
-			}
-			for (int z = -wall; z <= wall; z += 4) {
-				plan.add(new BuildPlacement(center.offset(-wall, 5, z), roof));
-				plan.add(new BuildPlacement(center.offset(wall, 5, z), roof));
-			}
-			for (int x = -2; x <= 2; x++) for (int y = 0; y < 4; y++) {
-				plan.add(new BuildPlacement(center.offset(x, y, -wall), wood));
-				plan.add(new BuildPlacement(center.offset(x, y, wall), wood));
-			}
-			for (int x = -wall + 4; x <= wall - 4; x += 8) {
-				plan.add(new BuildPlacement(center.offset(x, 6, 0), lantern));
+		private List<CivilizationPlacement> createCivilizationTemplatePlan(ServerLevel level, BlockPos anchor) {
+			List<CivilizationPlacement> plan = new ArrayList<>();
+			plan.add(terrainPlacement(level, anchor, "nullcannon:castle"));
+			for (int i = 0; i < 6; i++) {
+				double angle = i * Math.PI / 3.0;
+				BlockPos hint = anchor.offset((int) Math.round(Math.cos(angle) * 58.0), 0, (int) Math.round(Math.sin(angle) * 58.0));
+				plan.add(terrainPlacement(level, hint, i % 2 == 0 ? "nullcannon:house" : "nullcannon:tower"));
 			}
 			return plan;
 		}
 
-		private static void addSquareBuilding(List<BuildPlacement> plan, BlockPos base, int half, int height,
-			Block wall, Block floor, Block log, Block glass, Block roof) {
-			for (int x = -half; x <= half; x++) for (int z = -half; z <= half; z++) {
-				plan.add(new BuildPlacement(base.offset(x, 0, z), floor));
-				if (Math.abs(x) == half || Math.abs(z) == half) {
-					for (int y = 1; y <= height; y++) {
-						Block material = y == 2 ? glass : wall;
-						plan.add(new BuildPlacement(base.offset(x, y, z), material));
-					}
+		private CivilizationPlacement terrainPlacement(ServerLevel level, BlockPos hint, String templateId) {
+			Vec3i size = level.getStructureTemplateManager().getOrCreate(Identifier.parse(templateId)).getSize();
+			int bestScore = Integer.MAX_VALUE;
+			BlockPos best = hint;
+			for (int dx = -48; dx <= 48; dx += 8) for (int dz = -48; dz <= 48; dz += 8) {
+				int x = hint.getX() + dx, z = hint.getZ() + dz, min = Integer.MAX_VALUE, max = Integer.MIN_VALUE; boolean dry = true;
+				for (int sx = 0; sx < size.getX(); sx += Math.max(1, size.getX() / 8)) for (int sz = 0; sz < size.getZ(); sz += Math.max(1, size.getZ() / 8)) {
+					if (!level.hasChunkAt(new BlockPos(x + sx, 64, z + sz))) { dry = false; break; }
+					int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x + sx, z + sz); min = Math.min(min, y); max = Math.max(max, y);
+					if (!level.getFluidState(new BlockPos(x + sx, y - 1, z + sz)).isEmpty()) dry = false;
 				}
+				int score = dry ? (max - min) * 100 + Math.abs((min + max) / 2 - hint.getY()) : 100000;
+				if (score < bestScore) { bestScore = score; best = new BlockPos(x, (min + max) / 2, z); }
 			}
-			for (int x = -half; x <= half; x++) for (int z = -half; z <= half; z++) {
-				if (Math.abs(x) == half || Math.abs(z) == half) plan.add(new BuildPlacement(base.offset(x, height + 1, z), roof));
+			return new CivilizationPlacement(Identifier.parse(templateId), best, Rotation.NONE);
+		}
+
+		private void assignCivilizationBuilder(MinecraftServer server, ServerLevel level, BlockPos base, long now) {
+			Bot builder = bots.stream().filter(b -> !b.failed && b.equipped && b.role == BotRole.SOLDIER).findFirst().orElse(null);
+			if (builder == null) return;
+			ServerPlayer player = onlineBot(server, builder);
+			if (player != null && player.level() == level) {
+				craftCivilizationBuilderKit(player);
+				Map<String, String> vars = baseVars(Config.get(), ownerName, builder.name, level, player.position());
+				vars.put("x", CommandRunner.coord(base.getX() + 2.0)); vars.put("y", CommandRunner.coord(base.getY())); vars.put("z", CommandRunner.coord(base.getZ() + 2.0));
+				CommandRunner.run(server, level, player.position(), vars, Config.get().commands.goToPosition);
 			}
-			for (int y = 1; y <= height + 1; y++) {
-				plan.add(new BuildPlacement(base.offset(-half, y, -half), log));
-				plan.add(new BuildPlacement(base.offset(half, y, half), log));
+		}
+
+		/** A builder converts part of the cobblestone/log stock carried by NULL into a real inventory kit. */
+		private void craftCivilizationBuilderKit(ServerPlayer builder) {
+			Inventory inventory = builder.getInventory();
+			if (consumeInventory(inventory, Items.COBBLESTONE, 8)) inventory.add(new ItemStack(Items.STONE_BRICKS, 8));
+			if (consumeInventory(inventory, Items.OAK_LOG, 8)) inventory.add(new ItemStack(Items.OAK_PLANKS, 8));
+		}
+
+		private static boolean consumeInventory(Inventory inventory, Item item, int amount) {
+			if (inventory.countItem(item) < amount) return false;
+			int remaining = amount;
+			for (int slot = 0; slot < inventory.getContainerSize() && remaining > 0; slot++) {
+				ItemStack stack = inventory.getItem(slot);
+				if (!stack.is(item)) continue;
+				int taken = Math.min(remaining, stack.getCount());
+				stack.shrink(taken);
+				remaining -= taken;
 			}
+			return remaining == 0;
 		}
 
 		/** Keeps idle soldiers moving on independent, long, irregular routes instead of short loops around the leader. */
@@ -3349,8 +3370,8 @@ public final class CannonSession {
 	private record MiningTool(int slot, Item item) {
 	}
 
-	private record BuildPlacement(BlockPos pos, Block block) {
-	}
+		private record CivilizationPlacement(Identifier template, BlockPos base, Rotation rotation) {
+		}
 
 	private static final class PersonalTask {
 		final PersonalOrder order;
