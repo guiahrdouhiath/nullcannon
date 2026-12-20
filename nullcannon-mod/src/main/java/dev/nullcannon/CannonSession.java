@@ -216,10 +216,11 @@ public final class CannonSession {
 					case SPAWNING, ACTIVE -> {
 						tickPearls();
 						tickBots(server, now);
-						tickPersonalTasks(server, now);
-						tickTargeting(server, now);
-						tickDestroyEveryone(server);
-						tickFoodForaging(server, now);
+							tickPersonalTasks(server, now);
+							tickTargeting(server, now);
+							tickDestroyEveryone(server);
+							tickArtilleryTravelWeapons(server);
+							tickFoodForaging(server, now);
 						tickIdleWander(server, now);
 						tickCourierTasks(server, now);
 					if (phase == Phase.SPAWNING || phase == Phase.ACTIVE) {
@@ -558,6 +559,47 @@ public final class CannonSession {
 				} else {
 					artilleryCombatMode.put(bot.name, combat);
 				}
+			}
+
+			private void tickArtilleryTravelWeapons(MinecraftServer server) {
+				if (phase != Phase.SPAWNING && phase != Phase.ACTIVE) return;
+				Config.Commands commands = Config.get().commands;
+					for (Bot bot : bots) {
+						if (bot.superDivision != SuperDivision.ARTILLERY || bot.failed || !bot.equipped) continue;
+						ServerPlayer player = onlineBot(server, bot);
+						if (player == null) continue;
+						if (notView && !notViewCharged) {
+							Map<String, String> hiddenVars = baseVars(Config.get(), ownerName, bot.name,
+								(ServerLevel) player.level(), player.position());
+							clearHands(server, (ServerLevel) player.level(), player, hiddenVars);
+							continue;
+						}
+						if (artilleryHasActiveTarget(server, bot, player)) continue;
+						artilleryCombatMode.put(bot.name, false);
+						if (player.getMainHandItem().is(Items.BOW)) continue;
+					ServerLevel level = (ServerLevel) player.level();
+					Map<String, String> vars = baseVars(Config.get(), ownerName, bot.name, level, player.position());
+					int result = CommandRunner.run(server, level, player.position(), vars, commands.superArtilleryTravelWeapon);
+					if (result < 0) {
+						NullCannon.LOG.warn("[NULL Cannon] could not enforce bow for artillery {} (result {})", bot.name, result);
+					}
+				}
+			}
+
+			private boolean artilleryHasActiveTarget(MinecraftServer server, Bot bot, ServerPlayer player) {
+				String playerTarget = botAttackTargets.get(bot.name);
+				if (playerTarget != null) {
+					ServerPlayer target = server.getPlayerList().getPlayerByName(playerTarget);
+					if (target != null && target.level() == player.level() && attacksTarget(target)
+						&& player.distanceToSqr(target) <= 1024.0) return true;
+				}
+				UUID entityTarget = huntEntityTargets.get(bot.name);
+				if (entityTarget != null) {
+					Entity target = player.level().getEntity(entityTarget);
+					if (target instanceof LivingEntity living && living.isAlive()
+						&& player.distanceToSqr(living) <= 20.25) return true;
+				}
+				return false;
 			}
 
 		private void clearArmor(MinecraftServer server, ServerLevel level, ServerPlayer player, Map<String, String> vars) {
