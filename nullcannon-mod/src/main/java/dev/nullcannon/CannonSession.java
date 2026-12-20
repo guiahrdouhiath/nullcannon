@@ -40,6 +40,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.projectile.FishingHook;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
@@ -70,9 +71,12 @@ public final class CannonSession {
 	private static final int MINE_HORIZONTAL_RADIUS = 16;
 	private static final int MINE_VERTICAL_RADIUS = 32;
 	private static final int DEATH_LOOT_TTL_TICKS = 6000;
-	private static final int MAX_DEATH_LOOT_RECORDS = 32;
-	private static final int IDLE_WANDER_CHECK_TICKS = 10;
-	private static final double IDLE_WANDER_RADIUS = 24.0;
+		private static final int MAX_DEATH_LOOT_RECORDS = 32;
+		private static final int IDLE_WANDER_CHECK_TICKS = 10;
+		private static final double IDLE_WANDER_RADIUS = 64.0;
+		private static final double IDLE_WANDER_MIN_HOP = 16.0;
+		private static final double IDLE_WANDER_MAX_HOP = 40.0;
+		private static final long IDLE_BUILD_WINDOW_TICKS = 120L;
 
 	private final UUID ownerUuid;
 	private String ownerName;
@@ -113,9 +117,13 @@ public final class CannonSession {
 				private int trackedMoveStillSamples;
 			private boolean trackedMoveIsMoving;
 			private int spawnFailures;
-	private long lastTargetSyncTick = Long.MIN_VALUE;
-	private Boolean mainTeamBuildMovementEnabled;
-	private Order order;
+		private long lastTargetSyncTick = Long.MIN_VALUE;
+		private Boolean mainTeamBuildMovementEnabled;
+		private long nextIdleBuildWindowAt = Long.MIN_VALUE;
+		private long idleBuildWindowUntil;
+		private long commanderSparCheckAt;
+		private long commanderSparReadyAt;
+		private Order order;
 	private String orderTarget;
 	private int formationWidth = 5;
 			private UUID orderTargetUuid;
@@ -870,10 +878,12 @@ public final class CannonSession {
 		order = next;
 		orderTarget = target == null ? null : target.getName().getString();
 		orderTargetUuid = target == null ? null : target.getUUID();
-		ownerTargetEnabled = next == Order.KILL && target != null && target.getUUID().equals(ownerUuid);
-			for (Bot bot : bots) {
-				bot.idleWanderTarget = null;
-				bot.deliveryLastLeaderPosition = null;
+			ownerTargetEnabled = next == Order.KILL && target != null && target.getUUID().equals(ownerUuid);
+				for (Bot bot : bots) {
+					bot.idleWanderTarget = null;
+					bot.idleWanderPreviousTarget = null;
+					bot.idleWanderDirection = null;
+					bot.deliveryLastLeaderPosition = null;
 			}
 			botGotoPositions.clear();
 			botGotoLastSentTicks.clear();
@@ -1422,6 +1432,7 @@ public final class CannonSession {
 					}
 				}
 			}
+			workInProgress |= allowIdleBuildWindow(now, workInProgress);
 			if (mainTeamBuildMovementEnabled != null && mainTeamBuildMovementEnabled == workInProgress) return;
 
 			Config cfg = Config.get();
@@ -1434,6 +1445,32 @@ public final class CannonSession {
 			} else {
 				NullCannon.LOG.warn("[NULL Cannon] could not set main-team placeblocksmoving={} ({})", workInProgress, result);
 			}
+		}
+
+		private boolean allowIdleBuildWindow(long now, boolean workInProgress) {
+			boolean freeRoaming = phase == Phase.ACTIVE && (order == Order.NEUTRAL || order == Order.HUNT);
+			if (!freeRoaming) {
+				idleBuildWindowUntil = 0L;
+				nextIdleBuildWindowAt = Long.MIN_VALUE;
+				return false;
+			}
+			if (workInProgress) {
+				if (idleBuildWindowUntil > now || nextIdleBuildWindowAt == Long.MIN_VALUE || nextIdleBuildWindowAt <= now) {
+					idleBuildWindowUntil = 0L;
+					nextIdleBuildWindowAt = now + ThreadLocalRandom.current().nextLong(6000L, 12001L);
+				}
+				return false;
+			}
+			if (nextIdleBuildWindowAt == Long.MIN_VALUE) {
+				nextIdleBuildWindowAt = now + ThreadLocalRandom.current().nextLong(3000L, 6001L);
+			}
+			if (idleBuildWindowUntil > now) return true;
+			if (now >= nextIdleBuildWindowAt) {
+				idleBuildWindowUntil = now + IDLE_BUILD_WINDOW_TICKS;
+				nextIdleBuildWindowAt = idleBuildWindowUntil + ThreadLocalRandom.current().nextLong(6000L, 12001L);
+				return true;
+			}
+			return false;
 		}
 
 		private Map<String, ServerPlayer> assignNearestTargets(MinecraftServer server,
@@ -1574,21 +1611,22 @@ public final class CannonSession {
 		}
 	}
 
-	/** Keeps idle soldiers moving on independent, short random routes instead of VexBot's stop-start ambient wander. */
-	private void tickIdleWander(MinecraftServer server, long now) {
-		if (phase != Phase.ACTIVE || (order != Order.NEUTRAL && order != Order.HUNT)) return;
-		ServerPlayer leader = owner(server);
-		if (leader == null || !(leader.level() instanceof ServerLevel leaderLevel)) return;
-		for (Bot bot : bots) {
-			if (bot.failed || !bot.equipped || bot.personalTask != null || bot.returnToMainTeamPending
-				|| bot.foodForaging || !bot.deliveryCargo.isEmpty() || botAttackTargets.containsKey(bot.name)
-				|| botFollowTargets.containsKey(bot.name)) continue;
-			ServerPlayer soldier = onlineBot(server, bot);
-			if (soldier == null || soldier.level() != leaderLevel) {
-				bot.idleWanderTarget = null;
-				continue;
-					}
-					Entity lastHurt = soldier.getLastHurtMob();
+		/** Keeps idle soldiers moving on independent, long, irregular routes instead of short loops around the leader. */
+		private void tickIdleWander(MinecraftServer server, long now) {
+			if (phase != Phase.ACTIVE || (order != Order.NEUTRAL && order != Order.HUNT)) return;
+			ServerPlayer leader = owner(server);
+			if (leader == null || !(leader.level() instanceof ServerLevel leaderLevel)) return;
+			tickCommanderSparring(server, leaderLevel, now);
+			for (Bot bot : bots) {
+				if (bot.failed || !bot.equipped || bot.personalTask != null || bot.returnToMainTeamPending
+					|| bot.foodForaging || !bot.deliveryCargo.isEmpty() || botAttackTargets.containsKey(bot.name)
+					|| botFollowTargets.containsKey(bot.name)) continue;
+				ServerPlayer soldier = onlineBot(server, bot);
+				if (soldier == null || soldier.level() != leaderLevel) {
+					bot.idleWanderTarget = null;
+					continue;
+				}
+				Entity lastHurt = soldier.getLastHurtMob();
 				boolean recentCombat = lastHurt != null && lastHurt.isAlive() && soldier.distanceToSqr(lastHurt) < 1024.0;
 				if (hasNearbyHostileMob(bot, soldier, now) || recentCombat) {
 					if (!bot.idleCombatYield) {
@@ -1596,6 +1634,8 @@ public final class CannonSession {
 							Map<String, String> stopVars = baseVars(Config.get(), ownerName, bot.name, leaderLevel, soldier.position());
 							CommandRunner.run(server, leaderLevel, soldier.position(), stopVars, Config.get().commands.stopGoTo);
 						}
+						bot.idleWanderPreviousTarget = bot.idleWanderTarget;
+						bot.idleWanderDirection = null;
 						bot.idleWanderTarget = null;
 						bot.idleWanderLastPosition = null;
 						bot.idleWanderNoProgressTicks = 0;
@@ -1609,13 +1649,20 @@ public final class CannonSession {
 			bot.idleWanderNextCheckTick = now + IDLE_WANDER_CHECK_TICKS;
 
 			if (bot.idleWanderTarget != null) {
-				if (soldier.position().distanceToSqr(bot.idleWanderTarget) <= 9.0
-					|| bot.idleWanderTarget.distanceToSqr(leader.position()) > IDLE_WANDER_RADIUS * IDLE_WANDER_RADIUS * 1.5) {
+				boolean arrived = soldier.position().distanceToSqr(bot.idleWanderTarget) <= 4.0;
+				boolean outsideRoamingArea = bot.idleWanderTarget.distanceToSqr(leader.position())
+					> (IDLE_WANDER_RADIUS + 8.0) * (IDLE_WANDER_RADIUS + 8.0);
+				if (arrived || outsideRoamingArea) {
+					bot.idleWanderPreviousTarget = bot.idleWanderTarget;
 					bot.idleWanderTarget = null;
 				} else if (bot.idleWanderLastPosition != null
 					&& soldier.position().distanceToSqr(bot.idleWanderLastPosition) < 0.04) {
 					bot.idleWanderNoProgressTicks += IDLE_WANDER_CHECK_TICKS;
-					if (bot.idleWanderNoProgressTicks >= 100) bot.idleWanderTarget = null;
+					if (bot.idleWanderNoProgressTicks >= 300) {
+						bot.idleWanderPreviousTarget = bot.idleWanderTarget;
+						bot.idleWanderTarget = null;
+						bot.idleWanderDirection = null;
+					}
 				} else {
 					bot.idleWanderNoProgressTicks = 0;
 				}
@@ -1623,7 +1670,7 @@ public final class CannonSession {
 			bot.idleWanderLastPosition = soldier.position();
 			if (bot.idleWanderTarget != null) continue;
 
-			Vec3 destination = chooseIdleWanderTarget(leaderLevel, leader, bot);
+			Vec3 destination = chooseIdleWanderTarget(leaderLevel, leader, soldier, bot);
 			if (destination == null) continue;
 			Map<String, String> vars = baseVars(Config.get(), ownerName, bot.name, leaderLevel, soldier.position());
 			vars.put("x", CommandRunner.coord(destination.x));
@@ -1633,6 +1680,8 @@ public final class CannonSession {
 			if (result > 0) {
 				bot.idleWanderTarget = destination;
 				bot.idleWanderNoProgressTicks = 0;
+				Vec3 direction = destination.subtract(soldier.position());
+				if (direction.lengthSqr() > 1.0E-4) bot.idleWanderDirection = direction.normalize();
 			} else {
 				NullCannon.LOG.debug("[NULL Cannon] idle waypoint for {} returned {}; retrying", bot.name, result);
 				bot.idleWanderNextCheckTick = now + 20L;
@@ -1640,24 +1689,102 @@ public final class CannonSession {
 		}
 	}
 
-	private Vec3 chooseIdleWanderTarget(ServerLevel level, ServerPlayer leader, Bot bot) {
-		ThreadLocalRandom random = ThreadLocalRandom.current();
-		for (int attempt = 0; attempt < 12; attempt++) {
-			double angle = random.nextDouble(0.0, Math.PI * 2.0);
-			double radius = random.nextDouble(8.0, IDLE_WANDER_RADIUS);
-			double x = leader.getX() + Math.cos(angle) * radius;
-			double z = leader.getZ() + Math.sin(angle) * radius;
-			BlockPos hint = BlockPos.containing(x, leader.getY(), z);
-			if (!level.hasChunkAt(hint)) continue;
-			Vec3 candidate = WorldUtil.standable(level, x, leader.getY(), z);
-			boolean crowded = bots.stream().anyMatch(other -> other != bot && other.idleWanderTarget != null
-				&& other.idleWanderTarget.distanceToSqr(candidate) < 36.0);
-			if (!crowded) return candidate;
+		private Vec3 chooseIdleWanderTarget(ServerLevel level, ServerPlayer leader, ServerPlayer soldier, Bot bot) {
+			ThreadLocalRandom random = ThreadLocalRandom.current();
+			double heading = bot.idleWanderDirection == null
+				? random.nextDouble(0.0, Math.PI * 2.0)
+				: Math.atan2(bot.idleWanderDirection.z, bot.idleWanderDirection.x);
+			Vec3 fallback = null;
+			Vec3 best = null;
+			double bestSeparation = -1.0;
+			for (int attempt = 0; attempt < 32; attempt++) {
+				double angle = bot.idleWanderDirection != null && random.nextDouble() < 0.6
+					? heading + random.nextDouble(-Math.PI * 0.7, Math.PI * 0.7)
+					: random.nextDouble(0.0, Math.PI * 2.0);
+				double hop = random.nextDouble(IDLE_WANDER_MIN_HOP, IDLE_WANDER_MAX_HOP);
+				double x = soldier.getX() + Math.cos(angle) * hop;
+				double z = soldier.getZ() + Math.sin(angle) * hop;
+				double fromLeaderX = x - leader.getX();
+				double fromLeaderZ = z - leader.getZ();
+				if (fromLeaderX * fromLeaderX + fromLeaderZ * fromLeaderZ > IDLE_WANDER_RADIUS * IDLE_WANDER_RADIUS) {
+					double towardLeader = Math.atan2(leader.getZ() - soldier.getZ(), leader.getX() - soldier.getX());
+					angle = towardLeader + random.nextDouble(-Math.PI / 3.0, Math.PI / 3.0);
+					x = soldier.getX() + Math.cos(angle) * hop;
+					z = soldier.getZ() + Math.sin(angle) * hop;
+					fromLeaderX = x - leader.getX();
+					fromLeaderZ = z - leader.getZ();
+					double distanceFromLeader = Math.sqrt(fromLeaderX * fromLeaderX + fromLeaderZ * fromLeaderZ);
+					if (distanceFromLeader > IDLE_WANDER_RADIUS) {
+						double scale = IDLE_WANDER_RADIUS / distanceFromLeader;
+						x = leader.getX() + fromLeaderX * scale;
+						z = leader.getZ() + fromLeaderZ * scale;
+					}
+				}
+				BlockPos hint = BlockPos.containing(x, soldier.getY(), z);
+				if (!level.hasChunkAt(hint)) continue;
+				Vec3 candidate = WorldUtil.standable(level, x, soldier.getY(), z);
+				if (candidate.distanceToSqr(soldier.position()) < IDLE_WANDER_MIN_HOP * IDLE_WANDER_MIN_HOP * 0.64) continue;
+				if (candidate.distanceToSqr(leader.position()) > IDLE_WANDER_RADIUS * IDLE_WANDER_RADIUS) continue;
+				if (fallback == null) fallback = candidate;
+				if (bot.idleWanderPreviousTarget != null
+					&& candidate.distanceToSqr(bot.idleWanderPreviousTarget) < IDLE_WANDER_MIN_HOP * IDLE_WANDER_MIN_HOP) continue;
+				double nearestRoute = Double.MAX_VALUE;
+				for (Bot other : bots) {
+					if (other != bot && other.idleWanderTarget != null) {
+						nearestRoute = Math.min(nearestRoute, other.idleWanderTarget.distanceToSqr(candidate));
+					}
+				}
+				if (nearestRoute >= 100.0) return candidate;
+				if (nearestRoute > bestSeparation) {
+					best = candidate;
+					bestSeparation = nearestRoute;
+				}
+			}
+			return best != null ? best : fallback;
 		}
-		return null;
-	}
 
-	private void stopFoodForaging(MinecraftServer server, Bot bot, ServerPlayer soldier) {
+		/** A very rare single mace strike from the Commander to an ordinary soldier during neutral roaming. */
+		private void tickCommanderSparring(MinecraftServer server, ServerLevel level, long now) {
+			if (order != Order.NEUTRAL || now < commanderSparReadyAt || now < commanderSparCheckAt) return;
+			commanderSparCheckAt = now + 20L;
+			if (ThreadLocalRandom.current().nextInt(300) != 0) return;
+			Bot commanderBot = bots.stream().filter(bot -> bot.role == BotRole.COMMANDER && !bot.failed && bot.equipped
+				&& bot.personalTask == null && !bot.returnToMainTeamPending && !bot.foodForaging
+				&& bot.deliveryCargo.isEmpty() && !botAttackTargets.containsKey(bot.name)
+				&& !botFollowTargets.containsKey(bot.name)).findFirst().orElse(null);
+			if (commanderBot == null) return;
+			ServerPlayer commander = onlineBot(server, commanderBot);
+			if (commander == null || commander.level() != level || !commander.getMainHandItem().is(Items.MACE)
+				|| hasNearbyHostileMob(commanderBot, commander, now)) return;
+			Entity commanderLastHurt = commander.getLastHurtMob();
+			if (commanderLastHurt != null && commanderLastHurt.isAlive()
+				&& commander.distanceToSqr(commanderLastHurt) < 1024.0) return;
+
+			List<Bot> nearbySoldiers = new ArrayList<>();
+			for (Bot bot : bots) {
+				if (bot.role != BotRole.SOLDIER || bot.failed || !bot.equipped || bot.personalTask != null
+					|| bot.returnToMainTeamPending || bot.foodForaging || !bot.deliveryCargo.isEmpty()
+					|| botAttackTargets.containsKey(bot.name) || botFollowTargets.containsKey(bot.name)) continue;
+				ServerPlayer soldier = onlineBot(server, bot);
+				if (soldier == null) continue;
+				Entity soldierLastHurt = soldier.getLastHurtMob();
+				if (soldierLastHurt != null && soldierLastHurt.isAlive()
+					&& soldier.distanceToSqr(soldierLastHurt) < 1024.0) continue;
+				if (!soldier.isAlive() || soldier.level() != level
+					|| soldier.getHealth() < soldier.getMaxHealth() * 0.5F
+					|| soldier.distanceToSqr(commander) > 6.25 || hasNearbyHostileMob(bot, soldier, now)) continue;
+				nearbySoldiers.add(bot);
+			}
+			if (nearbySoldiers.isEmpty()) return;
+			Bot targetBot = nearbySoldiers.get(ThreadLocalRandom.current().nextInt(nearbySoldiers.size()));
+			ServerPlayer target = onlineBot(server, targetBot);
+			if (target == null) return;
+			commander.attack(target);
+			commanderSparReadyAt = now + 12000L;
+			NullCannon.LOG.info("[NULL Cannon] Commander sparred once with ordinary soldier {}", targetBot.name);
+		}
+
+		private void stopFoodForaging(MinecraftServer server, Bot bot, ServerPlayer soldier) {
 		if (!bot.foodForaging) return;
 		Config cfg = Config.get();
 		ServerLevel level = (ServerLevel) soldier.level();
@@ -2661,9 +2788,11 @@ public final class CannonSession {
 		long deliveryRetryAfter;
 		long deliveryLastCommandTick = Long.MIN_VALUE;
 		Vec3 deliveryLastLeaderPosition;
-		Vec3 idleWanderTarget;
-		Vec3 idleWanderLastPosition;
-		boolean idleCombatYield;
+			Vec3 idleWanderTarget;
+			Vec3 idleWanderLastPosition;
+			Vec3 idleWanderPreviousTarget;
+			Vec3 idleWanderDirection;
+			boolean idleCombatYield;
 		boolean hostileMobNearby;
 		long hostileMobScanAt;
 		long idleWanderNextCheckTick;
