@@ -226,8 +226,6 @@ public final class CannonSession {
 							tickPersonalTasks(server, now);
 							tickTargeting(server, now);
 							tickDestroyEveryone(server);
-							tickArtilleryTravelWeapons(server);
-							tickSpecializedCombat(server, now);
 							tickFoodForaging(server, now);
 						tickIdleWander(server, now);
 						tickCourierTasks(server, now);
@@ -546,9 +544,6 @@ public final class CannonSession {
 				}
 			}
 				bot.equipped = true;
-				if (bot.superDivision == SuperDivision.ARTILLERY) {
-					syncArtilleryWeapon(server, level, player, bot, false, vars);
-				}
 				NullCannon.LOG.info("[NULL Cannon] {} {} is ready in team '{}'", bot.role, bot.name, cfg.team);
 		}
 
@@ -1550,13 +1545,6 @@ public final class CannonSession {
 						if (selected != null) botsByTarget.computeIfAbsent(selected.getUUID(), ignored -> new ArrayList<>()).add(bot);
 					}
 						for (Bot bot : bots) {
-							if (bot.superDivision == SuperDivision.ARTILLERY) {
-								ServerPlayer artillery = onlineBot(server, bot);
-								if (artillery != null && (bot.personalTask != null || bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty())) {
-									Map<String, String> travelVars = baseVars(cfg, ownerName, bot.name, (ServerLevel) artillery.level(), artillery.position());
-									syncArtilleryWeapon(server, (ServerLevel) artillery.level(), artillery, bot, false, travelVars);
-								}
-							}
 							if (bot.personalTask != null || bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty()) {
 								continue;
 						}
@@ -1565,15 +1553,6 @@ public final class CannonSession {
 						ServerPlayer selectedTarget = desiredByBot.get(bot.name);
 						String newTarget = selectedTarget == null ? null : selectedTarget.getName().getString();
 						boolean attack = selectedTarget != null && attacksTarget(selectedTarget);
-						if (bot.superDivision == SuperDivision.ARTILLERY) {
-							ServerPlayer artillery = onlineBot(server, bot);
-							if (artillery != null) {
-								Map<String, String> weaponVars = baseVars(cfg, ownerName, bot.name, (ServerLevel) artillery.level(), artillery.position());
-								boolean closeCombat = attack && selectedTarget != null
-									&& artillery.distanceToSqr(selectedTarget) <= 1024.0;
-								syncArtilleryWeapon(server, (ServerLevel) artillery.level(), artillery, bot, closeCombat, weaponVars);
-							}
-						}
 						if (oldTarget != null && (!oldTarget.equalsIgnoreCase(newTarget == null ? "" : newTarget) || !attack)) {
 					Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, commandSource.position());
 					CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.stopAttack);
@@ -1657,9 +1636,7 @@ public final class CannonSession {
 							// VexBot may accept an attack command during fake-player warmup
 							// without starting combat. Re-send it on every sync tick while
 							// the target remains selected instead of issuing it only once.
-								boolean useVexBotMelee = bot.superDivision == SuperDivision.NONE
-									|| bot.superDivision == SuperDivision.SURFACE;
-								int attackResult = attack && useVexBotMelee
+								int attackResult = attack
 									? CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.attack) : 1;
 								if (attack && attackResult > 0) {
 									botAttackTargets.put(bot.name, newTarget);
@@ -1891,12 +1868,9 @@ public final class CannonSession {
 						botGotoLastSentTicks.put(bot.name, (long) server.getTickCount());
 					}
 				}
-				if (soldier.level() == target.level() && soldier.distanceToSqr(target) <= 20.25) {
-					soldier.attack(target);
-					if (bot.superDivision == SuperDivision.ARTILLERY) {
-						syncArtilleryWeapon(server, level, soldier, bot, true, vars);
+					if (soldier.level() == target.level() && soldier.distanceToSqr(target) <= 20.25) {
+						soldier.attack(target);
 					}
-				}
 			}
 		}
 

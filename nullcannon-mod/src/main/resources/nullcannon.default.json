@@ -113,6 +113,7 @@
     "superArtilleryCombatWeapon": "item replace entity {name} weapon.mainhand with minecraft:crossbow[minecraft:enchantments={\"minecraft:quick_charge\":3,\"minecraft:piercing\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
     "superFlyerEquip": [
       "item replace entity {name} weapon.mainhand with minecraft:mace[minecraft:enchantments={\"minecraft:density\":5,\"minecraft:wind_burst\":3,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
+      "vexbot difficulty player {name} knob elytramace 5",
       "item replace entity {name} inventory.11 with minecraft:wind_charge 64",
       "item replace entity {name} inventory.12 with minecraft:firework_rocket 64",
       "item replace entity {name} inventory.13 with minecraft:firework_rocket 64",

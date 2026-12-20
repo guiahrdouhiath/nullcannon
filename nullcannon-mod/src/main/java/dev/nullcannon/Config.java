@@ -323,10 +323,19 @@ public final class Config {
 							if (!containsString(colonel, baseSpear)) colonel.add(baseSpear);
 							commands.add("colonelEquip", colonel);
 							commands.add("superColonelEquip", superColonel);
-							merged.addProperty("_superColonelFlyerKitMigrated", true);
-							NullCannon.LOG.info("[NULL Cannon] separated Colonel flyer equipment into superColonelEquip");
-						}
-					Config loaded = GSON.fromJson(merged, Config.class);
+								merged.addProperty("_superColonelFlyerKitMigrated", true);
+								NullCannon.LOG.info("[NULL Cannon] separated Colonel flyer equipment into superColonelEquip");
+							}
+							if (!merged.has("_superFlyerElytraMaceMigrated") && commands != null) {
+								JsonArray flyers = commands.has("superFlyerEquip") && commands.get("superFlyerEquip").isJsonArray()
+									? commands.getAsJsonArray("superFlyerEquip") : new JsonArray();
+								String elytraMace = "vexbot difficulty player {name} knob elytramace 5";
+								if (!containsString(flyers, elytraMace)) flyers.add(elytraMace);
+								commands.add("superFlyerEquip", flyers);
+								merged.addProperty("_superFlyerElytraMaceMigrated", true);
+								NullCannon.LOG.info("[NULL Cannon] enabled VexBot elytramace for super flyers");
+							}
+						Config loaded = GSON.fromJson(merged, Config.class);
 			instance = loaded == null ? new Config() : loaded;
 			instance.sanitize();
 			// Always write the merged result back so new keys show up in the file.
