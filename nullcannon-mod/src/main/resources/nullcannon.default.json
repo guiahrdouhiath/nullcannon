@@ -51,6 +51,7 @@
       "vexbot team {team} settings pickuplot true",
       "vexbot team {team} settings attackrange 64",
       "vexbot team {team} settings usebows true",
+      "vexbot team {team} settings useelytramace true",
       "vexbot team {team} settings buildup true",
       "vexbot team {team} settings buildupminheight 1",
       "vexbot team {team} settings placeblocksmoving true",

@@ -350,10 +350,15 @@ public final class Config {
 								}
 								if (!merged.has("_vexbotBowCombatMigrated") && commands != null) {
 									appendMissingEntries(commands, "setup", "vexbot team {team} settings usebows true");
-									merged.addProperty("_vexbotBowCombatMigrated", true);
-									NullCannon.LOG.info("[NULL Cannon] enabled VexBot team bow combat for ranged NULL roles");
-								}
-								if (!merged.has("_superFlyerElytraMaceOrderMigrated") && commands != null) {
+						merged.addProperty("_vexbotBowCombatMigrated", true);
+						NullCannon.LOG.info("[NULL Cannon] enabled VexBot team bow combat for ranged NULL roles");
+					}
+					if (!merged.has("_vexbotElytraMaceTechniqueMigrated") && commands != null) {
+						appendMissingEntries(commands, "setup", "vexbot team {team} settings useelytramace true");
+						merged.addProperty("_vexbotElytraMaceTechniqueMigrated", true);
+						NullCannon.LOG.info("[NULL Cannon] enabled VexBot native elytra-mace technique for NULL teams");
+					}
+					if (!merged.has("_superFlyerElytraMaceOrderMigrated") && commands != null) {
 									JsonArray flyers = commands.has("superFlyerEquip") && commands.get("superFlyerEquip").isJsonArray()
 										? commands.getAsJsonArray("superFlyerEquip") : new JsonArray();
 									String elytraMace = "vexbot difficulty player {name} knob elytramace 5";
