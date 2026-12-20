@@ -353,6 +353,20 @@ public final class Config {
 									merged.addProperty("_vexbotBowCombatMigrated", true);
 									NullCannon.LOG.info("[NULL Cannon] enabled VexBot team bow combat for ranged NULL roles");
 								}
+								if (!merged.has("_superFlyerElytraMaceOrderMigrated") && commands != null) {
+									JsonArray flyers = commands.has("superFlyerEquip") && commands.get("superFlyerEquip").isJsonArray()
+										? commands.getAsJsonArray("superFlyerEquip") : new JsonArray();
+									String elytraMace = "vexbot difficulty player {name} knob elytramace 5";
+									for (int i = flyers.size() - 1; i >= 0; i--) {
+										if (flyers.get(i).isJsonPrimitive() && elytraMace.equals(flyers.get(i).getAsString())) {
+											flyers.remove(i);
+										}
+									}
+									flyers.add(elytraMace);
+									commands.add("superFlyerEquip", flyers);
+									merged.addProperty("_superFlyerElytraMaceOrderMigrated", true);
+									NullCannon.LOG.info("[NULL Cannon] moved flyer elytramace setup after the complete flyer kit");
+								}
 							Config loaded = GSON.fromJson(merged, Config.class);
 			instance = loaded == null ? new Config() : loaded;
 			instance.sanitize();
