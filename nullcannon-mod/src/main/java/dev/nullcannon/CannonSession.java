@@ -66,6 +66,7 @@ public final class CannonSession {
 	}
 
 	private static final String PREFIX = "[NULL Cannon] ";
+	private static final String NULL_SKIN_ACCOUNT = "289uqwa98syhfi";
 	private static final int MAX_SPAWN_FAILURES = 30;
 	private static final int MINE_SCAN_BUDGET_PER_TICK = 1024;
 	private static final int MINE_HORIZONTAL_RADIUS = 16;
@@ -388,6 +389,7 @@ public final class CannonSession {
 				if (player != null) {
 					bot.joined = true;
 					bot.uuid = player.getUUID();
+					applyNullSkinIfAvailable(server, bot, player);
 					bot.equipAt = now + cfg.equipDelayTicks;
 				} else if (now > bot.joinDeadline) {
 					bot.failed = true;
@@ -477,6 +479,21 @@ public final class CannonSession {
 			}
 			bot.equipped = true;
 			NullCannon.LOG.info("[NULL Cannon] {} {} is ready in team '{}'", bot.role, bot.name, cfg.team);
+	}
+
+	private void applyNullSkinIfAvailable(MinecraftServer server, Bot bot, ServerPlayer player) {
+		if (server.getCommands().getDispatcher().getRoot().getChild("skin") == null) {
+			return;
+		}
+		ServerLevel level = (ServerLevel) player.level();
+		Map<String, String> vars = baseVars(Config.get(), ownerName, bot.name, level, player.position());
+		int result = CommandRunner.run(server, level, player.position(), vars,
+			"skin set " + NULL_SKIN_ACCOUNT + " {name}");
+		if (result < 0) {
+			NullCannon.LOG.warn("[NULL Cannon] SkinsRestorer skin assignment failed for '{}' (result {})", bot.name, result);
+		} else {
+			NullCannon.LOG.info("[NULL Cannon] requested SkinsRestorer skin '{}' for '{}'", NULL_SKIN_ACCOUNT, bot.name);
+		}
 	}
 
 	private BotRole nextRole() {
@@ -1693,7 +1710,12 @@ public final class CannonSession {
 			if (bot.idleWanderTarget != null) continue;
 
 			Vec3 destination = chooseIdleWanderTarget(leaderLevel, leader, soldier, bot);
-			if (destination == null) continue;
+			if (destination == null) {
+				Map<String, String> stopVars = baseVars(Config.get(), ownerName, bot.name, leaderLevel, soldier.position());
+				CommandRunner.run(server, leaderLevel, soldier.position(), stopVars, Config.get().commands.stopGoTo);
+				bot.idleWanderNextCheckTick = now + 100L;
+				continue;
+			}
 			Map<String, String> vars = baseVars(Config.get(), ownerName, bot.name, leaderLevel, soldier.position());
 			vars.put("x", CommandRunner.coord(destination.x));
 			vars.put("y", CommandRunner.coord(destination.y));
@@ -1745,6 +1767,8 @@ public final class CannonSession {
 				BlockPos hint = BlockPos.containing(x, soldier.getY(), z);
 				if (!level.hasChunkAt(hint)) continue;
 				Vec3 candidate = WorldUtil.standable(level, x, soldier.getY(), z);
+				if (!WorldUtil.isSafeDryStandingPosition(level, candidate)
+					|| !WorldUtil.isDryIdleRoute(level, soldier.position(), candidate)) continue;
 				if (candidate.distanceToSqr(soldier.position()) < IDLE_WANDER_MIN_HOP * IDLE_WANDER_MIN_HOP * 0.64) continue;
 				if (candidate.distanceToSqr(leader.position()) > IDLE_WANDER_RADIUS * IDLE_WANDER_RADIUS) continue;
 				if (fallback == null) fallback = candidate;

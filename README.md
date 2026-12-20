@@ -6,6 +6,7 @@ Because everything happens on the server with plain vanilla items, sounds and pa
 
 * Minecraft 26.3, Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3, Java 25
 * Requires **VexBot 3.3.29+mc26.3** (bots are managed through VexBot's own server commands, no fake players are written by this mod)
+* Optional: **SkinsRestorer**. When its `skin` command is registered, NULL Cannon requests the skin of account `289uqwa98syhfi` for each bot as it joins; SkinsRestorer is not a required dependency.
 * Server environment only (`"environment": "server"`), MIT license. Copyright (c) 2026 `al_cull`; everyone may use, modify, copy, publish and distribute the code under the MIT terms in `LICENSE`.
 
 ---
@@ -21,6 +22,8 @@ Because everything happens on the server with plain vanilla items, sounds and pa
 5. The team is set to `targets mode specific` with the owner on its roster. Team-level `targetplayers false` blocks autonomous selection of neutral players while explicit NULL attack orders remain possible; `targetmobs true` allows VexBot to hunt hostile `Enemy` mobs. In neutral mode, when one is nearby, NULL Cannon cancels its own idle waypoint and yields movement to VexBot combat instead of pinning the soldier to a patrol route. Target selection is synchronized every 10 ticks, but stable follow/formation routes ignore waypoint drift under 1.5 blocks, normally resend no more often than every 20 ticks, and allow an immediate correction for a displacement of 20 blocks or more. Follow heading comes only from accumulated horizontal travel, is smoothed, and ground-projected slots ignore head turns and small vertical changes. VexBot has several complementary ways to close distance: its VexNav pathfinding (ON by default) routes around ordinary obstacles; team `placeblocksmoving` enables sprint-jump block placement on long approaches; `buildup` with `buildupminheight 1` lets a bot tower toward an elevated target. The mod supplies the cobblestone these building modes consume. It also assigns the team the VexBot `aggressive` playstyle once all soldiers have joined. The sword-PvP controller is driven by explicit assigned player targets; VexBot 3.3.29 has no separate `pvp on` toggle for this mode.
 6. Every 10 ticks the mod synchronizes only online players in the bot's loaded area and within configurable `targetVisibilityRange` (70 blocks by default). The owner is excluded by default but may explicitly opt in with `null attack me`; session bots, spectators, eliminated players, players in other dimensions and unloaded/out-of-range players remain excluded. VexBot's own confirmed `attackrange` remains at a 64-block maximum. The first target sync is performed as soon as an equipped soldier is available; the mod enables global and team `autotarget`, enables team `targetmobs`, disables team `targetplayers`, and explicitly keeps global `targetbots` false for the whole session. This lets autonomous combat pick hostile mobs without choosing neutral players. Group miners are temporarily moved into separate VexBot teams, and global bot targeting would otherwise make them attack one another.
 7. A session does **not** end when targets die, the owner disconnects, or a timer expires under the defaults. It ends only when an OP runs `/nullcannon stop` or `null thanks`, the control totem is lost, or an explicitly configured abort/timeout is enabled. `/nullcannon test` also has no auto-finish by default.
+
+If SkinsRestorer is installed, each NULL bot receives an in-game request for account `289uqwa98syhfi`'s skin immediately after joining. Without SkinsRestorer, spawning and equipping continue normally.
 
 
 ### Cleanup (strict order)
@@ -65,6 +68,8 @@ The OP who owns the active session may issue these commands without `/`, using `
 
 NULL never targets or retaliates against creative-mode players, including through manual `kill` and `/nullsay ... kill` orders. By default it is neutral to other players until one attacks the commander or a NULL soldier. VexBot automatic player targeting is disabled for the NULL team, while automatic hostile-mob hunting is enabled; food foraging remains a separate low-food behavior. With no player target, each soldier makes an irregular random walk: waypoints are 16–40 blocks from its current position inside a 64-block roaming area around the commander, with occasional random turns, reduced route overlap and a preference against immediately revisiting the previous waypoint. Progress is checked every 10 ticks; a route is replaced on arrival or after 30 seconds without progress. An idle route yields to combat only when a hostile mob is within 12 blocks or the soldier is already fighting; distant mobs do not freeze patrols. During free patrol soldiers use vanilla movement speed, have no Speed effect, and are kept out of sprinting. To let VexBot occasionally scaffold around terrain, `placeblocksmoving` is enabled for a brief six-second window, first after 2.5–5 minutes and then every 5–10 minutes of free roaming; outside that window it stays off unless a real job or fight needs it. The Commander may very rarely make one mace strike against a nearby healthy ordinary Soldier (never the Colonel), only while neutral and idle, with a minimum 10-minute cooldown. Random mining is not started autonomously, to avoid digging into player builds; explicit mining orders are unchanged. Player combat, food foraging, courier work and explicit orders take priority over roaming. Food hunting is separate: a soldier only hunts nearby adult meat animals (cows, mooshrooms, pigs, chickens, sheep or rabbits) when its food level is 6 or lower and it has no edible food in inventory. `null stop` cancels roaming, mob targeting, movement and attacks; `null free` or another order restores the appropriate behavior.
 
+Idle patrol checks that a waypoint is dry and that the sampled ground corridor beyond its starting point does not cross water or lava. If a bot is already in liquid, it may attempt to leave from that starting cell, but subsequent samples must be dry. If no dry route is found, NULL cancels the stale idle `goto` and retries later instead of choosing a wet waypoint. The periodic scaffold window may help around ordinary terrain, but this is not a guarantee that a bot can bridge every body of water; unsafe routes are skipped.
+
 After a target dies or the owner disconnects, the soldiers remain in the world; session and test timeouts are disabled by default. The army leaves through `/nullcannon stop`, loss of the control totem, or `null "thanks"` / `нулл «спасибо»`; bot departure and dismissal notices go only to the session owner, not global chat. When VexBot fake players join or leave, NULL Cannon invalidates the cached server status so the vanilla multiplayer server-list player count refreshes and includes them.
 
 ### Addressed soldier requests (`/nullsay`)
@@ -77,7 +82,7 @@ No chat command is needed. During an active session the mod captures fresh drops
 
 ### Installation
 
-1. Download `nullcannon-1.3.34.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
+1. Download `nullcannon-1.3.35.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
 2. The server needs Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 and VexBot 3.3.29+mc26.3 in `mods/` as well.
 3. Set `pause-when-empty-seconds=0` in `server.properties` (a paused server never places bots).
 4. Start the server once. `config/nullcannon.json` is created next to the other mods' configs; edit it, then `/nullcannon reload`.
@@ -144,14 +149,14 @@ Requirements: JDK 25. Minecraft 26.3 is shipped unobfuscated, so the build uses 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# result: nullcannon-mod/build/libs/nullcannon-1.3.34.jar
+# result: nullcannon-mod/build/libs/nullcannon-1.3.35.jar
 ```
 
 (Windows: `gradlew.bat build`. The Gradle wrapper downloads Gradle 9.9.4, Minecraft 26.3 and Fabric API from the Fabric/Mojang Maven repositories.)
 
 ### Test checklist
 
-1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 1.3.34`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces; session timeout defaults are `0`.
+1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 1.3.35`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces; session timeout defaults are `0`.
 2. **`/nullcannon test`.** As an OP run `/nullcannon test` and cast/reel the rod. Expect the Commander `___________` with its mace/elytra/wind charges/spear and tools, plus a Silence/Quartz trimmed chestplate in inventory. The test army remains until `/nullcannon stop` or totem loss unless an explicit test timeout is configured.
 3. **Full drop.** `/nullcannon` and fire once: 25 pearls, 25 soldiers. `vexbot team <team> targets list` shows `mode = specific`; a nearby loaded player is added, while the owner is excluded by default (the owner's explicit `null attack me` order opts in), and soldiers or distant/unloaded players are not. The radius-35 / diameter-70 trajectory and this new target filter still need a fresh live-server run; the previous live test covered the Bedrock connection and the earlier radius-75 build.
 4. **Control totem loss.** During a session run `clear <owner>` (or throw the totem away). The session logs `control totem lost`, performs the full cleanup and sends `done`.
@@ -163,6 +168,7 @@ cd nullcannon-mod
 10. **Death-drop courier.** Kill a player who drops items in the same dimension. Verify a single available soldier gets the captured items, approaches the leader, and throws them toward the leader; confirm another nearby player cannot pick up the owner-locked items. Test full soldier inventory and `keepInventory` as well.
 11. **Reach and fight.** On a live VexBot 3.3.29 server, test a target on a one-block ledge, a taller platform and behind a long obstacle. Check VexNav routing, tower-up, sprint-jump block placement, cobblestone consumption, aggressive team playstyle and sword attacks; this terrain test has not yet been run.
 12. **Stable formations and neutral mob combat.** In neutral mode, verify that a skeleton/zombie/spider interrupts idle goto and is attacked, while neutral and creative players are not auto-selected; run `null stop` during combat. For follow/ranks, test head-only turns while standing, slow and diagonal walking, stopping, sharp reversal, climbing and descending 1–2 blocks, and switching FOLLOW → FORMATION → STOP. There must be no continuous goto resets. Verify the Colonel wears the trimmed chestplate, the Commander keeps elytra equipped with the trimmed chestplate in inventory, and the 25-soldier target splits remain 13/12 and 8/8/9.
+13. **Optional skin and liquid-safe roaming.** If SkinsRestorer is installed, verify every joining NULL bot receives the skin for `289uqwa98syhfi`; without it, spawning/equipping must still succeed. In idle mode, test dry routes beside, toward and around water and lava; bots should receive no waypoint whose sampled route crosses either liquid after departure (a bot already in liquid may try to exit), and should wait/retry when no safe route exists. Verify that scaffold use is not treated as a guarantee of crossing liquids.
 
 ### Notes and limits
 
@@ -189,6 +195,7 @@ cd nullcannon-mod
 
 * Minecraft 26.3, Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3, Java 25
 * Нужен **VexBot 3.3.29+mc26.3** (ботами управляет сам VexBot через свои серверные команды, своих фейк-игроков мод не создаёт)
+* Необязательно: **SkinsRestorer**. Если его команда `skin` зарегистрирована, NULL Cannon запрашивает скин аккаунта `289uqwa98syhfi` для каждого вошедшего бота; SkinsRestorer не является обязательной зависимостью.
 * Только сервер (`"environment": "server"`), лицензия MIT. Copyright (c) 2026 `al_cull`; любой человек может использовать, изменять, копировать, публиковать и распространять код на условиях MIT из файла `LICENSE`.
 
 ### Как это работает
@@ -200,6 +207,8 @@ cd nullcannon-mod
 5. Команде выставляется `targets mode specific`, владелец добавлен в её ростер. Пока NULL нейтрален к игрокам, если никто не атаковал командира или солдата. Цели и позиции строя пересчитываются каждые 10 тиков, но `vexbot goto <bot> <x> <y> <z>` повторно отправляется только при смене цели или заметном сдвиге точки — без постоянного сброса маршрута. Для разных препятствий сочетаются три пути VexBot: VexNav (включён по умолчанию) обходит стены; командный `placeblocksmoving` ставит блоки при спринт-прыжках на длинном подходе; `buildup` с `buildupminheight 1` строит башню к цели выше бота. Когда все солдаты подключились, команде назначается стиль VexBot `aggressive`. Мечной PvP-контроллер работает с выданным мечом и назначенной целью; отдельного переключателя `pvp on` в VexBot 3.3.29 нет.
 6. Каждые 10 тиков мод синхронизирует онлайн-игроков в загруженной области и настраиваемом `targetVisibilityRange` (70 блоков). Владельцы, боты сессии, зрители, устранённые игроки, игроки в другом измерении и вне области исключаются; предел VexBot `attackrange` — 64 блока. Глобальные `autotarget` и `targetplayers` включаются на сессию, а `targetbots` принудительно выключается, чтобы солдаты в отдельных временных командах для добычи не нападали друг на друга.
 6. Армия стоит в строю в порядке: оператор-лидер, Commander, Colonel, затем солдаты. Сессия остаётся активной после уничтожения целей и выхода владельца. По умолчанию тайм-ауты отключены; завершить армию можно `/nullcannon stop`, потерей контрольного тотема или явной командой ухода.
+
+Если установлен **SkinsRestorer**, после входа каждого NULL-бота мод выполняет команду установки скина аккаунта `289uqwa98syhfi`. Если SkinsRestorer отсутствует, создание и экипировка ботов продолжаются как обычно.
 
 ### Очистка (строгий порядок)
 
@@ -249,6 +258,8 @@ cd nullcannon-mod
 
 NULL никогда не выбирает и не атакует игроков в творческом режиме — в том числе по ручным приказам `kill` и `/nullsay ... убить`. По умолчанию к остальным игрокам армия нейтральна, пока кто-либо не атакует командира или солдата NULL. Если цели среди игроков нет, каждый солдат идёт случайным маршрутом: waypoint находится в 16–40 блоках от текущей позиции, в пределах 64 блоков от командира; направление часто сохраняется, но случайно меняется, маршруты стараются не пересекаться, а последнюю точку солдат не выбирает сразу повторно. Прогресс проверяется каждые 10 тиков; новая точка выбирается по достижении или после 30 секунд без прогресса. Патруль уступает бою только если враждебный моб не дальше 12 блоков или солдат уже сражается; дальний моб не останавливает блуждание. На свободном патруле у солдат обычная скорость, нет эффекта Speed и отключён спринт. Чтобы VexBot иногда строил обход через рельеф, `placeblocksmoving` включается коротким окном на 6 секунд: впервые через 2,5–5 минут, затем раз в 5–10 минут свободного блуждания; в остальное время строительство выключено, если нет работы или боя. Командир очень редко наносит один удар булавой по здоровому обычному солдату рядом (не полковнику), только в нейтральном режиме и без других задач; между ударами не менее 10 минут. Самопроизвольную добычу блоков не запускаем, чтобы не рыть в постройках; добыча по явной команде работает как прежде. Бой, добыча еды, доставка вещей и явные приказы важнее патруля. Охота ради еды отдельная: солдат ищет взрослых животных, дающих мясо (коров, грибных коров, свиней, кур, овец и кроликов), только при уровне еды не выше 6 и полном отсутствии съедобной еды в инвентаре. `нулл стоп` отменяет патруль, охоту на мобов, движение и атаки; `нулл свободны` возобновляет независимое блуждание.
 
+Перед выдачей idle `goto` мод проверяет сухую точку назначения и дискретно проверяет участок земли по маршруту: после стартовой позиции путь, пересекающий воду или лаву, пропускается. Если бот уже находится в жидкости, он может попытаться выйти из стартовой клетки, но все следующие точки должны быть сухими. Если безопасного маршрута нет, NULL останавливает старый idle `goto` и пробует снова позднее. Периодическое строительство может помочь обойти обычный рельеф, но не гарантирует переправу через любой водоём; опасный маршрут пропускается.
+
 После смерти цели или выхода владельца солдаты остаются в мире; штатные тайм-ауты сессии и теста отключены. Армия уходит по `/nullcannon stop`, при потере контрольного тотема либо по `null "thanks"` / `нулл «спасибо»`; уведомления об уходе ботов и роспуске армии видит только лидер, не весь чат. При входе и выходе VexBot fake-player’ов мод сбрасывает кэш статуса сервера, чтобы обновлялся счётчик игроков в меню списка серверов и учитывал NULL.
 
 ### Передача дропа после смерти
@@ -257,7 +268,7 @@ NULL никогда не выбирает и не атакует игроков 
 
 ### Установка
 
-1. Возьмите `nullcannon-1.3.34.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
+1. Возьмите `nullcannon-1.3.35.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
 2. На сервере должны быть Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 и VexBot 3.3.29+mc26.3.
 3. В `server.properties` поставьте `pause-when-empty-seconds=0` (на сервере в паузе боты не ставятся).
 4. Запустите сервер один раз. Создастся `config/nullcannon.json`; отредактируйте его и выполните `/nullcannon reload`.
@@ -325,14 +336,14 @@ NULL никогда не выбирает и не атакует игроков 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# результат: nullcannon-mod/build/libs/nullcannon-1.3.34.jar
+# результат: nullcannon-mod/build/libs/nullcannon-1.3.35.jar
 ```
 
 (На Windows: `gradlew.bat build`. Gradle wrapper сам скачает Gradle 9.9.4, Minecraft 26.3 и Fabric API с Maven-репозиториев Fabric/Mojang.)
 
 ### Чек-лист проверки
 
-1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 1.3.34`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет; тайм-ауты по умолчанию равны `0`.
+1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 1.3.35`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет; тайм-ауты по умолчанию равны `0`.
 2. **`/nullcannon test`.** Забросьте и смотайте удочку. Ожидайте Commander `___________` с булавой, элитрами, зарядами ветра, копьём и инструментами. Тестовая армия остаётся до `/nullcannon stop` или потери тотема, если тайм-аут явно не включён в конфиге.
 3. **Полный залп.** `/nullcannon` и один выстрел: 25 жемчужин, 25 солдат. `vexbot team <team> targets list` показывает `mode = specific`: ближайший загруженный игрок добавляется; владелец исключён по умолчанию, но может включить себя приказом `нулл убейте меня`; солдаты и дальние/незагруженные игроки не добавляются. Траекторию радиуса 35 (диаметра 70) и новый фильтр видимости ещё нужно отдельно прогнать на живом сервере; предыдущий live-тест покрывал подключение Bedrock и сборку с радиусом 75.
 4. **Потеря контрольного тотема.** Во время сессии выполните `clear <owner>` (или выбросьте тотем). В логе `control totem lost`, идёт полная очистка, приходит `done`.
@@ -344,6 +355,7 @@ cd nullcannon-mod
 10. **Курьер дропа.** Убить игрока с выпадающими предметами в том же измерении; проверить, что один свободный солдат получает свежие вещи, подходит к лидеру и бросает их именно ему, а другой игрок не может их подобрать. Проверить полное хранилище солдата и `keepInventory`.
 11. **Дойти и сражаться.** На живом VexBot 3.3.29 проверьте цель на уступе в один блок, высокой платформе и за длинным препятствием; проверьте обход, башню, спринт-прыжки с блоками, расход булыжников, стиль `aggressive` и удары мечом. Игровой тест пока не выполнялся.
 12. **Устойчивые построения и нейтральный бой.** В нейтральном режиме проверьте скелета/зомби/паука, что NULL прекращают idle `goto` и вступают в бой, но нейтральный игрок (включая creative) не становится целью; проверить `нулл стоп` во время боя. Для follow/formation: только повернуть голову стоя; медленно идти и идти по диагонали; остановиться; резко развернуться; подняться/спуститься на 1–2 блока; сменить FOLLOW на FORMATION и снова на STOP. Не должно быть непрерывных goto-перезапусков или перемещения от одного поворота головы. Проверить Commander: элитры надеты, trimmed chestplate лежит запасным; Colonel носит нагрудник; 25 солдат при 2 целях делятся 13/12 с офицерами в разных группах, при 3 целях — 8/8/9 без офицера в третьей.
+13. **Скин и безопасный патруль.** При установленном SkinsRestorer проверьте скин `289uqwa98syhfi` у каждого вошедшего NULL-бота; без SkinsRestorer спавн и экипировка должны работать. В idle-режиме испытайте сухие маршруты возле воды и лавы и маршруты, ведущие к ним: после стартовой позиции бот не должен получать waypoint с проверенным участком через жидкость (если он уже в ней, допускается попытка выйти), а без безопасного пути должен остановиться и повторить попытку позже. Строительство не гарантирует переправу через жидкости.
 
 ### Примечания и ограничения
 
