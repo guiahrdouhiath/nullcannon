@@ -332,10 +332,28 @@ public final class Config {
 								String elytraMace = "vexbot difficulty player {name} knob elytramace 5";
 								if (!containsString(flyers, elytraMace)) flyers.add(elytraMace);
 								commands.add("superFlyerEquip", flyers);
-								merged.addProperty("_superFlyerElytraMaceMigrated", true);
-								NullCannon.LOG.info("[NULL Cannon] enabled VexBot elytramace for super flyers");
-							}
-						Config loaded = GSON.fromJson(merged, Config.class);
+									merged.addProperty("_superFlyerElytraMaceMigrated", true);
+									NullCannon.LOG.info("[NULL Cannon] enabled VexBot elytramace for super flyers");
+								}
+								if (!merged.has("_superArtilleryBowOnlyMigrated") && commands != null) {
+									if (commands.has("superArtilleryEquip") && commands.get("superArtilleryEquip").isJsonArray()) {
+										JsonArray artillery = commands.getAsJsonArray("superArtilleryEquip");
+										for (int i = artillery.size() - 1; i >= 0; i--) {
+											if (artillery.get(i).isJsonPrimitive()
+												&& artillery.get(i).getAsString().contains("minecraft:crossbow")) {
+												artillery.remove(i);
+											}
+										}
+									}
+									merged.addProperty("_superArtilleryBowOnlyMigrated", true);
+									NullCannon.LOG.info("[NULL Cannon] removed the persistent super-artillery crossbow so VexBot keeps the bow equipped");
+								}
+								if (!merged.has("_vexbotBowCombatMigrated") && commands != null) {
+									appendMissingEntries(commands, "setup", "vexbot team {team} settings usebows true");
+									merged.addProperty("_vexbotBowCombatMigrated", true);
+									NullCannon.LOG.info("[NULL Cannon] enabled VexBot team bow combat for ranged NULL roles");
+								}
+							Config loaded = GSON.fromJson(merged, Config.class);
 			instance = loaded == null ? new Config() : loaded;
 			instance.sanitize();
 			// Always write the merged result back so new keys show up in the file.

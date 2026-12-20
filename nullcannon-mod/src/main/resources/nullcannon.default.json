@@ -50,6 +50,7 @@
       "vexbot team {team} settings wanderwhenidle true",
       "vexbot team {team} settings pickuplot true",
       "vexbot team {team} settings attackrange 64",
+      "vexbot team {team} settings usebows true",
       "vexbot team {team} settings buildup true",
       "vexbot team {team} settings buildupminheight 1",
       "vexbot team {team} settings placeblocksmoving true",
@@ -104,7 +105,6 @@
     ],
     "superArtilleryEquip": [
       "item replace entity {name} weapon.mainhand with minecraft:bow[minecraft:enchantments={\"minecraft:power\":5,\"minecraft:flame\":1,\"minecraft:punch\":2,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
-      "item replace entity {name} inventory.11 with minecraft:crossbow[minecraft:enchantments={\"minecraft:quick_charge\":3,\"minecraft:piercing\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
       "item replace entity {name} inventory.12 with minecraft:spyglass 1",
       "item replace entity {name} inventory.13 with minecraft:firework_rocket 64",
       "item replace entity {name} inventory.14 with minecraft:arrow 64"
