@@ -68,6 +68,19 @@ def is_air(state: str) -> bool:
     return state == "minecraft:air" or state.startswith("minecraft:air[")
 
 
+def base_block_name(state: str) -> str:
+    return state.split("[", 1)[0]
+
+
+def load_substitutions(path: Path | None) -> dict[str, str]:
+    if path is None:
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in data.items()):
+        raise ValueError("substitution file must be a JSON object of block id to block state")
+    return data
+
+
 def region_bounds(region: Any) -> tuple[int, int, int, int, int, int]:
     pos = scalar(region["Position"])
     size = scalar(region["Size"])
@@ -84,7 +97,7 @@ def flush_package(out_dir: Path, package: dict[str, Any], sequence: int) -> str:
     return filename
 
 
-def convert(source: Path, destination: Path, grid: int, max_volume: int, max_non_air: int, max_package_blocks: int) -> dict[str, Any]:
+def convert(source: Path, destination: Path, grid: int, max_volume: int, max_non_air: int, max_package_blocks: int, unknown_policy: str, substitutions: dict[str, str]) -> dict[str, Any]:
     raw = source.read_bytes()
     digest = hashlib.sha256(raw).hexdigest()
     try:
@@ -101,6 +114,8 @@ def convert(source: Path, destination: Path, grid: int, max_volume: int, max_non
     total_volume = 0
     total_non_air = 0
     sequence = 0
+    material_counts: dict[str, int] = {}
+    unknown_blocks: dict[str, int] = {}
 
     for region_name, region in regions.items():
         min_x, min_y, min_z, size_x, size_y, size_z = region_bounds(region)
@@ -121,6 +136,19 @@ def convert(source: Path, destination: Path, grid: int, max_volume: int, max_non
                     state = palette[palette_index]
                     if is_air(state):
                         continue
+                    block_name = base_block_name(state)
+                    if ":" not in block_name:
+                        raise ValueError(f"{region_name}: invalid block id {block_name!r}")
+                    if not block_name.startswith("minecraft:"):
+                        unknown_blocks[block_name] = unknown_blocks.get(block_name, 0) + 1
+                        replacement = substitutions.get(block_name) or substitutions.get(state)
+                        if replacement:
+                            state = replacement
+                            block_name = base_block_name(state)
+                        elif unknown_policy == "reject":
+                            raise ValueError(f"unknown block {block_name!r}; provide --substitutions or use --unknown-policy keep")
+                        elif unknown_policy == "substitute":
+                            raise ValueError(f"no substitution for unknown block {block_name!r}")
                     local_non_air += 1
                     total_non_air += 1
                     if total_non_air > max_non_air:
@@ -129,6 +157,7 @@ def convert(source: Path, destination: Path, grid: int, max_volume: int, max_non
                     key = (world_x // grid, world_y // grid, world_z // grid)
                     package = package_map.setdefault(key, {"format_version": 1, "region": str(region_name), "origin": [key[0] * grid, key[1] * grid, key[2] * grid], "size": [grid, grid, grid], "blocks": []})
                     package["blocks"].append({"p": [world_x, world_y, world_z], "s": state})
+                    material_counts[block_name] = material_counts.get(block_name, 0) + 1
                     if len(package["blocks"]) >= max_package_blocks:
                         packages.append(flush_package(destination, package, sequence))
                         sequence += 1
@@ -152,6 +181,8 @@ def convert(source: Path, destination: Path, grid: int, max_volume: int, max_non
         "total_non_air_blocks": total_non_air,
         "grid": grid,
         "package_count": len(packages),
+        "material_summary": dict(sorted(material_counts.items())),
+        "unknown_blocks": [{"name": name, "count": count, "policy": unknown_policy, "substitution": substitutions.get(name)} for name, count in sorted(unknown_blocks.items())],
         "packages": packages,
         "entity_policy": "strip_all",
         "container_policy": "strip_items_keep_block",
@@ -170,11 +201,13 @@ def main() -> int:
     parser.add_argument("--max-volume", type=int, default=50_000_000)
     parser.add_argument("--max-non-air", type=int, default=10_000_000)
     parser.add_argument("--max-package-blocks", type=int, default=250_000)
+    parser.add_argument("--unknown-policy", choices=("reject", "substitute", "keep"), default="keep")
+    parser.add_argument("--substitutions", type=Path, help="JSON object mapping unknown block ids to replacement block states")
     args = parser.parse_args()
     if args.grid < 1 or args.max_volume < 1 or args.max_non_air < 1 or args.max_package_blocks < 1:
         parser.error("limits and grid must be positive")
     try:
-        manifest = convert(args.source, args.destination, args.grid, args.max_volume, args.max_non_air, args.max_package_blocks)
+        manifest = convert(args.source, args.destination, args.grid, args.max_volume, args.max_non_air, args.max_package_blocks, args.unknown_policy, load_substitutions(args.substitutions))
     except ValueError as exc:
         print(f"IMPORT REFUSED: {exc}", file=sys.stderr)
         return 2
