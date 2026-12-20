@@ -44,6 +44,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -134,7 +135,7 @@ public final class CannonSession {
 	private enum Order {
 		/** Neutral: players are ignored until they attack the commander or a soldier. */
 		NEUTRAL,
-		/** Hunt every eligible player (null "destroy everyone"). */
+		/** Destroy every eligible loaded living entity (null "destroy everyone"). */
 		HUNT,
 			GUARD, KILL, FOLLOW, FORMATION, APPROACH, RETREAT, HOLD
 	}
@@ -189,11 +190,12 @@ public final class CannonSession {
 						enter(Phase.SPAWNING, now);
 					}
 				}
-				case SPAWNING, ACTIVE -> {
-					tickPearls();
-					tickBots(server, now);
+					case SPAWNING, ACTIVE -> {
+						tickPearls();
+						tickBots(server, now);
 						tickPersonalTasks(server, now);
 						tickTargeting(server, now);
+						tickDestroyEveryone(server);
 						tickFoodForaging(server, now);
 						tickIdleWander(server, now);
 						tickCourierTasks(server, now);
@@ -517,8 +519,32 @@ public final class CannonSession {
 			return true;
 		}
 			List<String> tokens = CommanderChat.tokenize(request == null ? "" : request.strip());
+			String normalizedRequest = CommanderChat.joinLower(tokens, 0);
+			if (normalizedRequest.equals("стоп") || normalizedRequest.equals("stop")) {
+				if (bot.personalTask != null) {
+					clearPersonalTask(server, bot, bot.name + " stopped its individual order.");
+				} else {
+					commanderMessage(server, bot.name + " has no individual order.");
+				}
+				return true;
+			}
+			if (normalizedRequest.equals("следуй за мной") || normalizedRequest.equals("за мной")
+				|| normalizedRequest.equals("follow me") || normalizedRequest.equals("follow")) {
+				ServerPlayer soldier = onlineBot(server, bot);
+				ServerPlayer leader = owner(server);
+				if (soldier == null || leader == null) {
+					commanderMessage(server, "The soldier or leader is not currently online.");
+					return true;
+				}
+				clearPersonalTask(server, bot, null);
+				if (bot.returnToMainTeamPending) return true;
+				stopBotOrders(server, bot, soldier);
+				bot.personalTask = new PersonalTask(PersonalOrder.FOLLOW, leader.getUUID(), leader.getName().getString());
+				commanderMessage(server, bot.name + " will follow you. Use /nullsay " + bot.name + " stop to cancel.");
+				return true;
+			}
 			if (tokens.size() < 2) {
-				commanderMessage(server, "Use /nullsay <soldier> <kill|find|mine/dig/chop> <target or item> [amount].");
+				commanderMessage(server, "Use /nullsay <soldier> <kill|find|follow|mine/dig/chop> <target or item> [amount].");
 				return true;
 			}
 			String verb = tokens.get(0).toLowerCase(java.util.Locale.ROOT);
@@ -689,8 +715,11 @@ public final class CannonSession {
 				commanderMessage(server, "Order accepted: hold position. Players are ignored.");
 				return true;
 			}
-				if (joined.equals("уничтожьте всех") || joined.equals("убейте всех") || joined.equals("атакуйте всех") || joined.equals("всех")
-			|| joined.equals("destroy everyone") || joined.equals("kill everyone") || joined.equals("attack everyone") || joined.equals("kill all")) {
+				if (joined.equals("уничтожьте всех") || joined.equals("убейте всех") || joined.equals("атакуйте всех")
+				|| joined.equals("уничтожьте все") || joined.equals("убейте все") || joined.equals("атакуйте все")
+				|| joined.equals("всех") || joined.equals("все")
+				|| joined.equals("destroy everyone") || joined.equals("kill everyone") || joined.equals("attack everyone")
+				|| joined.equals("destroy all") || joined.equals("kill all") || joined.equals("attack all")) {
 			switchTo(server, Order.HUNT, null);
 			commanderMessage(server, "Order accepted: destroy everyone.");
 			return true;
@@ -1609,7 +1638,21 @@ public final class CannonSession {
 		}
 	}
 
-	private void tickFoodForaging(MinecraftServer server, long now) {
+		/** The explicit destroy-everyone order also covers passive mobs, pets and bosses. */
+		private void tickDestroyEveryone(MinecraftServer server) {
+			if (phase != Phase.ACTIVE || order != Order.HUNT) return;
+			for (ServerLevel level : server.getAllLevels()) {
+				for (Entity rawEntity : new ArrayList<>(level.getEntities(EntityTypeTest.forClass(Entity.class), entity -> entity instanceof LivingEntity))) {
+					if (!(rawEntity instanceof LivingEntity entity)) continue;
+					if (!entity.isAlive() || entity.getUUID().equals(ownerUuid) || isSessionBot(entity)) continue;
+					if (entity instanceof ServerPlayer player
+						&& (player.isCreative() || player.isSpectator() || eliminated.contains(player.getUUID()))) continue;
+					entity.kill(level);
+				}
+			}
+		}
+
+		private void tickFoodForaging(MinecraftServer server, long now) {
 		if (phase != Phase.ACTIVE) return;
 		boolean idleHuntMode = order == Order.NEUTRAL || order == Order.HUNT;
 		Config cfg = Config.get();
@@ -2836,7 +2879,7 @@ public final class CannonSession {
 	}
 
 	private enum PersonalOrder {
-		KILL, FIND, MINE
+		KILL, FIND, FOLLOW, MINE
 	}
 
 	private record MineBlockKey(ResourceKey<Level> dimension, long pos) {
