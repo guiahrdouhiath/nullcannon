@@ -109,9 +109,9 @@ public final class Config {
 		public String done = "execute as {owner} run msg @s done";
 	}
 
-	/** Version 2 civilization guardrails; the legacy plan remains enabled until the importer is ready. */
+	/** Guardrails for runtime civilization packages, placed only through assigned NULL builders. */
 	public static final class Civilization {
-		public boolean legacyPlanEnabled = true;
+		public boolean legacyPlanEnabled = false;
 		public String terrainModeDefault = "adopt";
 		public int maxActiveWorkPackages = 1;
 		public int maxWorkPackageBlocks = 250000;

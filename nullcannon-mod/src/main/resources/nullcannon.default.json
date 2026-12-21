@@ -34,7 +34,7 @@
   "testUseTeamTargeting": true,
   "testAutoFinishTicks": 0,
   "civilization": {
-    "legacyPlanEnabled": true,
+    "legacyPlanEnabled": false,
     "terrainModeDefault": "adopt",
     "maxActiveWorkPackages": 1,
     "maxWorkPackageBlocks": 250000,

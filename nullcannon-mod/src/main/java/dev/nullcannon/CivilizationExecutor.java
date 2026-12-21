@@ -10,12 +10,11 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.ItemStack;
@@ -48,16 +47,16 @@ public final class CivilizationExecutor {
 	}
 
 	public static synchronized boolean start(String ownerKey, ServerLevel level, BlockPos origin, String civilizationId, boolean accelerated, List<String> builders) {
-		if (JOBS.containsKey(ownerKey)) return false;
+		if (JOBS.containsKey(ownerKey) || builders == null || builders.isEmpty()) return false;
 		CivilizationPackageStore.Manifest manifest = CivilizationPackageStore.manifest(civilizationId);
 		if (manifest == null || manifest.packages().isEmpty()) return false;
-		JOBS.put(ownerKey, new Job(ownerKey, level, origin.immutable(), manifest, accelerated, builders));
+		JOBS.put(ownerKey, new Job(ownerKey, level, origin.immutable(), manifest, builders));
 		return true;
 	}
 
 	public static synchronized void setBuilders(String ownerKey, List<String> builders) {
 		Job job = JOBS.get(ownerKey);
-		if (job != null) job.builders = List.copyOf(builders);
+		if (job != null) job.builders = builders == null ? List.of() : List.copyOf(builders);
 	}
 
 	public static synchronized void cancel(String ownerKey) {
@@ -83,9 +82,8 @@ public final class CivilizationExecutor {
 		private final String ownerKey;
 		private final ServerLevel level;
 		private final BlockPos origin;
-			private final CivilizationPackageStore.Manifest manifest;
-			private final boolean accelerated;
-			private List<String> builders;
+		private final CivilizationPackageStore.Manifest manifest;
+		private List<String> builders;
 		private final ArrayDeque<String> pending = new ArrayDeque<>();
 		private List<ResolvedBlock> blocks = List.of();
 		private int cursor;
@@ -94,13 +92,14 @@ public final class CivilizationExecutor {
 		private int failures;
 		private int placed;
 		private int skipped;
+		private long nextBuilderDispatchTick;
+		private BlockPos lastBuilderTarget;
 
-		private Job(String ownerKey, ServerLevel level, BlockPos origin, CivilizationPackageStore.Manifest manifest, boolean accelerated, List<String> builders) {
+		private Job(String ownerKey, ServerLevel level, BlockPos origin, CivilizationPackageStore.Manifest manifest, List<String> builders) {
 			this.ownerKey = ownerKey;
 			this.level = level;
 			this.origin = origin;
 			this.manifest = manifest;
-			this.accelerated = accelerated;
 			this.builders = List.copyOf(builders);
 			this.pending.addAll(manifest.packages());
 		}
@@ -108,43 +107,53 @@ public final class CivilizationExecutor {
 		private boolean tick(MinecraftServer server) throws IOException {
 			long now = server.getTickCount();
 			if (now < retryAt) return false;
+			if (builders.isEmpty()) return false;
 			Config.Civilization config = Config.get().civilization;
 			if (blocks.isEmpty() && !pending.isEmpty()) loadNextPackage();
 			if (blocks.isEmpty()) {
 				NullCannon.LOG.info("[NULL Cannon] civilization {} completed: placed {}, skipped {}", manifest.id(), placed, skipped);
 				return true;
 			}
-			int budget = accelerated ? Math.max(1, Math.min(4096, Math.max(config.maxBlocksPerTick, 4096)))
-				: Math.max(1, config.maxBlocksPerTick);
+
+			// Every attempted placement must be an action by a joined NULL builder. Creative mode
+			// is a builder mode, not permission for the executor to bypass them with Level#setBlock.
+			int budget = Math.max(1, Math.min(Math.min(config.maxBlocksPerTick, builders.size()), 256));
 			while (budget-- > 0 && cursor < blocks.size()) {
-				ResolvedBlock block = blocks.get(cursor++);
+				ResolvedBlock block = blocks.get(cursor);
 				BlockPos pos = origin.offset(block.x, block.y, block.z);
-				if (!level.hasChunkAt(pos)) level.getChunkAt(pos);
+				if (!level.hasChunkAt(pos)) {
+					// Do not force-load a city-sized footprint. Wait for normal chunk loading.
+					return false;
+				}
 				if (config.protectLiquids && !level.getFluidState(pos).isEmpty() && !block.state.getFluidState().isEmpty()) {
 					skipped++;
+					cursor++;
 					continue;
 				}
 				BlockState current = level.getBlockState(pos);
 				if (current.equals(block.state)) {
 					skipped++;
+					cursor++;
 					continue;
 				}
 				if (config.protectPlayerBuilds && !current.isAir()) {
 					skipped++;
+					cursor++;
 					continue;
 				}
-					if (block.state.isAir()) {
-						skipped++;
-						continue;
-					}
-					if (placeAsBuilder(server, pos, block)) {
-						placed++;
-					} else {
-						// A NULL may still be walking to the worksite or the support block may not exist yet.
-						// Do not silently consume the schematic entry: retry it on a later tick.
-						cursor--;
-						return false;
-					}
+				if (block.state.isAir() || block.state.getBlock().asItem() == Items.AIR) {
+					skipped++;
+					cursor++;
+					continue;
+				}
+
+				if (!placeAsBuilder(server, pos, block, now)) {
+					// Keep this exact package entry at the head of the queue. A missing/offline
+					// builder or an interaction rejected by the world must never advance the cursor.
+					return false;
+				}
+				placed++;
+				cursor++;
 			}
 			if (cursor >= blocks.size()) {
 				blocks = List.of();
@@ -154,11 +163,12 @@ public final class CivilizationExecutor {
 			return false;
 		}
 
-			private boolean placeAsBuilder(MinecraftServer server, BlockPos pos, ResolvedBlock block) {
-				if (builders.isEmpty()) return false;
-				String builder = builders.get((placed + skipped) % builders.size());
-				ServerPlayer player = server.getPlayerList().getPlayerByName(builder);
-				if (player == null || player.level() != level || block.state.getBlock().asItem() == Items.AIR) return false;
+		private boolean placeAsBuilder(MinecraftServer server, BlockPos pos, ResolvedBlock block, long now) {
+			int start = Math.floorMod(placed + skipped, builders.size());
+			for (int offset = 0; offset < builders.size(); offset++) {
+				String builderName = builders.get((start + offset) % builders.size());
+				ServerPlayer builder = server.getPlayerList().getPlayerByName(builderName);
+				if (builder == null || builder.level() != level) continue;
 				BlockPos support = null;
 				Direction face = null;
 				for (Direction candidate : Direction.values()) {
@@ -169,23 +179,43 @@ public final class CivilizationExecutor {
 						break;
 					}
 				}
-				if (support == null) return false;
-				ItemStack previous = player.getMainHandItem().copy();
+				if (support == null) continue;
+				if (builder.distanceToSqr(Vec3.atCenterOf(pos)) > 25.0) {
+					if (now >= nextBuilderDispatchTick || !pos.equals(lastBuilderTarget)) {
+						Config cfg = Config.get();
+						Map<String, String> vars = new HashMap<>();
+						vars.put("name", builderName);
+						vars.put("x", CommandRunner.coord(pos.getX() + 0.5));
+						vars.put("y", CommandRunner.coord(pos.getY()));
+						vars.put("z", CommandRunner.coord(pos.getZ() + 0.5));
+						vars.put("team", cfg.team);
+						vars.put("owner", ownerKey);
+						vars.put("dim", level.dimension().identifier().toString());
+						CommandRunner.run(server, level, builder.position(), vars, cfg.commands.goToPosition);
+							nextBuilderDispatchTick = now + 20L;
+							lastBuilderTarget = pos.immutable();
+						}
+						continue;
+				}
+
+				ItemStack previous = builder.getMainHandItem().copy();
 				ItemStack material = new ItemStack(block.state.getBlock().asItem());
-				player.setItemInHand(InteractionHand.MAIN_HAND, material);
+				builder.setItemInHand(InteractionHand.MAIN_HAND, material);
 				try {
 					BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(support), face, support, false);
-					InteractionResult result = player.gameMode.useItemOn(player, level, material, InteractionHand.MAIN_HAND, hit);
-					if (result instanceof InteractionResult.Fail) return false;
-					if (level.getBlockState(pos).getBlock() != block.state.getBlock()) return false;
-					if (!level.getBlockState(pos).equals(block.state)) level.setBlock(pos, block.state, 2, 512);
-					return level.getBlockState(pos).equals(block.state);
+						InteractionResult result = builder.gameMode.useItemOn(builder, level, material, InteractionHand.MAIN_HAND, hit);
+						if (result instanceof InteractionResult.Fail) continue;
+						// Accept only the state actually produced by the NULL's item interaction.
+						// No server-side state correction or fallback placement is permitted.
+						if (level.getBlockState(pos).equals(block.state)) return true;
 				} finally {
-					player.setItemInHand(InteractionHand.MAIN_HAND, previous);
+					builder.setItemInHand(InteractionHand.MAIN_HAND, previous);
 				}
 			}
+			return false;
+		}
 
-			private void loadNextPackage() throws IOException {
+		private void loadNextPackage() throws IOException {
 			String packageName = pending.pollFirst();
 			if (packageName == null) return;
 			CivilizationPackageStore.WorkPackage packageData = CivilizationPackageStore.readPackage(manifest.id(), packageName);

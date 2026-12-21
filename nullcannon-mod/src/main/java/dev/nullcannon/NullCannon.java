@@ -207,7 +207,7 @@ public final class NullCannon implements ModInitializer {
 		}
 		boolean started = CivilizationExecutor.start(player.getUUID().toString(), level, player.blockPosition(), id);
 		if (!started) {
-			source.sendFailure(Component.literal("You already have an executor job, or the civilization has no packages."));
+			source.sendFailure(Component.literal("A NULL builder assignment is required. Start construction from an active civilization session with the leader chat order."));
 			return 0;
 		}
 		source.sendSuccess(() -> Component.literal("[NULL Cannon] Executor started for " + id + " at your position. Default terrain protection is active."), true);

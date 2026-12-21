@@ -15,7 +15,6 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BiPredicate;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Vec3i;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.particles.ParticleTypes;
@@ -50,11 +49,6 @@ import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Mirror;
-import net.minecraft.world.level.block.Rotation;
-import net.minecraft.world.level.levelgen.Heightmap;
-import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
-import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.HitResult;
@@ -147,11 +141,6 @@ public final class CannonSession {
 		private long nextIdleBuildWindowAt = Long.MIN_VALUE;
 		private long idleBuildWindowUntil;
 		private Vec3 civilizationAnchor;
-			private List<CivilizationPlacement> civilizationBuildPlan;
-			private int civilizationBuildCursor;
-			private long nextCivilizationBuildTick;
-			private boolean civilizationBuildOrdered;
-			private long nextRuntimeBuilderDispatch;
 		private long commanderSparCheckAt;
 		private long commanderSparReadyAt;
 		private Order order;
@@ -256,8 +245,6 @@ public final class CannonSession {
 						tickIdleWander(server, now);
 							tickCourierTasks(server, now);
 								if (civilizationMode) {
-									tickCivilizationConstruction(server, now);
-									tickRuntimeBuilderSupport(server, now);
 								}
 					if (phase == Phase.SPAWNING || phase == Phase.ACTIVE) {
 						tickControl(server, now);
@@ -889,8 +876,7 @@ public final class CannonSession {
 					ServerPlayer commander = owner(server);
 						if (CivilizationExecutor.isActive(ownerUuid.toString())) {
 							CivilizationExecutor.setBuilders(ownerUuid.toString(), runtimeBuilderNames(server));
-							civilizationBuildOrdered = false;
-							order = Order.HOLD;
+										order = Order.HOLD;
 							commanderMessage(server, creativeBuild
 								? "Runtime executor уже активен; NULL продолжают физически строить."
 								: "Runtime executor уже активен; NULL продолжают строительство.");
@@ -900,22 +886,17 @@ public final class CannonSession {
 						CivilizationPackageStore.Manifest manifest = manifests.get(0);
 							boolean started = CivilizationExecutor.start(ownerUuid.toString(), level, BlockPos.containing(civilizationAnchor), manifest.id(), creativeBuild, runtimeBuilderNames(server));
 						if (started) {
-							civilizationBuildOrdered = false;
-							order = Order.HOLD;
+										order = Order.HOLD;
 							commanderMessage(server, creativeBuild
 								? "Приказ принят: " + creativeBuilders + " NULL физически строят " + manifest.displayName() + "."
 								: "Приказ принят: NULL начинают строить " + manifest.displayName() + " из sparse work packages. Пакеты устанавливаются постепенно, чанки и существующие блоки защищены.");
 							return true;
 						}
 					}
-					civilizationBuildOrdered = true;
-					civilizationBuildPlan = null;
-					civilizationBuildCursor = 0;
-					nextCivilizationBuildTick = server.getTickCount();
 					order = Order.HOLD;
 					commanderMessage(server, manifests.isEmpty()
-						? "Приказ принят: runtime-схемы не загружены, использую старый fallback-план."
-						: "Приказ принят: runtime executor не смог запустить схему, использую fallback-план.");
+						? "Строительство не запущено: нет проверенной runtime-схемы. Старый прямой шаблонный fallback отключён; загрузите manifest, чтобы NULL строили через пакеты."
+						: "Строительство не запущено: runtime executor не смог назначить NULL-строителей; повторите приказ после проверки активных строителей.");
 					return true;
 				}
 
@@ -2125,124 +2106,6 @@ public final class CannonSession {
 				names.add(bot.name);
 			}
 			return names;
-		}
-
-		/** Gives runtime construction a visible VexBot work assignment without replacing the exact sparse executor. */
-		private void tickRuntimeBuilderSupport(MinecraftServer server, long now) {
-			if (phase != Phase.ACTIVE || civilizationAnchor == null || order != Order.HOLD
-				|| !CivilizationExecutor.isActive(ownerUuid.toString()) || now < nextRuntimeBuilderDispatch) return;
-			nextRuntimeBuilderDispatch = now + 40L;
-			Config cfg = Config.get();
-			int assigned = 0;
-			for (Bot bot : bots) {
-				if (assigned >= bots.size() || bot.failed || !bot.equipped) continue;
-				ServerPlayer player = onlineBot(server, bot);
-				if (player == null || !(player.level() instanceof ServerLevel level)) continue;
-				Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, player.position());
-				vars.put("value", "true");
-				CommandRunner.run(server, level, player.position(), vars, "vexbot team {team} settings buildup true");
-				CommandRunner.run(server, level, player.position(), vars, "vexbot team {team} settings buildupminheight 1");
-				CommandRunner.run(server, level, player.position(), vars, cfg.commands.teamPlaceBlocksMoving);
-				CommandRunner.run(server, level, player.position(), vars, "item replace entity {name} inventory.9 with minecraft:cobblestone 64");
-				int ring = assigned++;
-				double angle = ring * (Math.PI * 2.0 / Math.max(1, bots.size()));
-				double radius = 14.0 + (ring % 5) * 5.0;
-				vars.put("x", CommandRunner.coord(civilizationAnchor.x + Math.cos(angle) * radius));
-				vars.put("y", CommandRunner.coord(civilizationAnchor.y));
-				vars.put("z", CommandRunner.coord(civilizationAnchor.z + Math.sin(angle) * radius));
-				CommandRunner.run(server, level, player.position(), vars, cfg.commands.goToPosition);
-			}
-			if (assigned > 0) NullCannon.LOG.debug("[NULL Cannon] dispatched {} runtime civilization builders", assigned);
-		}
-
-		/** Places open MIT structure templates only after the leader's explicit order. */
-		private void tickCivilizationConstruction(MinecraftServer server, long now) {
-			if (!civilizationBuildOrdered || phase != Phase.ACTIVE || civilizationAnchor == null || now < nextCivilizationBuildTick) return;
-			ServerLevel level = null;
-			for (Bot bot : bots) {
-				ServerPlayer player = onlineBot(server, bot);
-				if (player != null && player.level() instanceof ServerLevel candidate
-					&& candidate.hasChunkAt(BlockPos.containing(civilizationAnchor))) { level = candidate; break; }
-			}
-			if (level == null) { nextCivilizationBuildTick = now + 40L; return; }
-			if (civilizationBuildPlan == null) {
-				civilizationBuildPlan = createCivilizationTemplatePlan(level, BlockPos.containing(civilizationAnchor));
-				civilizationBuildCursor = 0;
-				message(server, Component.literal("NULL-строители подготовили шаблоны и нашли сухие площадки по рельефу.").withStyle(ChatFormatting.GREEN));
-			}
-			if (civilizationBuildCursor >= civilizationBuildPlan.size()) { nextCivilizationBuildTick = Long.MAX_VALUE; return; }
-			CivilizationPlacement placement = civilizationBuildPlan.get(civilizationBuildCursor++);
-			StructureTemplate template = level.getStructureTemplateManager().getOrCreate(placement.template);
-			StructurePlaceSettings settings = new StructurePlaceSettings().setMirror(Mirror.NONE).setRotation(placement.rotation)
-				.setIgnoreEntities(false).setKnownShape(true).setRandom(net.minecraft.util.RandomSource.create(now));
-			if (template.placeInWorld(level, placement.base, placement.base, settings, net.minecraft.util.RandomSource.create(now), 2)) {
-				assignCivilizationBuilder(server, level, placement.base, now);
-			}
-			nextCivilizationBuildTick = now + 20L;
-			if (civilizationBuildCursor == civilizationBuildPlan.size()) {
-				NullCannon.LOG.info("[NULL Cannon] MIT-template civilization settlement completed for {}", ownerName);
-				message(server, Component.literal("Цивилизация построена нуллами по готовым шаблонам.").withStyle(ChatFormatting.GREEN));
-			}
-		}
-
-		private List<CivilizationPlacement> createCivilizationTemplatePlan(ServerLevel level, BlockPos anchor) {
-			List<CivilizationPlacement> plan = new ArrayList<>();
-			plan.add(terrainPlacement(level, anchor, "nullcannon:castle"));
-			for (int i = 0; i < 6; i++) {
-				double angle = i * Math.PI / 3.0;
-				BlockPos hint = anchor.offset((int) Math.round(Math.cos(angle) * 58.0), 0, (int) Math.round(Math.sin(angle) * 58.0));
-				plan.add(terrainPlacement(level, hint, i % 2 == 0 ? "nullcannon:house" : "nullcannon:tower"));
-			}
-			return plan;
-		}
-
-		private CivilizationPlacement terrainPlacement(ServerLevel level, BlockPos hint, String templateId) {
-			Vec3i size = level.getStructureTemplateManager().getOrCreate(Identifier.parse(templateId)).getSize();
-			int bestScore = Integer.MAX_VALUE;
-			BlockPos best = hint;
-			for (int dx = -48; dx <= 48; dx += 8) for (int dz = -48; dz <= 48; dz += 8) {
-				int x = hint.getX() + dx, z = hint.getZ() + dz, min = Integer.MAX_VALUE, max = Integer.MIN_VALUE; boolean dry = true;
-				for (int sx = 0; sx < size.getX(); sx += Math.max(1, size.getX() / 8)) for (int sz = 0; sz < size.getZ(); sz += Math.max(1, size.getZ() / 8)) {
-					if (!level.hasChunkAt(new BlockPos(x + sx, 64, z + sz))) { dry = false; break; }
-					int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x + sx, z + sz); min = Math.min(min, y); max = Math.max(max, y);
-					if (!level.getFluidState(new BlockPos(x + sx, y - 1, z + sz)).isEmpty()) dry = false;
-				}
-				int score = dry ? (max - min) * 100 + Math.abs((min + max) / 2 - hint.getY()) : 100000;
-				if (score < bestScore) { bestScore = score; best = new BlockPos(x, (min + max) / 2, z); }
-			}
-			return new CivilizationPlacement(Identifier.parse(templateId), best, Rotation.NONE);
-		}
-
-		private void assignCivilizationBuilder(MinecraftServer server, ServerLevel level, BlockPos base, long now) {
-			Bot builder = bots.stream().filter(b -> !b.failed && b.equipped && b.role == BotRole.SOLDIER).findFirst().orElse(null);
-			if (builder == null) return;
-			ServerPlayer player = onlineBot(server, builder);
-			if (player != null && player.level() == level) {
-				craftCivilizationBuilderKit(player);
-				Map<String, String> vars = baseVars(Config.get(), ownerName, builder.name, level, player.position());
-				vars.put("x", CommandRunner.coord(base.getX() + 2.0)); vars.put("y", CommandRunner.coord(base.getY())); vars.put("z", CommandRunner.coord(base.getZ() + 2.0));
-				CommandRunner.run(server, level, player.position(), vars, Config.get().commands.goToPosition);
-			}
-		}
-
-		/** A builder converts part of the cobblestone/log stock carried by NULL into a real inventory kit. */
-		private void craftCivilizationBuilderKit(ServerPlayer builder) {
-			Inventory inventory = builder.getInventory();
-			if (consumeInventory(inventory, Items.COBBLESTONE, 8)) inventory.add(new ItemStack(Items.STONE_BRICKS, 8));
-			if (consumeInventory(inventory, Items.OAK_LOG, 8)) inventory.add(new ItemStack(Items.OAK_PLANKS, 8));
-		}
-
-		private static boolean consumeInventory(Inventory inventory, Item item, int amount) {
-			if (inventory.countItem(item) < amount) return false;
-			int remaining = amount;
-			for (int slot = 0; slot < inventory.getContainerSize() && remaining > 0; slot++) {
-				ItemStack stack = inventory.getItem(slot);
-				if (!stack.is(item)) continue;
-				int taken = Math.min(remaining, stack.getCount());
-				stack.shrink(taken);
-				remaining -= taken;
-			}
-			return remaining == 0;
 		}
 
 		/** Keeps idle soldiers moving on independent, long, irregular routes instead of short loops around the leader. */
@@ -3463,8 +3326,6 @@ public final class CannonSession {
 	private record MiningTool(int slot, Item item) {
 	}
 
-		private record CivilizationPlacement(Identifier template, BlockPos base, Rotation rotation) {
-		}
 
 	private static final class PersonalTask {
 		final PersonalOrder order;
