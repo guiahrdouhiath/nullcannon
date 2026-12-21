@@ -4,6 +4,8 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -23,11 +25,13 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
-/** Server-thread, throttled installer for one sparse work package at a time. */
+/** Server-thread installer that gives each joined NULL builder a distinct sparse block task. */
 public final class CivilizationExecutor {
 	private static final Map<String, Job> JOBS = new HashMap<>();
 	private static final int BUILDER_GOTO_COMMANDS_PER_TICK = 6;
+	private static final int BLOCK_SCAN_BUDGET_PER_TICK = 8192;
 	private static final long BUILDER_GOTO_INTERVAL_TICKS = 20L;
+	private static final long BLOCK_RETRY_LIMIT = 160L;
 	private static final long STALL_LOG_INTERVAL_TICKS = 100L;
 
 	private CivilizationExecutor() {
@@ -90,13 +94,18 @@ public final class CivilizationExecutor {
 		private List<String> builders;
 		private final ArrayDeque<String> pending = new ArrayDeque<>();
 		private List<ResolvedBlock> blocks = List.of();
-		private int cursor;
-		private int packageNumber;
-		private long retryAt;
+		private BitSet resolved = new BitSet();
+		private BitSet assignedBlocks = new BitSet();
+		private final Map<String, Integer> assignments = new HashMap<>();
+		private final Map<Integer, Integer> placementAttempts = new HashMap<>();
+		private final Map<Integer, Long> firstPlacementAttemptTick = new HashMap<>();
+		private final Map<String, Long> builderDispatchTicks = new HashMap<>();
+		private int assignmentCursor;
+		private int blockScansThisTick;
 		private int failures;
 		private int placed;
 		private int skipped;
-		private final Map<String, Long> builderDispatchTicks = new HashMap<>();
+		private long retryAt;
 		private long dispatchBudgetTick = Long.MIN_VALUE;
 		private int dispatchesThisTick;
 		private long nextStallLogTick;
@@ -114,156 +123,263 @@ public final class CivilizationExecutor {
 			long now = server.getTickCount();
 			if (now < retryAt) return false;
 			if (builders.isEmpty()) {
-				if (now >= nextStallLogTick) {
-					NullCannon.LOG.warn("[NULL Cannon] civilization {} paused: no assigned NULL builders are currently available", manifest.id());
-					nextStallLogTick = now + STALL_LOG_INTERVAL_TICKS;
-				}
+				logStall(now, "no assigned NULL builders are currently available");
 				return false;
 			}
 			if (dispatchBudgetTick != now) {
 				dispatchBudgetTick = now;
 				dispatchesThisTick = 0;
-			}
-			Config.Civilization config = Config.get().civilization;
-			if (blocks.isEmpty() && !pending.isEmpty()) loadNextPackage();
-			if (blocks.isEmpty()) {
-				NullCannon.LOG.info("[NULL Cannon] civilization {} completed: placed {}, skipped {}", manifest.id(), placed, skipped);
-				return true;
+				blockScansThisTick = 0;
 			}
 
-			// Every attempted placement must be an action by a joined NULL builder. Creative mode
-			// is a builder mode, not permission for the executor to bypass them with Level#setBlock.
-			int budget = Math.max(1, Math.min(Math.min(config.maxBlocksPerTick, builders.size()), 256));
-			while (budget-- > 0 && cursor < blocks.size()) {
-				ResolvedBlock block = blocks.get(cursor);
+			while (blocks.isEmpty() && !pending.isEmpty()) loadNextPackage();
+			if (blocks.isEmpty()) {
+				if (pending.isEmpty()) {
+					NullCannon.LOG.info("[NULL Cannon] civilization {} completed: placed {}, skipped {}", manifest.id(), placed, skipped);
+					return true;
+				}
+				return false;
+			}
+
+			Config.Civilization config = Config.get().civilization;
+			releaseUnavailableBuilders(server);
+			int workBudget = Math.max(1, Math.min(Math.min(config.maxBlocksPerTick, builders.size()), 256));
+			int workDone = 0;
+
+			// Each builder leases at most one distinct block. This prevents the whole roster from
+			// receiving the same current-cursor waypoint and stacking at one cell.
+			for (String builderName : builders) {
+				if (workDone >= workBudget) break;
+				if (!assignments.containsKey(builderName)) {
+					ServerPlayer builder = server.getPlayerList().getPlayerByName(builderName);
+					if (builder == null || builder.level() != level) continue;
+					int blockIndex = claimNextSupportedBlock(config);
+					if (blockIndex >= 0) assignments.put(builderName, blockIndex);
+				}
+			}
+
+			for (String builderName : new ArrayList<>(assignments.keySet())) {
+				if (workDone >= workBudget) break;
+				Integer blockIndex = assignments.get(builderName);
+				if (blockIndex == null) continue;
+				ServerPlayer builder = server.getPlayerList().getPlayerByName(builderName);
+				if (builder == null || builder.level() != level) continue;
+				ResolvedBlock block = blocks.get(blockIndex);
 				BlockPos pos = origin.offset(block.x, block.y, block.z);
-				if (!level.hasChunkAt(pos)) {
-					// Do not force-load a city-sized footprint. Wait for normal chunk loading.
-					if (now >= nextStallLogTick) {
-						NullCannon.LOG.warn("[NULL Cannon] civilization {} waits for target chunk at {}", manifest.id(), pos);
-						nextStallLogTick = now + STALL_LOG_INTERVAL_TICKS;
-					}
-					return false;
-				}
-				if (config.protectLiquids && !level.getFluidState(pos).isEmpty() && !block.state.getFluidState().isEmpty()) {
-					skipped++;
-					cursor++;
-					continue;
-				}
+				if (!level.hasChunkAt(pos)) continue;
+
 				BlockState current = level.getBlockState(pos);
 				if (current.equals(block.state)) {
-					skipped++;
-					cursor++;
+					resolve(builderName, blockIndex, true);
+					workDone++;
+					continue;
+				}
+				if (config.protectLiquids && !level.getFluidState(pos).isEmpty() && !block.state.getFluidState().isEmpty()) {
+					resolve(builderName, blockIndex, false);
+					workDone++;
 					continue;
 				}
 				if (config.protectPlayerBuilds && !current.isAir()) {
-					skipped++;
-					cursor++;
+					resolve(builderName, blockIndex, false);
+					workDone++;
 					continue;
 				}
 				if (block.state.isAir() || block.state.getBlock().asItem() == Items.AIR) {
-					skipped++;
-					cursor++;
+					resolve(builderName, blockIndex, false);
+					workDone++;
 					continue;
 				}
 
-				if (!placeAsBuilder(server, pos, block, now)) {
-					// Keep this exact package entry pending while NULL builders route to the worksite
-					// or until a builder interaction actually places the requested block.
-					if (now >= nextStallLogTick) {
-						NullCannon.LOG.warn("[NULL Cannon] civilization {} waiting for builder placement at {} (assigned builders: {}, placed: {}, skipped: {})",
-							manifest.id(), pos, builders.size(), placed, skipped);
-						nextStallLogTick = now + STALL_LOG_INTERVAL_TICKS;
-					}
-					return false;
+				Support support = findSupport(pos);
+				if (support == null) continue;
+				if (builder.distanceToSqr(Vec3.atCenterOf(pos)) > 25.0) {
+					dispatchBuilder(server, builder, builderName, pos, now);
+					continue;
 				}
-				placed++;
-				cursor++;
+
+				workDone++;
+				if (placeFromBuilder(builder, support, pos, block)) {
+					resolve(builderName, blockIndex, true);
+					continue;
+				}
+				int attempts = placementAttempts.merge(blockIndex, 1, Integer::sum);
+				long firstAttempt = firstPlacementAttemptTick.computeIfAbsent(blockIndex, ignored -> now);
+				if (attempts >= 100 && now - firstAttempt >= BLOCK_RETRY_LIMIT) {
+					NullCannon.LOG.warn("[NULL Cannon] skipping unplaceable block {} at {} after {} builder interactions; expected {}, found {}",
+						blockIndex, pos, attempts, block.stateText, level.getBlockState(pos));
+					resolve(builderName, blockIndex, false);
+				}
 			}
-			if (cursor >= blocks.size()) {
+
+			if (resolved.cardinality() == blocks.size() && assignments.isEmpty()) {
 				blocks = List.of();
-				cursor = 0;
-				packageNumber++;
+				resolved = new BitSet();
+				assignedBlocks = new BitSet();
+				placementAttempts.clear();
+				firstPlacementAttemptTick.clear();
+				assignmentCursor = 0;
+			}
+			if (assignments.isEmpty() && resolved.cardinality() < blocks.size()) {
+				logStall(now, "no unassigned package block currently has a loaded, usable support surface");
 			}
 			return false;
 		}
 
-		private boolean placeAsBuilder(MinecraftServer server, BlockPos pos, ResolvedBlock block, long now) {
-			int start = Math.floorMod(placed + skipped, builders.size());
-			for (int offset = 0; offset < builders.size(); offset++) {
-				String builderName = builders.get((start + offset) % builders.size());
-				ServerPlayer builder = server.getPlayerList().getPlayerByName(builderName);
-				if (builder == null || builder.level() != level) continue;
-				if (builder.distanceToSqr(Vec3.atCenterOf(pos)) > 25.0) {
-					long lastDispatch = builderDispatchTicks.getOrDefault(builderName, Long.MIN_VALUE / 2);
-					if (dispatchesThisTick < BUILDER_GOTO_COMMANDS_PER_TICK && now - lastDispatch >= BUILDER_GOTO_INTERVAL_TICKS) {
-						Config cfg = Config.get();
-						Map<String, String> vars = new HashMap<>();
-						vars.put("name", builderName);
-						vars.put("x", CommandRunner.coord(pos.getX() + 0.5));
-						vars.put("y", CommandRunner.coord(pos.getY()));
-						vars.put("z", CommandRunner.coord(pos.getZ() + 0.5));
-						vars.put("team", cfg.team);
-						vars.put("owner", ownerKey);
-						vars.put("dim", level.dimension().identifier().toString());
-						int result = CommandRunner.run(server, level, builder.position(), vars, cfg.commands.goToPosition);
-						builderDispatchTicks.put(builderName, now);
-						dispatchesThisTick++;
-						if (result < 0) {
-							NullCannon.LOG.warn("[NULL Cannon] could not assign builder {} to {} (goto returned {})", builderName, pos, result);
-						} else {
-							NullCannon.LOG.debug("[NULL Cannon] assigned builder {} to civilization worksite {}", builderName, pos);
-						}
-					}
+		private int claimNextSupportedBlock(Config.Civilization config) {
+			int size = blocks.size();
+			int scanLimit = Math.min(size, BLOCK_SCAN_BUDGET_PER_TICK - blockScansThisTick);
+			if (scanLimit <= 0) return -1;
+			for (int scanned = 0; scanned < scanLimit; scanned++) {
+				int index = (assignmentCursor + scanned) % size;
+				blockScansThisTick++;
+				if (resolved.get(index) || assignedBlocks.get(index)) continue;
+				ResolvedBlock block = blocks.get(index);
+				BlockPos pos = origin.offset(block.x, block.y, block.z);
+				if (!level.hasChunkAt(pos)) continue;
+				BlockState current = level.getBlockState(pos);
+				if (current.equals(block.state)) {
+					resolve(null, index, false);
 					continue;
 				}
-				BlockPos support = null;
-				Direction face = null;
-				for (Direction candidate : Direction.values()) {
-					BlockPos adjacent = pos.relative(candidate);
-					if (!level.getBlockState(adjacent).isAir()) {
-						support = adjacent;
-						face = candidate.getOpposite();
-						break;
-					}
+				if ((config.protectLiquids && !level.getFluidState(pos).isEmpty() && !block.state.getFluidState().isEmpty())
+					|| (config.protectPlayerBuilds && !current.isAir())
+					|| block.state.isAir() || block.state.getBlock().asItem() == Items.AIR) {
+					resolve(null, index, false);
+					continue;
 				}
-				if (support == null) continue;
+				if (findSupport(pos) == null) continue;
+				assignedBlocks.set(index);
+				assignmentCursor = (index + 1) % size;
+				return index;
+			}
+			assignmentCursor = (assignmentCursor + scanLimit) % Math.max(1, size);
+			return -1;
+		}
 
-				ItemStack previous = builder.getMainHandItem().copy();
-				ItemStack material = new ItemStack(block.state.getBlock().asItem());
-				builder.setItemInHand(InteractionHand.MAIN_HAND, material);
-				try {
-					BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(support), face, support, false);
-						InteractionResult result = builder.gameMode.useItemOn(builder, level, material, InteractionHand.MAIN_HAND, hit);
-						if (result instanceof InteractionResult.Fail) continue;
-						// Accept only the state actually produced by the NULL's item interaction.
-						// No server-side state correction or fallback placement is permitted.
-						if (level.getBlockState(pos).equals(block.state)) return true;
-				} finally {
-					builder.setItemInHand(InteractionHand.MAIN_HAND, previous);
+		private void releaseUnavailableBuilders(MinecraftServer server) {
+			Iterator<Map.Entry<String, Integer>> iterator = assignments.entrySet().iterator();
+			while (iterator.hasNext()) {
+				Map.Entry<String, Integer> assignment = iterator.next();
+				ServerPlayer builder = server.getPlayerList().getPlayerByName(assignment.getKey());
+				if (builders.contains(assignment.getKey()) && builder != null && builder.level() == level) continue;
+				assignedBlocks.clear(assignment.getValue());
+				iterator.remove();
+			}
+		}
+
+		private void dispatchBuilder(MinecraftServer server, ServerPlayer builder, String builderName, BlockPos pos, long now) {
+			long lastDispatch = builderDispatchTicks.getOrDefault(builderName, Long.MIN_VALUE / 2);
+			if (dispatchesThisTick >= BUILDER_GOTO_COMMANDS_PER_TICK || now - lastDispatch < BUILDER_GOTO_INTERVAL_TICKS) return;
+			Config cfg = Config.get();
+			Map<String, String> vars = new HashMap<>();
+			vars.put("name", builderName);
+			vars.put("x", CommandRunner.coord(pos.getX() + 0.5));
+			vars.put("y", CommandRunner.coord(pos.getY()));
+			vars.put("z", CommandRunner.coord(pos.getZ() + 0.5));
+			vars.put("team", cfg.team);
+			vars.put("owner", ownerKey);
+			vars.put("dim", level.dimension().identifier().toString());
+			int result = CommandRunner.run(server, level, builder.position(), vars, cfg.commands.goToPosition);
+			builderDispatchTicks.put(builderName, now);
+			dispatchesThisTick++;
+			if (result < 0) {
+				NullCannon.LOG.warn("[NULL Cannon] could not assign builder {} to distinct work block {} (goto returned {})", builderName, pos, result);
+			} else {
+				NullCannon.LOG.debug("[NULL Cannon] assigned builder {} to distinct civilization block {}", builderName, pos);
+			}
+		}
+
+		private boolean placeFromBuilder(ServerPlayer builder, Support support, BlockPos pos, ResolvedBlock block) {
+			ItemStack previous = builder.getMainHandItem().copy();
+			ItemStack material = new ItemStack(block.state.getBlock().asItem());
+			builder.setItemInHand(InteractionHand.MAIN_HAND, material);
+			try {
+				BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(support.pos), support.face, support.pos, false);
+				InteractionResult result = builder.gameMode.useItemOn(builder, level, material, InteractionHand.MAIN_HAND, hit);
+				return !(result instanceof InteractionResult.Fail) && level.getBlockState(pos).equals(block.state);
+			} finally {
+				builder.setItemInHand(InteractionHand.MAIN_HAND, previous);
+			}
+		}
+
+		private Support findSupport(BlockPos pos) {
+			for (Direction candidate : Direction.values()) {
+				BlockPos adjacent = pos.relative(candidate);
+				if (!level.getBlockState(adjacent).isAir()) {
+					return new Support(adjacent, candidate.getOpposite());
 				}
 			}
-			return false;
+			return null;
+		}
+
+		private void resolve(String builderName, int index, boolean wasPlaced) {
+			if (!resolved.get(index)) {
+				resolved.set(index);
+				if (wasPlaced) placed++;
+				else skipped++;
+			}
+			assignedBlocks.clear(index);
+			if (builderName != null) assignments.remove(builderName);
+			placementAttempts.remove(index);
+			firstPlacementAttemptTick.remove(index);
+		}
+
+		private void logStall(long now, String reason) {
+			if (now < nextStallLogTick) return;
+			BlockPos sample = null;
+			if (!assignments.isEmpty() && assignments.values().iterator().hasNext()) {
+				int index = assignments.values().iterator().next();
+				if (index >= 0 && index < blocks.size()) {
+					ResolvedBlock block = blocks.get(index);
+					sample = origin.offset(block.x, block.y, block.z);
+				}
+			}
+			NullCannon.LOG.warn("[NULL Cannon] civilization {} stalled: {}; active distinct builder tasks {}, placed {}, skipped {}, sample target {}",
+				manifest.id(), reason, assignments.size(), placed, skipped, sample);
+			nextStallLogTick = now + STALL_LOG_INTERVAL_TICKS;
 		}
 
 		private void loadNextPackage() throws IOException {
 			String packageName = pending.peekFirst();
 			if (packageName == null) return;
 			CivilizationPackageStore.WorkPackage packageData = CivilizationPackageStore.readPackage(manifest.id(), packageName);
-			List<ResolvedBlock> resolved = new ArrayList<>(packageData.blocks().size());
+			List<ResolvedBlock> resolvedBlocks = new ArrayList<>(packageData.blocks().size());
 			for (CivilizationPackageStore.BlockEntry entry : packageData.blocks()) {
 				try {
 					BlockStateParser.BlockResult parsed = BlockStateParser.parseForBlock(BuiltInRegistries.BLOCK, entry.state(), false);
-					resolved.add(new ResolvedBlock(entry.x(), entry.y(), entry.z(), parsed.blockState(), entry.state()));
+					resolvedBlocks.add(new ResolvedBlock(entry.x(), entry.y(), entry.z(), parsed.blockState(), entry.state()));
 				} catch (CommandSyntaxException e) {
 					throw new IOException("invalid block state in " + packageName + ": " + entry.state(), e);
 				}
 			}
-			blocks = List.copyOf(resolved);
+			if (!resolvedBlocks.isEmpty()) {
+				int minX = resolvedBlocks.stream().mapToInt(ResolvedBlock::x).min().orElse(0);
+				int minZ = resolvedBlocks.stream().mapToInt(ResolvedBlock::z).min().orElse(0);
+				resolvedBlocks.sort(Comparator.comparingInt(ResolvedBlock::y)
+					.thenComparingLong(block -> spatialSpreadKey(block, minX, minZ)));
+			}
+			blocks = List.copyOf(resolvedBlocks);
+			resolved = new BitSet(blocks.size());
+			assignedBlocks = new BitSet(blocks.size());
+			assignmentCursor = 0;
 			pending.removeFirst();
+		}
+
+		private static long spatialSpreadKey(ResolvedBlock block, int minX, int minZ) {
+			long morton = 0L;
+			int localX = block.x - minX;
+			int localZ = block.z - minZ;
+			for (int bit = 0; bit < 31; bit++) {
+				morton |= ((long) (localX >>> bit) & 1L) << (bit * 2 + 1);
+				morton |= ((long) (localZ >>> bit) & 1L) << (bit * 2);
+			}
+			return Long.reverse(morton);
 		}
 	}
 
 	private record ResolvedBlock(int x, int y, int z, BlockState state, String stateText) {
+	}
+
+	private record Support(BlockPos pos, Direction face) {
 	}
 }
