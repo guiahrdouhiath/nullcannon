@@ -15,6 +15,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 
 /** Server-thread, throttled installer for one sparse work package at a time. */
 public final class CivilizationExecutor {
@@ -36,11 +37,20 @@ public final class CivilizationExecutor {
 	}
 
 	public static synchronized boolean start(String ownerKey, ServerLevel level, BlockPos origin, String civilizationId, boolean accelerated) {
+		return start(ownerKey, level, origin, civilizationId, accelerated, List.of());
+	}
+
+	public static synchronized boolean start(String ownerKey, ServerLevel level, BlockPos origin, String civilizationId, boolean accelerated, List<String> builders) {
 		if (JOBS.containsKey(ownerKey)) return false;
 		CivilizationPackageStore.Manifest manifest = CivilizationPackageStore.manifest(civilizationId);
 		if (manifest == null || manifest.packages().isEmpty()) return false;
-		JOBS.put(ownerKey, new Job(ownerKey, level, origin.immutable(), manifest, accelerated));
+		JOBS.put(ownerKey, new Job(ownerKey, level, origin.immutable(), manifest, accelerated, builders));
 		return true;
+	}
+
+	public static synchronized void setBuilders(String ownerKey, List<String> builders) {
+		Job job = JOBS.get(ownerKey);
+		if (job != null) job.builders = List.copyOf(builders);
 	}
 
 	public static synchronized void cancel(String ownerKey) {
@@ -68,6 +78,7 @@ public final class CivilizationExecutor {
 		private final BlockPos origin;
 			private final CivilizationPackageStore.Manifest manifest;
 			private final boolean accelerated;
+			private List<String> builders;
 		private final ArrayDeque<String> pending = new ArrayDeque<>();
 		private List<ResolvedBlock> blocks = List.of();
 		private int cursor;
@@ -77,12 +88,13 @@ public final class CivilizationExecutor {
 		private int placed;
 		private int skipped;
 
-		private Job(String ownerKey, ServerLevel level, BlockPos origin, CivilizationPackageStore.Manifest manifest, boolean accelerated) {
+		private Job(String ownerKey, ServerLevel level, BlockPos origin, CivilizationPackageStore.Manifest manifest, boolean accelerated, List<String> builders) {
 			this.ownerKey = ownerKey;
 			this.level = level;
 			this.origin = origin;
 			this.manifest = manifest;
 			this.accelerated = accelerated;
+			this.builders = List.copyOf(builders);
 			this.pending.addAll(manifest.packages());
 		}
 
@@ -118,7 +130,7 @@ public final class CivilizationExecutor {
 					skipped++;
 					continue;
 				}
-				if (level.setBlock(pos, block.state, 2, 512)) placed++;
+				if (placeAsBuilder(server, pos, block)) placed++;
 			}
 			if (cursor >= blocks.size()) {
 				blocks = List.of();
@@ -128,7 +140,20 @@ public final class CivilizationExecutor {
 			return false;
 		}
 
-		private void loadNextPackage() throws IOException {
+			private boolean placeAsBuilder(MinecraftServer server, BlockPos pos, ResolvedBlock block) {
+				if (builders.isEmpty()) return level.setBlock(pos, block.state, 2, 512);
+				String builder = builders.get((placed + skipped) % builders.size());
+				String command = "execute as " + builder + " at @s run setblock "
+					+ pos.getX() + " " + pos.getY() + " " + pos.getZ() + " " + block.stateText + " replace";
+				int result = CommandRunner.run(server, level, Vec3.atCenterOf(pos), Map.of(), command);
+				if (result < 0) {
+					NullCannon.LOG.warn("[NULL Cannon] builder {} could not place {} at {}: command result {}", builder, block.stateText, pos, result);
+					return false;
+				}
+				return level.getBlockState(pos).equals(block.state);
+			}
+
+			private void loadNextPackage() throws IOException {
 			String packageName = pending.pollFirst();
 			if (packageName == null) return;
 			CivilizationPackageStore.WorkPackage packageData = CivilizationPackageStore.readPackage(manifest.id(), packageName);
@@ -136,7 +161,7 @@ public final class CivilizationExecutor {
 			for (CivilizationPackageStore.BlockEntry entry : packageData.blocks()) {
 				try {
 					BlockStateParser.BlockResult parsed = BlockStateParser.parseForBlock(BuiltInRegistries.BLOCK, entry.state(), false);
-					resolved.add(new ResolvedBlock(entry.x(), entry.y(), entry.z(), parsed.blockState()));
+					resolved.add(new ResolvedBlock(entry.x(), entry.y(), entry.z(), parsed.blockState(), entry.state()));
 				} catch (CommandSyntaxException e) {
 					throw new IOException("invalid block state in " + packageName + ": " + entry.state(), e);
 				}
@@ -145,6 +170,6 @@ public final class CivilizationExecutor {
 		}
 	}
 
-	private record ResolvedBlock(int x, int y, int z, BlockState state) {
+	private record ResolvedBlock(int x, int y, int z, BlockState state, String stateText) {
 	}
 }

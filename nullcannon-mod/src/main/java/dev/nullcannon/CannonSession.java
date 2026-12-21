@@ -888,6 +888,7 @@ public final class CannonSession {
 					List<CivilizationPackageStore.Manifest> manifests = CivilizationPackageStore.manifests();
 					ServerPlayer commander = owner(server);
 						if (CivilizationExecutor.isActive(ownerUuid.toString())) {
+							CivilizationExecutor.setBuilders(ownerUuid.toString(), runtimeBuilderNames(server));
 							civilizationBuildOrdered = false;
 							order = Order.HOLD;
 							commanderMessage(server, creativeBuild
@@ -897,7 +898,7 @@ public final class CannonSession {
 					}
 					if (commander != null && commander.level() instanceof ServerLevel level && civilizationAnchor != null && !manifests.isEmpty()) {
 						CivilizationPackageStore.Manifest manifest = manifests.get(0);
-							boolean started = CivilizationExecutor.start(ownerUuid.toString(), level, BlockPos.containing(civilizationAnchor), manifest.id(), creativeBuild);
+							boolean started = CivilizationExecutor.start(ownerUuid.toString(), level, BlockPos.containing(civilizationAnchor), manifest.id(), creativeBuild, runtimeBuilderNames(server));
 						if (started) {
 							civilizationBuildOrdered = false;
 							order = Order.HOLD;
@@ -2115,6 +2116,15 @@ public final class CannonSession {
 			}
 			NullCannon.LOG.info("[NULL Cannon] creative civilization test mode enabled for {} bot(s)", changed);
 			return changed;
+		}
+
+		private List<String> runtimeBuilderNames(MinecraftServer server) {
+			List<String> names = new ArrayList<>();
+			for (Bot bot : bots) {
+				if (bot.failed || !bot.equipped || onlineBot(server, bot) == null) continue;
+				names.add(bot.name);
+			}
+			return names;
 		}
 
 		/** Gives runtime construction a visible VexBot work assignment without replacing the exact sparse executor. */
