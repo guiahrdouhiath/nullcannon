@@ -14,7 +14,14 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.core.Direction;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
 /** Server-thread, throttled installer for one sparse work package at a time. */
@@ -143,14 +150,34 @@ public final class CivilizationExecutor {
 			private boolean placeAsBuilder(MinecraftServer server, BlockPos pos, ResolvedBlock block) {
 				if (builders.isEmpty()) return level.setBlock(pos, block.state, 2, 512);
 				String builder = builders.get((placed + skipped) % builders.size());
-				String command = "execute as " + builder + " at @s run setblock "
-					+ pos.getX() + " " + pos.getY() + " " + pos.getZ() + " " + block.stateText + " replace";
-				int result = CommandRunner.run(server, level, Vec3.atCenterOf(pos), Map.of(), command);
-				if (result < 0) {
-					NullCannon.LOG.warn("[NULL Cannon] builder {} could not place {} at {}: command result {}", builder, block.stateText, pos, result);
-					return false;
+				ServerPlayer player = server.getPlayerList().getPlayerByName(builder);
+				if (player == null || player.level() != level) return false;
+				if (block.state.getBlock().asItem() == Items.AIR) return false;
+				BlockPos support = null;
+				Direction face = null;
+				for (Direction candidate : Direction.values()) {
+					BlockPos adjacent = pos.relative(candidate);
+					if (!level.getBlockState(adjacent).isAir()) {
+						support = adjacent;
+						face = candidate.getOpposite();
+						break;
+					}
 				}
-				return level.getBlockState(pos).equals(block.state);
+				if (support == null) return false;
+				ItemStack previous = player.getMainHandItem().copy();
+				ItemStack material = new ItemStack(block.state.getBlock().asItem());
+				player.setItemInHand(InteractionHand.MAIN_HAND, material);
+				try {
+					BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(support), face, support, false);
+					InteractionResult result = player.gameMode.useItemOn(player, level, material, InteractionHand.MAIN_HAND, hit);
+					if (result instanceof InteractionResult.Fail) return false;
+					if (level.getBlockState(pos).getBlock() != block.state.getBlock()) return false;
+					// Item placement may choose default properties; normalize them to the imported schematic state.
+					if (!level.getBlockState(pos).equals(block.state)) level.setBlock(pos, block.state, 2, 512);
+					return level.getBlockState(pos).equals(block.state);
+				} finally {
+					player.setItemInHand(InteractionHand.MAIN_HAND, previous);
+				}
 			}
 
 			private void loadNextPackage() throws IOException {
