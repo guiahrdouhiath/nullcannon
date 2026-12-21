@@ -2135,7 +2135,7 @@ public final class CannonSession {
 			Config cfg = Config.get();
 			int assigned = 0;
 			for (Bot bot : bots) {
-				if (assigned >= 12 || bot.failed || !bot.equipped || bot.role != BotRole.SOLDIER) continue;
+				if (assigned >= bots.size() || bot.failed || !bot.equipped) continue;
 				ServerPlayer player = onlineBot(server, bot);
 				if (player == null || !(player.level() instanceof ServerLevel level)) continue;
 				Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, player.position());
@@ -2145,10 +2145,11 @@ public final class CannonSession {
 				CommandRunner.run(server, level, player.position(), vars, cfg.commands.teamPlaceBlocksMoving);
 				CommandRunner.run(server, level, player.position(), vars, "item replace entity {name} inventory.9 with minecraft:cobblestone 64");
 				int ring = assigned++;
-				double angle = ring * (Math.PI * 2.0 / 12.0);
-				vars.put("x", CommandRunner.coord(civilizationAnchor.x + Math.cos(angle) * 18.0));
+				double angle = ring * (Math.PI * 2.0 / Math.max(1, bots.size()));
+				double radius = 14.0 + (ring % 5) * 5.0;
+				vars.put("x", CommandRunner.coord(civilizationAnchor.x + Math.cos(angle) * radius));
 				vars.put("y", CommandRunner.coord(civilizationAnchor.y));
-				vars.put("z", CommandRunner.coord(civilizationAnchor.z + Math.sin(angle) * 18.0));
+				vars.put("z", CommandRunner.coord(civilizationAnchor.z + Math.sin(angle) * radius));
 				CommandRunner.run(server, level, player.position(), vars, cfg.commands.goToPosition);
 			}
 			if (assigned > 0) NullCannon.LOG.debug("[NULL Cannon] dispatched {} runtime civilization builders", assigned);

@@ -133,11 +133,18 @@ public final class CivilizationExecutor {
 					skipped++;
 					continue;
 				}
-				if (block.state.isAir()) {
-					skipped++;
-					continue;
-				}
-				if (placeAsBuilder(server, pos, block)) placed++;
+					if (block.state.isAir()) {
+						skipped++;
+						continue;
+					}
+					if (placeAsBuilder(server, pos, block)) {
+						placed++;
+					} else {
+						// A NULL may still be walking to the worksite or the support block may not exist yet.
+						// Do not silently consume the schematic entry: retry it on a later tick.
+						cursor--;
+						return false;
+					}
 			}
 			if (cursor >= blocks.size()) {
 				blocks = List.of();
