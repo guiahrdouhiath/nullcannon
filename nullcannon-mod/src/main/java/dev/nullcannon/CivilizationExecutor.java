@@ -10,10 +10,12 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -105,10 +107,22 @@ public final class CivilizationExecutor {
 		private int failures;
 		private int placed;
 		private int skipped;
+		private int scannedSinceStall;
+		private int unloadedSinceStall;
+		private int unsupportedSinceStall;
+		private int protectedSinceStall;
+		private int alreadyPresentSinceStall;
+		private int liquidSinceStall;
+		private int invalidSinceStall;
+		private int waitingForSupport;
+		private int waitingForLoadedChunks;
+		private BlockPos firstUnloadedSample;
+		private BlockPos firstUnsupportedSample;
 		private long retryAt;
 		private long dispatchBudgetTick = Long.MIN_VALUE;
 		private int dispatchesThisTick;
 		private long nextStallLogTick;
+		private long nextOwnerNoticeTick;
 
 		private Job(String ownerKey, ServerLevel level, BlockPos origin, CivilizationPackageStore.Manifest manifest, List<String> builders) {
 			this.ownerKey = ownerKey;
@@ -123,7 +137,7 @@ public final class CivilizationExecutor {
 			long now = server.getTickCount();
 			if (now < retryAt) return false;
 			if (builders.isEmpty()) {
-				logStall(now, "no assigned NULL builders are currently available");
+				logStall(server, now, "no assigned NULL builders are currently available");
 				return false;
 			}
 			if (dispatchBudgetTick != now) {
@@ -143,6 +157,8 @@ public final class CivilizationExecutor {
 
 			Config.Civilization config = Config.get().civilization;
 			releaseUnavailableBuilders(server);
+			waitingForSupport = 0;
+			waitingForLoadedChunks = 0;
 			int workBudget = Math.max(1, Math.min(Math.min(config.maxBlocksPerTick, builders.size()), 256));
 			int workDone = 0;
 
@@ -153,7 +169,7 @@ public final class CivilizationExecutor {
 				if (!assignments.containsKey(builderName)) {
 					ServerPlayer builder = server.getPlayerList().getPlayerByName(builderName);
 					if (builder == null || builder.level() != level) continue;
-					int blockIndex = claimNextSupportedBlock(config);
+					int blockIndex = claimNextAssignableBlock(config);
 					if (blockIndex >= 0) assignments.put(builderName, blockIndex);
 				}
 			}
@@ -166,7 +182,11 @@ public final class CivilizationExecutor {
 				if (builder == null || builder.level() != level) continue;
 				ResolvedBlock block = blocks.get(blockIndex);
 				BlockPos pos = origin.offset(block.x, block.y, block.z);
-				if (!level.hasChunkAt(pos)) continue;
+				if (!level.hasChunkAt(pos)) {
+					waitingForLoadedChunks++;
+					dispatchBuilder(server, builder, builderName, pos, now);
+					continue;
+				}
 
 				BlockState current = level.getBlockState(pos);
 				if (current.equals(block.state)) {
@@ -190,10 +210,13 @@ public final class CivilizationExecutor {
 					continue;
 				}
 
-				Support support = findSupport(pos);
-				if (support == null) continue;
 				if (builder.distanceToSqr(Vec3.atCenterOf(pos)) > 25.0) {
 					dispatchBuilder(server, builder, builderName, pos, now);
+					continue;
+				}
+				Support support = findSupport(pos);
+				if (support == null) {
+					waitingForSupport++;
 					continue;
 				}
 
@@ -219,41 +242,73 @@ public final class CivilizationExecutor {
 				firstPlacementAttemptTick.clear();
 				assignmentCursor = 0;
 			}
-			if (assignments.isEmpty() && resolved.cardinality() < blocks.size()) {
-				logStall(now, "no unassigned package block currently has a loaded, usable support surface");
+			if (resolved.cardinality() < blocks.size()
+				&& (assignments.isEmpty() || waitingForSupport > 0 || waitingForLoadedChunks > 0)) {
+				logStall(server, now, assignments.isEmpty()
+					? "no ordinary block candidate found; NULL builders are assigned distinct unloaded/unsupported probe blocks when available"
+					: "assigned builders are waiting for target chunks or usable support surfaces");
 			}
 			return false;
 		}
 
-		private int claimNextSupportedBlock(Config.Civilization config) {
+		private int claimNextAssignableBlock(Config.Civilization config) {
 			int size = blocks.size();
 			int scanLimit = Math.min(size, BLOCK_SCAN_BUDGET_PER_TICK - blockScansThisTick);
 			if (scanLimit <= 0) return -1;
+			int unsupportedCandidate = -1;
+			int unloadedCandidate = -1;
 			for (int scanned = 0; scanned < scanLimit; scanned++) {
 				int index = (assignmentCursor + scanned) % size;
 				blockScansThisTick++;
+				scannedSinceStall++;
 				if (resolved.get(index) || assignedBlocks.get(index)) continue;
 				ResolvedBlock block = blocks.get(index);
 				BlockPos pos = origin.offset(block.x, block.y, block.z);
-				if (!level.hasChunkAt(pos)) continue;
+				if (!level.hasChunkAt(pos)) {
+					unloadedSinceStall++;
+					if (firstUnloadedSample == null) firstUnloadedSample = pos.immutable();
+					if (unloadedCandidate < 0) unloadedCandidate = index;
+					continue;
+				}
 				BlockState current = level.getBlockState(pos);
 				if (current.equals(block.state)) {
+					alreadyPresentSinceStall++;
 					resolve(null, index, false);
 					continue;
 				}
-				if ((config.protectLiquids && !level.getFluidState(pos).isEmpty() && !block.state.getFluidState().isEmpty())
-					|| (config.protectPlayerBuilds && !current.isAir())
-					|| block.state.isAir() || block.state.getBlock().asItem() == Items.AIR) {
+				if (config.protectLiquids && !level.getFluidState(pos).isEmpty() && !block.state.getFluidState().isEmpty()) {
+					liquidSinceStall++;
 					resolve(null, index, false);
 					continue;
 				}
-				if (findSupport(pos) == null) continue;
-				assignedBlocks.set(index);
-				assignmentCursor = (index + 1) % size;
-				return index;
+				if (config.protectPlayerBuilds && !current.isAir()) {
+					protectedSinceStall++;
+					resolve(null, index, false);
+					continue;
+				}
+				if (block.state.isAir() || block.state.getBlock().asItem() == Items.AIR) {
+					invalidSinceStall++;
+					resolve(null, index, false);
+					continue;
+				}
+				if (findSupport(pos) == null) {
+					unsupportedSinceStall++;
+					if (firstUnsupportedSample == null) firstUnsupportedSample = pos.immutable();
+					if (unsupportedCandidate < 0) unsupportedCandidate = index;
+					continue;
+				}
+				return claim(index, size);
 			}
 			assignmentCursor = (assignmentCursor + scanLimit) % Math.max(1, size);
+			if (unsupportedCandidate >= 0) return claim(unsupportedCandidate, size);
+			if (unloadedCandidate >= 0) return claim(unloadedCandidate, size);
 			return -1;
+		}
+
+		private int claim(int index, int size) {
+			assignedBlocks.set(index);
+			assignmentCursor = (index + 1) % size;
+			return index;
 		}
 
 		private void releaseUnavailableBuilders(MinecraftServer server) {
@@ -305,7 +360,7 @@ public final class CivilizationExecutor {
 		private Support findSupport(BlockPos pos) {
 			for (Direction candidate : Direction.values()) {
 				BlockPos adjacent = pos.relative(candidate);
-				if (!level.getBlockState(adjacent).isAir()) {
+				if (level.hasChunkAt(adjacent) && !level.getBlockState(adjacent).isAir()) {
 					return new Support(adjacent, candidate.getOpposite());
 				}
 			}
@@ -324,18 +379,34 @@ public final class CivilizationExecutor {
 			firstPlacementAttemptTick.remove(index);
 		}
 
-		private void logStall(long now, String reason) {
+		private void logStall(MinecraftServer server, long now, String reason) {
 			if (now < nextStallLogTick) return;
-			BlockPos sample = null;
-			if (!assignments.isEmpty() && assignments.values().iterator().hasNext()) {
-				int index = assignments.values().iterator().next();
-				if (index >= 0 && index < blocks.size()) {
-					ResolvedBlock block = blocks.get(index);
-					sample = origin.offset(block.x, block.y, block.z);
+			NullCannon.LOG.warn("[NULL Cannon] civilization {} stalled: {}; active distinct builder tasks {}, placed {}, skipped {}; scan since last report: {} examined, {} already exact, {} protected non-air, {} liquid-protected, {} invalid air targets, {} unloaded chunks (sample {}), {} unsupported targets (sample {}); waiting builder tasks: chunks {}, support {}",
+				manifest.id(), reason, assignments.size(), placed, skipped, scannedSinceStall, alreadyPresentSinceStall,
+				protectedSinceStall, liquidSinceStall, invalidSinceStall, unloadedSinceStall, firstUnloadedSample,
+				unsupportedSinceStall, firstUnsupportedSample, waitingForLoadedChunks, waitingForSupport);
+			if (now >= nextOwnerNoticeTick) {
+				try {
+					ServerPlayer owner = server.getPlayerList().getPlayer(UUID.fromString(ownerKey));
+					if (owner != null) {
+						owner.sendSystemMessage(Component.literal("Стройка цивилизации " + manifest.displayName()
+							+ ": сейчас нет клетки для немедленной установки. Executor проверяет разные цели и ждёт загрузки чанка или появления опоры. "
+							+ "Подробные причины и координаты примеров записаны в server latest.log; проверьте, что NULL-строители подключены."));
+					}
+				} catch (IllegalArgumentException ignored) {
+					// The owner key is normally a UUID; avoid breaking a build if a legacy caller supplied another key.
 				}
+				nextOwnerNoticeTick = now + 1200L;
 			}
-			NullCannon.LOG.warn("[NULL Cannon] civilization {} stalled: {}; active distinct builder tasks {}, placed {}, skipped {}, sample target {}",
-				manifest.id(), reason, assignments.size(), placed, skipped, sample);
+			scannedSinceStall = 0;
+			unloadedSinceStall = 0;
+			unsupportedSinceStall = 0;
+			protectedSinceStall = 0;
+			alreadyPresentSinceStall = 0;
+			liquidSinceStall = 0;
+			invalidSinceStall = 0;
+			firstUnloadedSample = null;
+			firstUnsupportedSample = null;
 			nextStallLogTick = now + STALL_LOG_INTERVAL_TICKS;
 		}
 
