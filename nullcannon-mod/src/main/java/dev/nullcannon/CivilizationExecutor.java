@@ -34,6 +34,7 @@ public final class CivilizationExecutor {
 	private static final int BLOCK_SCAN_BUDGET_PER_TICK = 8192;
 	private static final long BUILDER_GOTO_INTERVAL_TICKS = 20L;
 	private static final long BLOCK_RETRY_LIMIT = 160L;
+	private static final double BUILDER_INTERACTION_REACH_SQR = 16.0;
 	private static final long STALL_LOG_INTERVAL_TICKS = 100L;
 
 	private CivilizationExecutor() {
@@ -116,8 +117,10 @@ public final class CivilizationExecutor {
 		private int invalidSinceStall;
 		private int waitingForSupport;
 		private int waitingForLoadedChunks;
+		private int waitingForReach;
 		private BlockPos firstUnloadedSample;
 		private BlockPos firstUnsupportedSample;
+		private String firstReachSample;
 		private long retryAt;
 		private long dispatchBudgetTick = Long.MIN_VALUE;
 		private int dispatchesThisTick;
@@ -159,6 +162,7 @@ public final class CivilizationExecutor {
 			releaseUnavailableBuilders(server);
 			waitingForSupport = 0;
 			waitingForLoadedChunks = 0;
+			waitingForReach = 0;
 			int workBudget = Math.max(1, Math.min(Math.min(config.maxBlocksPerTick, builders.size()), 256));
 			int workDone = 0;
 
@@ -210,26 +214,36 @@ public final class CivilizationExecutor {
 					continue;
 				}
 
-				if (builder.distanceToSqr(Vec3.atCenterOf(pos)) > 25.0) {
-					dispatchBuilder(server, builder, builderName, pos, now);
-					continue;
-				}
-				Support support = findSupport(pos);
+				Support support = findSupport(pos, builder);
 				if (support == null) {
 					waitingForSupport++;
 					continue;
 				}
+				Vec3 hitLocation = faceCenter(support);
+				double eyeToHitDistanceSqr = builder.getEyePosition().distanceToSqr(hitLocation);
+				if (eyeToHitDistanceSqr > BUILDER_INTERACTION_REACH_SQR) {
+					waitingForReach++;
+					if (firstReachSample == null) {
+						firstReachSample = builderName + " at " + builder.blockPosition() + " to " + pos
+							+ " hit " + hitLocation + " (" + Math.sqrt(eyeToHitDistanceSqr) + " blocks)";
+					}
+					dispatchBuilder(server, builder, builderName, pos, now);
+					continue;
+				}
 
 				workDone++;
-				if (placeFromBuilder(builder, support, pos, block)) {
+				PlacementAttempt placement = placeFromBuilder(builder, support, pos, block, hitLocation, eyeToHitDistanceSqr);
+				if (placement.placed) {
 					resolve(builderName, blockIndex, true);
 					continue;
 				}
 				int attempts = placementAttempts.merge(blockIndex, 1, Integer::sum);
 				long firstAttempt = firstPlacementAttemptTick.computeIfAbsent(blockIndex, ignored -> now);
 				if (attempts >= 100 && now - firstAttempt >= BLOCK_RETRY_LIMIT) {
-					NullCannon.LOG.warn("[NULL Cannon] skipping unplaceable block {} at {} after {} builder interactions; expected {}, found {}",
-						blockIndex, pos, attempts, block.stateText, level.getBlockState(pos));
+					NullCannon.LOG.warn("[NULL Cannon] skipping unplaceable block {} at {} after {} builder interactions; builder {} at {}, eye-to-hit distance {} (squared {}), support {} face {}, interaction result {}, expected {}, found {}",
+						blockIndex, pos, attempts, builderName, builder.blockPosition(), Math.sqrt(placement.eyeToHitDistanceSqr),
+						placement.eyeToHitDistanceSqr, placement.supportPos, placement.face, placement.result,
+						block.stateText, placement.foundState);
 					resolve(builderName, blockIndex, false);
 				}
 			}
@@ -243,10 +257,10 @@ public final class CivilizationExecutor {
 				assignmentCursor = 0;
 			}
 			if (resolved.cardinality() < blocks.size()
-				&& (assignments.isEmpty() || waitingForSupport > 0 || waitingForLoadedChunks > 0)) {
+				&& (assignments.isEmpty() || waitingForSupport > 0 || waitingForLoadedChunks > 0 || waitingForReach > 0)) {
 				logStall(server, now, assignments.isEmpty()
 					? "no ordinary block candidate found; NULL builders are assigned distinct unloaded/unsupported probe blocks when available"
-					: "assigned builders are waiting for target chunks or usable support surfaces");
+					: "assigned builders are waiting for target chunks, sturdy support surfaces, or interaction reach");
 			}
 			return false;
 		}
@@ -344,27 +358,52 @@ public final class CivilizationExecutor {
 			}
 		}
 
-		private boolean placeFromBuilder(ServerPlayer builder, Support support, BlockPos pos, ResolvedBlock block) {
+		private PlacementAttempt placeFromBuilder(ServerPlayer builder, Support support, BlockPos pos, ResolvedBlock block,
+				Vec3 hitLocation, double eyeToHitDistanceSqr) {
 			ItemStack previous = builder.getMainHandItem().copy();
 			ItemStack material = new ItemStack(block.state.getBlock().asItem());
 			builder.setItemInHand(InteractionHand.MAIN_HAND, material);
 			try {
-				BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(support.pos), support.face, support.pos, false);
+				BlockHitResult hit = new BlockHitResult(hitLocation, support.face, support.pos, false);
 				InteractionResult result = builder.gameMode.useItemOn(builder, level, material, InteractionHand.MAIN_HAND, hit);
-				return !(result instanceof InteractionResult.Fail) && level.getBlockState(pos).equals(block.state);
+				BlockState foundState = level.getBlockState(pos);
+				return new PlacementAttempt(!(result instanceof InteractionResult.Fail) && foundState.equals(block.state),
+					result.toString(), support.pos.immutable(),
+					support.face, eyeToHitDistanceSqr, foundState);
 			} finally {
 				builder.setItemInHand(InteractionHand.MAIN_HAND, previous);
 			}
 		}
 
+		private static Vec3 faceCenter(Support support) {
+			return Vec3.atCenterOf(support.pos).add(
+				support.face.getStepX() * 0.5,
+				support.face.getStepY() * 0.5,
+				support.face.getStepZ() * 0.5);
+		}
+
 		private Support findSupport(BlockPos pos) {
+			return findSupport(pos, null);
+		}
+
+		private Support findSupport(BlockPos pos, ServerPlayer builder) {
+			Support closest = null;
+			double closestDistanceSqr = Double.MAX_VALUE;
 			for (Direction candidate : Direction.values()) {
 				BlockPos adjacent = pos.relative(candidate);
-				if (level.hasChunkAt(adjacent) && !level.getBlockState(adjacent).isAir()) {
-					return new Support(adjacent, candidate.getOpposite());
+				Direction face = candidate.getOpposite();
+				if (level.hasChunkAt(adjacent)
+					&& level.getBlockState(adjacent).isFaceSturdy(level, adjacent, face)) {
+					Support support = new Support(adjacent, face);
+					if (builder == null) return support;
+					double distanceSqr = builder.getEyePosition().distanceToSqr(faceCenter(support));
+					if (distanceSqr < closestDistanceSqr) {
+						closest = support;
+						closestDistanceSqr = distanceSqr;
+					}
 				}
 			}
-			return null;
+			return closest;
 		}
 
 		private void resolve(String builderName, int index, boolean wasPlaced) {
@@ -381,16 +420,16 @@ public final class CivilizationExecutor {
 
 		private void logStall(MinecraftServer server, long now, String reason) {
 			if (now < nextStallLogTick) return;
-			NullCannon.LOG.warn("[NULL Cannon] civilization {} stalled: {}; active distinct builder tasks {}, placed {}, skipped {}; scan since last report: {} examined, {} already exact, {} protected non-air, {} liquid-protected, {} invalid air targets, {} unloaded chunks (sample {}), {} unsupported targets (sample {}); waiting builder tasks: chunks {}, support {}",
+			NullCannon.LOG.warn("[NULL Cannon] civilization {} stalled: {}; active distinct builder tasks {}, placed {}, skipped {}; scan since last report: {} examined, {} already exact, {} protected non-air, {} liquid-protected, {} invalid air targets, {} unloaded chunks (sample {}), {} unsupported targets (sample {}); waiting builder tasks: chunks {}, support {}, interaction reach {} (sample {})",
 				manifest.id(), reason, assignments.size(), placed, skipped, scannedSinceStall, alreadyPresentSinceStall,
 				protectedSinceStall, liquidSinceStall, invalidSinceStall, unloadedSinceStall, firstUnloadedSample,
-				unsupportedSinceStall, firstUnsupportedSample, waitingForLoadedChunks, waitingForSupport);
+				unsupportedSinceStall, firstUnsupportedSample, waitingForLoadedChunks, waitingForSupport, waitingForReach, firstReachSample);
 			if (now >= nextOwnerNoticeTick) {
 				try {
 					ServerPlayer owner = server.getPlayerList().getPlayer(UUID.fromString(ownerKey));
 					if (owner != null) {
 						owner.sendSystemMessage(Component.literal("Стройка цивилизации " + manifest.displayName()
-							+ ": сейчас нет клетки для немедленной установки. Executor проверяет разные цели и ждёт загрузки чанка или появления опоры. "
+							+ ": сейчас нет клетки для немедленной установки. Executor проверяет разные цели и ждёт загрузки чанка, прочной опоры или допустимой дистанции взаимодействия. "
 							+ "Подробные причины и координаты примеров записаны в server latest.log; проверьте, что NULL-строители подключены."));
 					}
 				} catch (IllegalArgumentException ignored) {
@@ -405,8 +444,10 @@ public final class CivilizationExecutor {
 			alreadyPresentSinceStall = 0;
 			liquidSinceStall = 0;
 			invalidSinceStall = 0;
+			waitingForReach = 0;
 			firstUnloadedSample = null;
 			firstUnsupportedSample = null;
+			firstReachSample = null;
 			nextStallLogTick = now + STALL_LOG_INTERVAL_TICKS;
 		}
 
@@ -446,6 +487,10 @@ public final class CivilizationExecutor {
 			}
 			return Long.reverse(morton);
 		}
+	}
+
+	private record PlacementAttempt(boolean placed, String result, BlockPos supportPos, Direction face,
+		double eyeToHitDistanceSqr, BlockState foundState) {
 	}
 
 	private record ResolvedBlock(int x, int y, int z, BlockState state, String stateText) {
