@@ -26,6 +26,9 @@ import net.minecraft.world.phys.Vec3;
 /** Server-thread, throttled installer for one sparse work package at a time. */
 public final class CivilizationExecutor {
 	private static final Map<String, Job> JOBS = new HashMap<>();
+	private static final int BUILDER_GOTO_COMMANDS_PER_TICK = 6;
+	private static final long BUILDER_GOTO_INTERVAL_TICKS = 20L;
+	private static final long STALL_LOG_INTERVAL_TICKS = 100L;
 
 	private CivilizationExecutor() {
 	}
@@ -51,6 +54,7 @@ public final class CivilizationExecutor {
 		CivilizationPackageStore.Manifest manifest = CivilizationPackageStore.manifest(civilizationId);
 		if (manifest == null || manifest.packages().isEmpty()) return false;
 		JOBS.put(ownerKey, new Job(ownerKey, level, origin.immutable(), manifest, builders));
+		NullCannon.LOG.info("[NULL Cannon] started civilization {} at {} with {} NULL builders", manifest.id(), origin, builders.size());
 		return true;
 	}
 
@@ -92,8 +96,10 @@ public final class CivilizationExecutor {
 		private int failures;
 		private int placed;
 		private int skipped;
-		private long nextBuilderDispatchTick;
-		private BlockPos lastBuilderTarget;
+		private final Map<String, Long> builderDispatchTicks = new HashMap<>();
+		private long dispatchBudgetTick = Long.MIN_VALUE;
+		private int dispatchesThisTick;
+		private long nextStallLogTick;
 
 		private Job(String ownerKey, ServerLevel level, BlockPos origin, CivilizationPackageStore.Manifest manifest, List<String> builders) {
 			this.ownerKey = ownerKey;
@@ -107,7 +113,17 @@ public final class CivilizationExecutor {
 		private boolean tick(MinecraftServer server) throws IOException {
 			long now = server.getTickCount();
 			if (now < retryAt) return false;
-			if (builders.isEmpty()) return false;
+			if (builders.isEmpty()) {
+				if (now >= nextStallLogTick) {
+					NullCannon.LOG.warn("[NULL Cannon] civilization {} paused: no assigned NULL builders are currently available", manifest.id());
+					nextStallLogTick = now + STALL_LOG_INTERVAL_TICKS;
+				}
+				return false;
+			}
+			if (dispatchBudgetTick != now) {
+				dispatchBudgetTick = now;
+				dispatchesThisTick = 0;
+			}
 			Config.Civilization config = Config.get().civilization;
 			if (blocks.isEmpty() && !pending.isEmpty()) loadNextPackage();
 			if (blocks.isEmpty()) {
@@ -123,6 +139,10 @@ public final class CivilizationExecutor {
 				BlockPos pos = origin.offset(block.x, block.y, block.z);
 				if (!level.hasChunkAt(pos)) {
 					// Do not force-load a city-sized footprint. Wait for normal chunk loading.
+					if (now >= nextStallLogTick) {
+						NullCannon.LOG.warn("[NULL Cannon] civilization {} waits for target chunk at {}", manifest.id(), pos);
+						nextStallLogTick = now + STALL_LOG_INTERVAL_TICKS;
+					}
 					return false;
 				}
 				if (config.protectLiquids && !level.getFluidState(pos).isEmpty() && !block.state.getFluidState().isEmpty()) {
@@ -148,8 +168,13 @@ public final class CivilizationExecutor {
 				}
 
 				if (!placeAsBuilder(server, pos, block, now)) {
-					// Keep this exact package entry at the head of the queue. A missing/offline
-					// builder or an interaction rejected by the world must never advance the cursor.
+					// Keep this exact package entry pending while NULL builders route to the worksite
+					// or until a builder interaction actually places the requested block.
+					if (now >= nextStallLogTick) {
+						NullCannon.LOG.warn("[NULL Cannon] civilization {} waiting for builder placement at {} (assigned builders: {}, placed: {}, skipped: {})",
+							manifest.id(), pos, builders.size(), placed, skipped);
+						nextStallLogTick = now + STALL_LOG_INTERVAL_TICKS;
+					}
 					return false;
 				}
 				placed++;
@@ -169,6 +194,29 @@ public final class CivilizationExecutor {
 				String builderName = builders.get((start + offset) % builders.size());
 				ServerPlayer builder = server.getPlayerList().getPlayerByName(builderName);
 				if (builder == null || builder.level() != level) continue;
+				if (builder.distanceToSqr(Vec3.atCenterOf(pos)) > 25.0) {
+					long lastDispatch = builderDispatchTicks.getOrDefault(builderName, Long.MIN_VALUE / 2);
+					if (dispatchesThisTick < BUILDER_GOTO_COMMANDS_PER_TICK && now - lastDispatch >= BUILDER_GOTO_INTERVAL_TICKS) {
+						Config cfg = Config.get();
+						Map<String, String> vars = new HashMap<>();
+						vars.put("name", builderName);
+						vars.put("x", CommandRunner.coord(pos.getX() + 0.5));
+						vars.put("y", CommandRunner.coord(pos.getY()));
+						vars.put("z", CommandRunner.coord(pos.getZ() + 0.5));
+						vars.put("team", cfg.team);
+						vars.put("owner", ownerKey);
+						vars.put("dim", level.dimension().identifier().toString());
+						int result = CommandRunner.run(server, level, builder.position(), vars, cfg.commands.goToPosition);
+						builderDispatchTicks.put(builderName, now);
+						dispatchesThisTick++;
+						if (result < 0) {
+							NullCannon.LOG.warn("[NULL Cannon] could not assign builder {} to {} (goto returned {})", builderName, pos, result);
+						} else {
+							NullCannon.LOG.debug("[NULL Cannon] assigned builder {} to civilization worksite {}", builderName, pos);
+						}
+					}
+					continue;
+				}
 				BlockPos support = null;
 				Direction face = null;
 				for (Direction candidate : Direction.values()) {
@@ -180,23 +228,6 @@ public final class CivilizationExecutor {
 					}
 				}
 				if (support == null) continue;
-				if (builder.distanceToSqr(Vec3.atCenterOf(pos)) > 25.0) {
-					if (now >= nextBuilderDispatchTick || !pos.equals(lastBuilderTarget)) {
-						Config cfg = Config.get();
-						Map<String, String> vars = new HashMap<>();
-						vars.put("name", builderName);
-						vars.put("x", CommandRunner.coord(pos.getX() + 0.5));
-						vars.put("y", CommandRunner.coord(pos.getY()));
-						vars.put("z", CommandRunner.coord(pos.getZ() + 0.5));
-						vars.put("team", cfg.team);
-						vars.put("owner", ownerKey);
-						vars.put("dim", level.dimension().identifier().toString());
-						CommandRunner.run(server, level, builder.position(), vars, cfg.commands.goToPosition);
-							nextBuilderDispatchTick = now + 20L;
-							lastBuilderTarget = pos.immutable();
-						}
-						continue;
-				}
 
 				ItemStack previous = builder.getMainHandItem().copy();
 				ItemStack material = new ItemStack(block.state.getBlock().asItem());
@@ -216,7 +247,7 @@ public final class CivilizationExecutor {
 		}
 
 		private void loadNextPackage() throws IOException {
-			String packageName = pending.pollFirst();
+			String packageName = pending.peekFirst();
 			if (packageName == null) return;
 			CivilizationPackageStore.WorkPackage packageData = CivilizationPackageStore.readPackage(manifest.id(), packageName);
 			List<ResolvedBlock> resolved = new ArrayList<>(packageData.blocks().size());
@@ -229,6 +260,7 @@ public final class CivilizationExecutor {
 				}
 			}
 			blocks = List.copyOf(resolved);
+			pending.removeFirst();
 		}
 	}
 

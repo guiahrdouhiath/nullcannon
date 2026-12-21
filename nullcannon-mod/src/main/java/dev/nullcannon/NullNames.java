@@ -48,7 +48,7 @@ public final class NullNames {
 		return out.toString();
 	}
 
-	/** Returns an unused documented NULL name, or null when the documented pool is exhausted. */
+	/** Returns an unused documented NULL name, then a unique generated NULL name if the canonical pool is exhausted. */
 	public static String generate(MinecraftServer server, Config cfg, Set<String> used) {
 		for (int attempt = 0; attempt < CANONICAL_NAMES.length * 2; attempt++) {
 			String name = CANONICAL_NAMES[RANDOM.nextInt(CANONICAL_NAMES.length)];
@@ -57,6 +57,12 @@ public final class NullNames {
 			}
 		}
 		for (String name : CANONICAL_NAMES) {
+			if (available(server, used, name)) {
+				return name;
+			}
+		}
+		for (int attempt = 0; attempt < 10000; attempt++) {
+			String name = "NULL" + randomRolePart(12);
 			if (available(server, used, name)) {
 				return name;
 			}
