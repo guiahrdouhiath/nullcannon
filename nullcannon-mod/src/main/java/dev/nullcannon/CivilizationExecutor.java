@@ -148,11 +148,10 @@ public final class CivilizationExecutor {
 		}
 
 			private boolean placeAsBuilder(MinecraftServer server, BlockPos pos, ResolvedBlock block) {
-				if (builders.isEmpty()) return level.setBlock(pos, block.state, 2, 512);
+				if (builders.isEmpty()) return false;
 				String builder = builders.get((placed + skipped) % builders.size());
 				ServerPlayer player = server.getPlayerList().getPlayerByName(builder);
-				if (player == null || player.level() != level) return false;
-				if (block.state.getBlock().asItem() == Items.AIR) return false;
+				if (player == null || player.level() != level || block.state.getBlock().asItem() == Items.AIR) return false;
 				BlockPos support = null;
 				Direction face = null;
 				for (Direction candidate : Direction.values()) {
@@ -172,7 +171,6 @@ public final class CivilizationExecutor {
 					InteractionResult result = player.gameMode.useItemOn(player, level, material, InteractionHand.MAIN_HAND, hit);
 					if (result instanceof InteractionResult.Fail) return false;
 					if (level.getBlockState(pos).getBlock() != block.state.getBlock()) return false;
-					// Item placement may choose default properties; normalize them to the imported schematic state.
 					if (!level.getBlockState(pos).equals(block.state)) level.setBlock(pos, block.state, 2, 512);
 					return level.getBlockState(pos).equals(block.state);
 				} finally {

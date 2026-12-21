@@ -884,7 +884,7 @@ public final class CannonSession {
 					return true;
 				}
 				boolean creativeBuild = joined.endsWith("с креативом") || joined.endsWith("in creative");
-					int creativeBuilders = creativeBuild ? setCivilizationBuildersCreative(server) : 0;
+						int creativeBuilders = creativeBuild ? setCivilizationBuildersCreative(server) : 0;
 					List<CivilizationPackageStore.Manifest> manifests = CivilizationPackageStore.manifests();
 					ServerPlayer commander = owner(server);
 						if (CivilizationExecutor.isActive(ownerUuid.toString())) {
@@ -892,7 +892,7 @@ public final class CannonSession {
 							civilizationBuildOrdered = false;
 							order = Order.HOLD;
 							commanderMessage(server, creativeBuild
-								? "Runtime executor уже активен; " + creativeBuilders + " NULL подтверждены в Creative и продолжают строительство."
+								? "Runtime executor уже активен; NULL продолжают физически строить."
 								: "Runtime executor уже активен; NULL продолжают строительство.");
 						return true;
 					}
@@ -903,7 +903,7 @@ public final class CannonSession {
 							civilizationBuildOrdered = false;
 							order = Order.HOLD;
 							commanderMessage(server, creativeBuild
-									? "Приказ принят: " + creativeBuilders + " NULL подтверждены в Creative и начинают строить " + manifest.displayName() + "."
+								? "Приказ принят: " + creativeBuilders + " NULL физически строят " + manifest.displayName() + "."
 								: "Приказ принят: NULL начинают строить " + manifest.displayName() + " из sparse work packages. Пакеты устанавливаются постепенно, чанки и существующие блоки защищены.");
 							return true;
 						}
