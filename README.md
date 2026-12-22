@@ -59,10 +59,10 @@ The OP who owns the active session may issue these commands without `/`, using `
 * `null kill "nick"` / `нулл убейте «ник»`
 * `null attack me` / `нулл убейте меня` — explicitly makes your own army target you; creative-mode players remain protected. Use `null stop` / `нулл стоп` to cancel.
 * `null thanks` / `нулл спасибо` — dismisses the army; departure and dismissal notices are sent only to the session owner
-* `null to "nick"` / `нулл к «ник»` — teleports the 25 soldiers around the named player
+* `null to "nick"` / `нулл к «ник»` — teleports the active roster around the named player
 * `null from "nick"` / `нулл от «ник»` — retreats to a fixed point 16 blocks away instead of continually moving its destination
-* `null follow "nick"` / `нулл следуйте «ник»` — circles a stationary target and follows a moving target in single file; movement, not look jitter, controls the heading
-* `null ranks N` / `нулл шеренга по N` — follows the commander in stable rows of N soldiers (1–25 per row)
+* `null follow "nick"` / `нулл следуйте «ник»` — regular rosters circle a stationary target and follow a moving target in single file; civilization mode keeps the full group in an expanded circle while moving. Movement, not look jitter, controls the heading
+* `null ranks N` / `нулл шеренга по N` — follows the commander in stable rows of N soldiers; the maximum is the active roster size (25 in the usual regular/super modes, 50 by default in civilization mode)
 * `null mine/dig/excavate/harvest/chop down <item> [amount]` / `нулл вскопай/накопай/наруби «предмет» [количество]` — accepts natural verb variants and multi-word item names; amount is optional. Without it each miner works until its tool breaks or `null stop` is issued. `wood`, `logs`, and `дерево` mean all vanilla log/stem types.
 * `null stop` / `нулл стоп` — cancels movement, attacks and personal orders, then holds position without removing the army
 * `null charge` / `нулл заряжай` — in a `notview` session, equips every available NULL bot and refreshes invisibility for 5 minutes
@@ -92,7 +92,7 @@ No chat command is needed. During an active session the mod captures fresh drops
 
 ### Installation
 
-1. Download `nullcannon-2.0.18.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
+1. Download `nullcannon-2.0.19.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
 2. The server needs Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 and VexBot 3.3.29+mc26.3 in `mods/` as well.
 3. Set `pause-when-empty-seconds=0` in `server.properties` (a paused server never places bots).
 4. Start the server once. `config/nullcannon.json` is created next to the other mods' configs; edit it, then `/nullcannon reload`.
@@ -152,7 +152,7 @@ The command tree was dumped from Brigadier (`vexbot` root) and checked against t
 | `vexbot kill <name>` | `kill name <name>` | yes, drops the inventory, so we `clear` first |
 | `vexbot list`, `vexbot team list`, `vexbot team <team> members list`, `vexbot team <team> targets list` | same tree | used for manual verification |
 
-This release synchronizes targets every 10 ticks. Follow/formation ignores waypoint drift under 1.5 blocks, normally resends `vexbot goto` no more than once per 20 ticks, and bypasses that cooldown only for a correction of at least 20 blocks. A heading is derived from accumulated horizontal travel (0.35-block threshold), smoothly turns from actual movement, and never uses look direction; slots are projected onto standable ground so small height changes do not rebuild the formation. Follow mode forms a circle when the target is still and a single-file column when it moves. Guard/approach maintain spaced perimeter slots, and retreat points stay 16 blocks from the target instead of moving away as the soldiers run. VexBot VexNav (default ON), and team settings `buildup true`, `buildupminheight 1`, and `placeblocksmoving true` remain enabled. The local 3.3.29 `ScaffoldController` scans inventory slots 0–35 and the offhand for safe block items; the mod supplies two 64-block cobblestone stacks and mining tools. Individual mining uses the public `TeamMine.startFiltered` API and temporarily moves the miner into its own VexBot team. Each TeamMine job now covers a real 25×25×17 working region around a discovered matching block instead of a one-block region, allowing VexBot to approach and continue finding matching blocks through normal terrain. Group mining can use a shared item count or continue until each miner's matching tool breaks; `null stop` cancels it and returns miners to the main team. Team `autotarget`/`targetmobs` are enabled and team `targetplayers` is false so neutral players are not auto-selected; idle goto yields to hostile-mob combat. Global `targetbots` must remain false while temporary teams exist; otherwise VexBot can treat the separated NULL soldiers as enemies. The Commander wears an enchanted netherite chestplate with Silence trim and quartz material and carries enchanted elytra in inventory; the Colonel wears the same trimmed chestplate. Both officers receive enchanted netherite spears. `usebows true` is explicitly enabled on the NULL team, so artillery uses VexBot's ranged bow controller through `vexbot attack`; surface soldiers have no bow and remain on the sword controller. The crossbow is not issued because VexBot otherwise keeps selecting it and slows the artillery role. `useelytramace true` is explicitly enabled on the VexBot team; the per-bot `elytramace 5` difficulty command only sets technique difficulty and is not sufficient by itself. Flyers receive the native VexBot elytra-mace controller after the mace, wind charges, rockets, spear and inventory elytra have been installed.
+This release synchronizes targets every 10 ticks. Follow/formation ignores waypoint drift under 1.5 blocks, normally resends `vexbot goto` no more than once per 20 ticks, and bypasses that cooldown only for a correction of at least 20 blocks. A heading is derived from accumulated horizontal travel (0.35-block threshold), smoothly turns from actual movement, and never uses look direction; slots are projected onto standable ground so small height changes do not rebuild the formation. Regular follow mode forms a circle while the target is still and a single-file column when it moves; civilization follow keeps an expanded circle around a moving target, reaching about 20 blocks radius at 50 NULLs. Civilization guard circles also scale with the joined roster. Guard/approach maintain spaced perimeter slots, and retreat points stay 16 blocks from the target instead of moving away as the soldiers run. VexBot VexNav (default ON), and team settings `buildup true`, `buildupminheight 1`, and `placeblocksmoving true` remain enabled. The local 3.3.29 `ScaffoldController` scans inventory slots 0–35 and the offhand for safe block items; the mod supplies two 64-block cobblestone stacks and mining tools. Individual mining uses the public `TeamMine.startFiltered` API and temporarily moves the miner into its own VexBot team. Each TeamMine job now covers a real 25×25×17 working region around a discovered matching block instead of a one-block region, allowing VexBot to approach and continue finding matching blocks through normal terrain. Group mining can use a shared item count or continue until each miner's matching tool breaks; `null stop` cancels it and returns miners to the main team. Team `autotarget`/`targetmobs` are enabled and team `targetplayers` is false so neutral players are not auto-selected; idle goto yields to hostile-mob combat. Global `targetbots` must remain false while temporary teams exist; otherwise VexBot can treat the separated NULL soldiers as enemies. The Commander wears an enchanted netherite chestplate with Silence trim and quartz material and carries enchanted elytra in inventory; the Colonel wears the same trimmed chestplate. Both officers receive enchanted netherite spears. `usebows true` is explicitly enabled on the NULL team, so artillery uses VexBot's ranged bow controller through `vexbot attack`; surface soldiers have no bow and remain on the sword controller. The crossbow is not issued because VexBot otherwise keeps selecting it and slows the artillery role. `useelytramace true` is explicitly enabled on the VexBot team; the per-bot `elytramace 5` difficulty command only sets technique difficulty and is not sufficient by itself. Flyers receive the native VexBot elytra-mace controller after the mace, wind charges, rockets, spear and inventory elytra have been installed.
 
 Vanilla commands used: `item replace entity <bot> armor.<slot> with <item>[enchantments] 1`, `item replace entity <bot> weapon.mainhand|weapon.offhand with ...`, `item replace entity <bot> inventory.9|inventory.10 with minecraft:cobblestone 64`, `effect give <bot> <effect> <seconds> <amplifier> true`, `clear <bot>`, `execute in <dim> run tp <bot> <x> <y> <z>`, `execute as <owner> run msg @s done`.
 
@@ -163,14 +163,14 @@ Requirements: JDK 25. Minecraft 26.3 is shipped unobfuscated, so the build uses 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# result: nullcannon-mod/build/libs/nullcannon-2.0.18.jar
+# result: nullcannon-mod/build/libs/nullcannon-2.0.19.jar
 ```
 
 (Windows: `gradlew.bat build`. The Gradle wrapper downloads Gradle 9.9.4, Minecraft 26.3 and Fabric API from the Fabric/Mojang Maven repositories.)
 
 ### Test checklist
 
-1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 2.0.18`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces; session timeout defaults are `0`.
+1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 2.0.19`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces; session timeout defaults are `0`.
 2. **`/nullcannon test`.** As an OP run `/nullcannon test` and cast/reel the rod. Expect the Commander `___________` wearing the Silence/Quartz trimmed chestplate, with enchanted elytra in inventory plus its mace/wind charges/spear and tools. The test army remains until `/nullcannon stop` or totem loss unless an explicit test timeout is configured.
 3. **Full drop.** `/nullcannon` and fire once: 25 pearls, 25 soldiers. `vexbot team <team> targets list` shows `mode = specific`; a nearby loaded player is added, while the owner is excluded by default (the owner's explicit `null attack me` order opts in), and soldiers or distant/unloaded players are not. The radius-35 / diameter-70 trajectory and this new target filter still need a fresh live-server run; the previous live test covered the Bedrock connection and the earlier radius-75 build.
 4. **Control totem loss.** During a session run `clear <owner>` (or throw the totem away). The session logs `control totem lost`, performs the full cleanup and sends `done`.
@@ -261,10 +261,10 @@ cd nullcannon-mod
 * `null kill "nick"` / `нулл убейте «ник»`
 * `null attack me` / `нулл убейте меня` — разрешает собственной армии атаковать вызвавшего игрока; в творческом режиме он по-прежнему защищён. Отменить приказ: `null stop` / `нулл стоп`.
 * `null thanks` / `нулл спасибо` — армия удаляется; сообщения об уходе и роспуске получает только лидер
-* `null to "nick"` / `нулл к «ник»` — телепортирует 25 солдат по кругу вокруг игрока
+* `null to "nick"` / `нулл к «ник»` — телепортирует весь активный ростер по кругу вокруг игрока
 * `null from "nick"` / `нулл от «ник»` — отходит в фиксированную точку в 16 блоках от цели, а не уводит её дальше каждый тик
-* `null follow "nick"` / `нулл следуйте «ник»` — пока цель стоит, NULL располагаются кругом вокруг неё; когда идёт — следуют колонной по одному. Направление берётся из перемещения, не из поворотов головы
-* `null ranks N` / `нулл шеренга по N` — следует за командиром устойчивыми рядами, по N солдат в шеренге (от 1 до 25)
+* `null follow "nick"` / `нулл следуйте «ник»` — в обычном режиме, пока цель стоит, NULL располагаются кругом, а при движении следуют колонной по одному; в цивилизации весь отряд держится расширенным кругом и при движении (примерно 20 блоков радиуса при 50 NULL). Направление берётся из перемещения, не из поворотов головы
+* `null ranks N` / `нулл шеренга по N` — следует за командиром устойчивыми рядами; предел равен размеру активного ростера (обычно 25, в цивилизации по умолчанию 50)
 * `null mine/dig/excavate/harvest/chop down <item> [amount]` / `нулл вскопай/накопай/выкопай/наруби/сруби «предмет» [количество]` — синонимы и многословные названия; количество необязательно. Без числа каждый копает до поломки инструмента или команды `нулл стоп`. `дерево`/`logs` означает все ванильные типы брёвен и стеблей; `дубовые брёвна`/`oak logs` выбирает дуб. Например: `нулл накопай «колотый глубинный сланец» 16` ищет именно `cobbled_deepslate`.
 * `null stop` / `нулл стоп` — отменяет движение, атаки и личные приказы, затем удерживает позицию без удаления армии
 * `null destroy everyone` / `нулл уничтожьте всех` (также `все`, `destroy all`, `kill all`) — приказывает NULL сражаться со всеми загруженными живыми сущностями во всех загруженных измерениях, включая животных, собак и Вардена. Сущности погибают от обычных атак NULL, а не от мгновенного серверного `kill`; исключаются игроки в креативе/спектаторе/уже умершие, лидер и все NULL-солдаты.
@@ -285,7 +285,7 @@ NULL никогда не выбирает и не атакует игроков 
 
 ### Установка
 
-1. Возьмите `nullcannon-2.0.18.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
+1. Возьмите `nullcannon-2.0.19.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
 2. На сервере должны быть Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 и VexBot 3.3.29+mc26.3.
 3. В `server.properties` поставьте `pause-when-empty-seconds=0` (на сервере в паузе боты не ставятся).
 4. Запустите сервер один раз. Создастся `config/nullcannon.json`; отредактируйте его и выполните `/nullcannon reload`.
@@ -355,14 +355,14 @@ NULL никогда не выбирает и не атакует игроков 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# результат: nullcannon-mod/build/libs/nullcannon-2.0.18.jar
+# результат: nullcannon-mod/build/libs/nullcannon-2.0.19.jar
 ```
 
 (На Windows: `gradlew.bat build`. Gradle wrapper сам скачает Gradle 9.9.4, Minecraft 26.3 и Fabric API с Maven-репозиториев Fabric/Mojang.)
 
 ### Чек-лист проверки
 
-1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 2.0.18`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет; тайм-ауты по умолчанию равны `0`.
+1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 2.0.19`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет; тайм-ауты по умолчанию равны `0`.
 2. **`/nullcannon test`.** Забросьте и смотайте удочку. Ожидайте Commander `___________` в нагруднике с Trim Silence и кварцевым материалом; элитры находятся в его инвентаре вместе с булавой, зарядами ветра, копьём и инструментами. Тестовая армия остаётся до `/nullcannon stop` или потери тотема, если тайм-аут явно не включён в конфиге.
 3. **Полный залп.** `/nullcannon` и один выстрел: 25 жемчужин, 25 солдат. `vexbot team <team> targets list` показывает `mode = specific`: ближайший загруженный игрок добавляется; владелец исключён по умолчанию, но может включить себя приказом `нулл убейте меня`; солдаты и дальние/незагруженные игроки не добавляются. Траекторию радиуса 35 (диаметра 70) и новый фильтр видимости ещё нужно отдельно прогнать на живом сервере; предыдущий live-тест покрывал подключение Bedrock и сборку с радиусом 75.
 4. **Потеря контрольного тотема.** Во время сессии выполните `clear <owner>` (или выбросьте тотем). В логе `control totem lost`, идёт полная очистка, приходит `done`.

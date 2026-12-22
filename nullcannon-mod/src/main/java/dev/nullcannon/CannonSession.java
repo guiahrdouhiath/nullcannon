@@ -702,6 +702,10 @@ public final class CannonSession {
 			return test ? cfg.testPearlCount : (civilizationMode ? cfg.civilizationPearlCount : (superMode ? cfg.superPearlCount : cfg.pearlCount));
 		}
 
+		private int maxFormationWidth() {
+			return Math.max(1, pearlCount(Config.get()));
+		}
+
 		public boolean handleNullSay(MinecraftServer server, String botName, String request) {
 			if (phase != Phase.ACTIVE) {
 				commanderMessage(server, "Wait until the army is fully deployed before sending /nullsay.");
@@ -919,20 +923,21 @@ public final class CannonSession {
 		}
 		if (verb.equals("строй") || verb.equals("стройся") || verb.equals("шеренга") || verb.equals("шеренгой")
 			|| verb.equals("ряд") || verb.equals("ряды") || verb.equals("formation") || verb.equals("ranks") || verb.equals("line")) {
+			int maxWidth = maxFormationWidth();
 			int widthIndex = tokens.size() > 1 && tokens.get(1).equalsIgnoreCase("по") ? 2 : 1;
 			if (tokens.size() != widthIndex + 1) {
-				commanderMessage(server, "Use: null ranks <1-25> / нулл шеренга <число>.");
+				commanderMessage(server, "Use: null ranks <1-" + maxWidth + "> / нулл шеренга <число>.");
 				return true;
 			}
 			int width;
 			try {
 				width = Integer.parseInt(tokens.get(widthIndex));
 			} catch (NumberFormatException e) {
-				commanderMessage(server, "Formation width must be a whole number from 1 to 25.");
+				commanderMessage(server, "Formation width must be a whole number from 1 to " + maxWidth + ".");
 				return true;
 			}
-			if (width < 1 || width > 25) {
-				commanderMessage(server, "Formation width must be from 1 to 25 soldiers per row.");
+			if (width < 1 || width > maxWidth) {
+				commanderMessage(server, "Formation width must be from 1 to " + maxWidth + " soldiers per row in this mode.");
 				return true;
 			}
 			ServerPlayer commander = owner(server);
@@ -1231,8 +1236,8 @@ public final class CannonSession {
 			"  null kill \"nick\" / нулл убейте «ник»",
 			"  null attack me / нулл убейте меня - explicitly target yourself; null stop cancels",
 			"  null guard \"nick\" / нулл охраняйте «ник»",
-			"  null follow \"nick\" / нулл следуйте «ник» - circle while target is still, single file while moving",
-				"  null ranks <1-25> / нулл шеренга <число> - stable rows behind you; null stop cancels",
+			"  null follow \"nick\" / нулл следуйте «ник» - circle while still; civilization mode keeps an expanded circle while moving",
+				"  null ranks <1-" + maxFormationWidth() + "> / нулл шеренга <число> - stable rows behind you; null stop cancels",
 					"  null mine/dig/harvest/chop down <item> [amount] / нулл вскопай/накопай/наруби <предмет> [количество] - amount optional",
 				"  null to \"nick\" / нулл к «ник», null from \"nick\" / нулл от «ник»",
 			"  null stop / нулл стоп - stop following and hold position",
@@ -1645,7 +1650,9 @@ public final class CannonSession {
 									destination = standableFormationDestination(selectedTarget, destination);
 								} else if ((order == Order.APPROACH || order == Order.GUARD) && !attack) {
 									double radius = order == Order.APPROACH ? cfg.ringRadius
-										: Math.max(4.0, Math.min(10.0, targetGroup.size() * 0.4));
+										: civilizationMode
+											? Math.max(4.0, targetGroup.size() * 2.5 / (2.0 * Math.PI))
+											: Math.max(4.0, Math.min(10.0, targetGroup.size() * 0.4));
 									destination = circlePosition(selectedTarget, bot, targetGroup, radius);
 									destination = standableFormationDestination(selectedTarget, destination);
 							}
@@ -2814,8 +2821,10 @@ public final class CannonSession {
 	}
 
 	private Vec3 followingPosition(ServerPlayer target, Bot bot, List<Bot> group) {
-		if (!trackedMoveIsMoving) {
-			double radius = Math.max(3.5, Math.min(10.0, group.size() * 1.75 / (2.0 * Math.PI)));
+		if (!trackedMoveIsMoving || civilizationMode) {
+			double radius = civilizationMode
+				? Math.max(3.5, group.size() * 2.5 / (2.0 * Math.PI))
+				: Math.max(3.5, Math.min(10.0, group.size() * 1.75 / (2.0 * Math.PI)));
 			return circlePosition(target, bot, group, radius);
 		}
 		int index = Math.max(0, group.indexOf(bot));
