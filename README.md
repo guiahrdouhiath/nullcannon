@@ -74,7 +74,7 @@ The OP who owns the active session may issue these commands without `/`, using `
 
 `/nullcannon give civilization` is the civilization mode. The 50 fake players retain the Super NULL roles and native combat controllers, but idle routes are not clipped to the leader's 64-block roaming circle. Construction starts only after the leader order `нулл здесь строим цивилизацию`, `null here we build a civilization`, or the Creative test variant. Runtime construction uses validated sparse manifests in `config/nullcannon/civilizations` and requires active, joined NULL builders. The executor leases one distinct package block to each joined builder at a time, so builders do not share a waypoint; when no immediately placeable block is found, it still sends different NULLs toward distinct unloaded or unsupported targets and waits for the world/support to become available. It chooses a sturdy adjacent support face, clicks its face center, and waits until that point is within four blocks of the builder's eyes before interacting. It accepts only the exact state produced by a builder's item-on-block interaction; it never calls `Level#setBlock` or a whole-template placement fallback. A block still unplaceable after 100 interactions spanning at least 160 ticks is logged and skipped with the builder's position, hit distance, chosen support/face, interaction result and observed state. Stall logs identify whether targets are already exact, protected non-air, liquid, invalid air, in unloaded chunks, missing support, or outside interaction reach; the owner receives a status message instead of builders silently remaining idle. Interactions per tick are capped by `civilization.maxBlocksPerTick`, the number of joined builders, and a hard limit of 256, including Creative tests. If canonical NULL usernames are exhausted, unique 16-character generated names without a `NULL` prefix fill the configured roster.
 
-When validated sparse manifests exist under `config/nullcannon/civilizations`, the same leader order starts the runtime work-package executor for the first loaded manifest at the civilization anchor. If no runtime manifest is loaded, construction fails closed; there is no legacy whole-template placement fallback. `/nullcannon civilization list` shows loaded manifests; `/nullcannon civilization build <id>` cannot run without an assigned NULL builder; use the active session leader order so the executor receives the joined builders.
+When validated sparse manifests exist under `config/nullcannon/civilizations`, the same leader order starts the runtime work-package executor for the first loaded manifest at the civilization anchor. If no runtime manifest is loaded, construction fails closed; there is no legacy whole-template placement fallback. `/nullcannon civilization list` shows loaded manifests; `/nullcannon civilization build <id>` cannot run without an assigned NULL builder; use the active session leader order so the executor receives the joined builders. A separate, offline-only soil-profile validator for inspecting sparse packages is documented in [tools/README.md](tools/README.md); it does not change runtime behavior or the world.
 
 NULL never targets or retaliates against creative-mode players, including through manual `kill` and `/nullsay ... kill` orders. By default it is neutral to other players until one attacks the commander or a NULL soldier. VexBot automatic player targeting is disabled for the NULL team, while automatic hostile-mob hunting is enabled; food foraging remains a separate low-food behavior. With no player target, each soldier makes an irregular random walk: waypoints are 16–40 blocks from its current position inside a 64-block roaming area around the commander, with occasional random turns, reduced route overlap and a preference against immediately revisiting the previous waypoint. Progress is checked every 10 ticks; a route is replaced on arrival or after 30 seconds without progress. An idle route yields to combat only when a hostile mob is within 12 blocks or the soldier is already fighting; distant mobs do not freeze patrols. During free patrol soldiers use vanilla movement speed, have no Speed effect, and are kept out of sprinting. To let VexBot occasionally scaffold around terrain, `placeblocksmoving` is enabled for a brief six-second window, first after 2.5–5 minutes and then every 5–10 minutes of free roaming; outside that window it stays off unless a real job or fight needs it. The Commander may very rarely make one mace strike against a nearby healthy ordinary Soldier (never the Colonel), only while neutral and idle, with a minimum 10-minute cooldown. Random mining is not started autonomously, to avoid digging into player builds; explicit mining orders are unchanged. Player combat, food foraging, courier work and explicit orders take priority over roaming. Food hunting is separate: a soldier only hunts nearby adult meat animals (cows, mooshrooms, pigs, chickens, sheep or rabbits) when its food level is 6 or lower and it has no edible food in inventory. `null stop` cancels roaming, mob targeting, movement and attacks; `null free` or another order restores the appropriate behavior.
 
@@ -92,7 +92,7 @@ No chat command is needed. During an active session the mod captures fresh drops
 
 ### Installation
 
-1. Download `nullcannon-2.0.19.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
+1. Download `nullcannon-2.0.20.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
 2. The server needs Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 and VexBot 3.3.29+mc26.3 in `mods/` as well.
 3. Set `pause-when-empty-seconds=0` in `server.properties` (a paused server never places bots).
 4. Start the server once. `config/nullcannon.json` is created next to the other mods' configs; edit it, then `/nullcannon reload`.
@@ -163,14 +163,14 @@ Requirements: JDK 25. Minecraft 26.3 is shipped unobfuscated, so the build uses 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# result: nullcannon-mod/build/libs/nullcannon-2.0.19.jar
+# result: nullcannon-mod/build/libs/nullcannon-2.0.20.jar
 ```
 
 (Windows: `gradlew.bat build`. The Gradle wrapper downloads Gradle 9.9.4, Minecraft 26.3 and Fabric API from the Fabric/Mojang Maven repositories.)
 
 ### Test checklist
 
-1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 2.0.19`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces; session timeout defaults are `0`.
+1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 2.0.20`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces; session timeout defaults are `0`.
 2. **`/nullcannon test`.** As an OP run `/nullcannon test` and cast/reel the rod. Expect the Commander `___________` wearing the Silence/Quartz trimmed chestplate, with enchanted elytra in inventory plus its mace/wind charges/spear and tools. The test army remains until `/nullcannon stop` or totem loss unless an explicit test timeout is configured.
 3. **Full drop.** `/nullcannon` and fire once: 25 pearls, 25 soldiers. `vexbot team <team> targets list` shows `mode = specific`; a nearby loaded player is added, while the owner is excluded by default (the owner's explicit `null attack me` order opts in), and soldiers or distant/unloaded players are not. The radius-35 / diameter-70 trajectory and this new target filter still need a fresh live-server run; the previous live test covered the Bedrock connection and the earlier radius-75 build.
 4. **Control totem loss.** During a session run `clear <owner>` (or throw the totem away). The session logs `control totem lost`, performs the full cleanup and sends `done`.
@@ -211,6 +211,8 @@ cd nullcannon-mod
 * Нужен **VexBot 3.3.29+mc26.3** (ботами управляет сам VexBot через свои серверные команды, своих фейк-игроков мод не создаёт)
 * Необязательно: **SkinsRestorer**. Если его команда `skin` зарегистрирована, NULL Cannon запрашивает скин аккаунта `289uqwa98syhfi` для каждого вошедшего бота; SkinsRestorer не является обязательной зависимостью.
 * Только сервер (`"environment": "server"`), лицензия MIT. Copyright (c) 2026 `al_cull`; любой человек может использовать, изменять, копировать, публиковать и распространять код на условиях MIT из файла `LICENSE`.
+
+Офлайн-проверка почвенных профилей и sparse-пакетов цивилизаций описана в [tools/README.md](tools/README.md); она работает с файлами manifest/package и не меняет мир или runtime executor.
 
 ### Как это работает
 
@@ -285,7 +287,7 @@ NULL никогда не выбирает и не атакует игроков 
 
 ### Установка
 
-1. Возьмите `nullcannon-2.0.19.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
+1. Возьмите `nullcannon-2.0.20.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
 2. На сервере должны быть Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 и VexBot 3.3.29+mc26.3.
 3. В `server.properties` поставьте `pause-when-empty-seconds=0` (на сервере в паузе боты не ставятся).
 4. Запустите сервер один раз. Создастся `config/nullcannon.json`; отредактируйте его и выполните `/nullcannon reload`.
@@ -355,14 +357,14 @@ NULL никогда не выбирает и не атакует игроков 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# результат: nullcannon-mod/build/libs/nullcannon-2.0.19.jar
+# результат: nullcannon-mod/build/libs/nullcannon-2.0.20.jar
 ```
 
 (На Windows: `gradlew.bat build`. Gradle wrapper сам скачает Gradle 9.9.4, Minecraft 26.3 и Fabric API с Maven-репозиториев Fabric/Mojang.)
 
 ### Чек-лист проверки
 
-1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 2.0.19`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет; тайм-ауты по умолчанию равны `0`.
+1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 2.0.20`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет; тайм-ауты по умолчанию равны `0`.
 2. **`/nullcannon test`.** Забросьте и смотайте удочку. Ожидайте Commander `___________` в нагруднике с Trim Silence и кварцевым материалом; элитры находятся в его инвентаре вместе с булавой, зарядами ветра, копьём и инструментами. Тестовая армия остаётся до `/nullcannon stop` или потери тотема, если тайм-аут явно не включён в конфиге.
 3. **Полный залп.** `/nullcannon` и один выстрел: 25 жемчужин, 25 солдат. `vexbot team <team> targets list` показывает `mode = specific`: ближайший загруженный игрок добавляется; владелец исключён по умолчанию, но может включить себя приказом `нулл убейте меня`; солдаты и дальние/незагруженные игроки не добавляются. Траекторию радиуса 35 (диаметра 70) и новый фильтр видимости ещё нужно отдельно прогнать на живом сервере; предыдущий live-тест покрывал подключение Bedrock и сборку с радиусом 75.
 4. **Потеря контрольного тотема.** Во время сессии выполните `clear <owner>` (или выбросьте тотем). В логе `control totem lost`, идёт полная очистка, приходит `done`.
