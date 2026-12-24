@@ -1603,10 +1603,24 @@ public final class CannonSession {
 			} else {
 				resetTrackedMovement(null);
 			}
-			Map<String, ServerPlayer> desiredByBot = order == Order.HUNT
-				? assignBalancedHuntTargets(candidatesByBot)
-				: assignNearestTargets(server, candidatesByBot);
-			syncMainTeamBuildMovement(server, commandSource, desiredByBot, now);
+		Map<String, ServerPlayer> desiredByBot = order == Order.HUNT
+			? assignBalancedHuntTargets(candidatesByBot)
+			: assignNearestTargets(server, candidatesByBot);
+		if (order == Order.FOLLOW && orderTargetUuid != null) {
+			ServerPlayer followTarget = server.getPlayerList().getPlayer(orderTargetUuid);
+			if (followTarget != null) {
+				for (Map.Entry<Bot, List<ServerPlayer>> entry : candidatesByBot.entrySet()) {
+					Bot bot = entry.getKey();
+					ServerPlayer selected = desiredByBot.get(bot.name);
+					boolean canFollowOwner = entry.getValue().stream()
+						.anyMatch(candidate -> candidate.getUUID().equals(followTarget.getUUID()));
+					if (canFollowOwner && (selected == null || !attacksTarget(selected))) {
+						desiredByBot.put(bot.name, followTarget);
+					}
+				}
+			}
+		}
+		syncMainTeamBuildMovement(server, commandSource, desiredByBot, now);
 					Map<UUID, List<Bot>> botsByTarget = new HashMap<>();
 					for (Bot bot : bots) {
 						ServerPlayer selected = desiredByBot.get(bot.name);
@@ -2821,14 +2835,10 @@ public final class CannonSession {
 	}
 
 	private Vec3 followingPosition(ServerPlayer target, Bot bot, List<Bot> group) {
-		if (!trackedMoveIsMoving || civilizationMode) {
-			double radius = civilizationMode
-				? Math.max(3.5, group.size() * 2.5 / (2.0 * Math.PI))
-				: Math.max(3.5, Math.min(10.0, group.size() * 1.75 / (2.0 * Math.PI)));
-			return circlePosition(target, bot, group, radius);
-		}
-		int index = Math.max(0, group.indexOf(bot));
-		return target.position().add(trackedMoveDirection.scale(-(2.5 + index * 1.75)));
+		double radius = civilizationMode
+			? Math.max(3.5, group.size() * 2.5 / (2.0 * Math.PI))
+			: Math.max(3.5, Math.min(10.0, group.size() * 1.75 / (2.0 * Math.PI)));
+		return circlePosition(target, bot, group, radius);
 	}
 
 	private static Vec3 standableFormationDestination(ServerPlayer target, Vec3 destination) {

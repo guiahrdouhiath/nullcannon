@@ -35,6 +35,8 @@ public final class CivilizationExecutor {
 	private static final long BUILDER_GOTO_INTERVAL_TICKS = 20L;
 	private static final long BLOCK_RETRY_LIMIT = 160L;
 	private static final long UNSUPPORTED_BLOCK_RETRY_LIMIT = 600L;
+	private static final long BUILDER_REACH_LEASE_TICKS = 1200L;
+	private static final int MAX_BUILDER_REACH_LEASES = 4;
 	private static final double BUILDER_INTERACTION_REACH_SQR = 16.0;
 	private static final long STALL_LOG_INTERVAL_TICKS = 100L;
 
@@ -104,8 +106,11 @@ public final class CivilizationExecutor {
 		private final Map<Integer, Integer> placementAttempts = new HashMap<>();
 		private final Map<Integer, Long> firstPlacementAttemptTick = new HashMap<>();
 		private final Map<Integer, Long> firstUnsupportedAssignmentTick = new HashMap<>();
+		private final Map<Integer, Long> firstReachWaitTick = new HashMap<>();
+		private final Map<Integer, Integer> reachLeaseAttempts = new HashMap<>();
 		private final Map<String, Long> builderDispatchTicks = new HashMap<>();
 		private int assignmentCursor;
+		private int nextBuilderCursor;
 		private int blockScansThisTick;
 		private int failures;
 		private int placed;
@@ -170,8 +175,11 @@ public final class CivilizationExecutor {
 
 			// Each builder leases at most one distinct block. This prevents the whole roster from
 			// receiving the same current-cursor waypoint and stacking at one cell.
-			for (String builderName : builders) {
+			for (int scannedBuilders = 0; scannedBuilders < builders.size(); scannedBuilders++) {
 				if (workDone >= workBudget) break;
+				int builderIndex = nextBuilderCursor;
+				nextBuilderCursor = (nextBuilderCursor + 1) % builders.size();
+				String builderName = builders.get(builderIndex);
 				if (!assignments.containsKey(builderName)) {
 					ServerPlayer builder = server.getPlayerList().getPlayerByName(builderName);
 					if (builder == null || builder.level() != level) continue;
@@ -219,6 +227,7 @@ public final class CivilizationExecutor {
 
 				Support support = findSupport(pos, builder);
 				if (support == null) {
+					firstReachWaitTick.remove(blockIndex);
 					long firstUnsupportedTick = firstUnsupportedAssignmentTick.computeIfAbsent(blockIndex, ignored -> now);
 					if (now - firstUnsupportedTick >= UNSUPPORTED_BLOCK_RETRY_LIMIT) {
 						NullCannon.LOG.warn("[NULL Cannon] skipping unsupported block {} at {} after {} ticks without a sturdy adjacent support; builder {} at {}, expected {}",
@@ -234,14 +243,32 @@ public final class CivilizationExecutor {
 				Vec3 hitLocation = faceCenter(support);
 				double eyeToHitDistanceSqr = builder.getEyePosition().distanceToSqr(hitLocation);
 				if (eyeToHitDistanceSqr > BUILDER_INTERACTION_REACH_SQR) {
-					waitingForReach++;
-					if (firstReachSample == null) {
-						firstReachSample = builderName + " at " + builder.blockPosition() + " to " + pos
-							+ " hit " + hitLocation + " (" + Math.sqrt(eyeToHitDistanceSqr) + " blocks)";
+					long waitingSince = firstReachWaitTick.computeIfAbsent(blockIndex, ignored -> now);
+					if (now - waitingSince >= BUILDER_REACH_LEASE_TICKS) {
+						int leases = reachLeaseAttempts.merge(blockIndex, 1, Integer::sum);
+						if (leases >= MAX_BUILDER_REACH_LEASES) {
+							NullCannon.LOG.warn("[NULL Cannon] skipping unreachable block {} at {} after {} builder reach leases; last builder {} at {}, eye-to-hit distance {} blocks",
+								blockIndex, pos, leases, builderName, builder.blockPosition(), Math.sqrt(eyeToHitDistanceSqr));
+							resolve(builderName, blockIndex, false);
+							workDone++;
+						} else {
+							NullCannon.LOG.warn("[NULL Cannon] reassigning unreachable block {} at {} after {} ticks; lease {}/{} was builder {} at {}, eye-to-hit distance {} blocks",
+								blockIndex, pos, now - waitingSince, leases, MAX_BUILDER_REACH_LEASES,
+								builderName, builder.blockPosition(), Math.sqrt(eyeToHitDistanceSqr));
+							releaseReachLease(builderName, blockIndex);
+							workDone++;
+						}
+					} else {
+						waitingForReach++;
+						if (firstReachSample == null) {
+							firstReachSample = builderName + " at " + builder.blockPosition() + " to " + pos
+								+ " hit " + hitLocation + " (" + Math.sqrt(eyeToHitDistanceSqr) + " blocks)";
+						}
+						dispatchBuilder(server, builder, builderName, pos, now);
 					}
-					dispatchBuilder(server, builder, builderName, pos, now);
 					continue;
 				}
+				firstReachWaitTick.remove(blockIndex);
 
 				workDone++;
 				PlacementAttempt placement = placeFromBuilder(builder, support, pos, block, hitLocation, eyeToHitDistanceSqr);
@@ -267,7 +294,10 @@ public final class CivilizationExecutor {
 				placementAttempts.clear();
 				firstPlacementAttemptTick.clear();
 				firstUnsupportedAssignmentTick.clear();
+				firstReachWaitTick.clear();
+				reachLeaseAttempts.clear();
 				assignmentCursor = 0;
+				nextBuilderCursor = 0;
 			}
 			if (resolved.cardinality() < blocks.size()
 				&& (assignments.isEmpty() || waitingForSupport > 0 || waitingForLoadedChunks > 0 || waitingForReach > 0)) {
@@ -345,8 +375,15 @@ public final class CivilizationExecutor {
 				ServerPlayer builder = server.getPlayerList().getPlayerByName(assignment.getKey());
 				if (builders.contains(assignment.getKey()) && builder != null && builder.level() == level) continue;
 				assignedBlocks.clear(assignment.getValue());
+				firstReachWaitTick.remove(assignment.getValue());
 				iterator.remove();
 			}
+		}
+
+		private void releaseReachLease(String builderName, int blockIndex) {
+			assignments.remove(builderName);
+			assignedBlocks.clear(blockIndex);
+			firstReachWaitTick.remove(blockIndex);
 		}
 
 		private void dispatchBuilder(MinecraftServer server, ServerPlayer builder, String builderName, BlockPos pos, long now) {
@@ -430,6 +467,8 @@ public final class CivilizationExecutor {
 			placementAttempts.remove(index);
 			firstPlacementAttemptTick.remove(index);
 			firstUnsupportedAssignmentTick.remove(index);
+			firstReachWaitTick.remove(index);
+			reachLeaseAttempts.remove(index);
 		}
 
 		private void logStall(MinecraftServer server, long now, String reason) {
