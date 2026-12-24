@@ -395,9 +395,24 @@ public final class Config {
 										}
 									}
 									flyers.add(elytraMace);
-									commands.add("superFlyerEquip", flyers);
-									merged.addProperty("_superFlyerElytraMaceOrderMigrated", true);
-									NullCannon.LOG.info("[NULL Cannon] moved flyer elytramace setup after the complete flyer kit");
+										commands.add("superFlyerEquip", flyers);
+										merged.addProperty("_superFlyerElytraMaceOrderMigrated", true);
+										NullCannon.LOG.info("[NULL Cannon] moved flyer elytramace setup after the complete flyer kit");
+									}
+								if (!merged.has("_soldierBannerShieldMigrated") && commands != null) {
+									JsonElement equipValue = commands.get("equip");
+									JsonArray equip = equipValue != null && equipValue.isJsonArray() ? equipValue.getAsJsonArray() : new JsonArray();
+									for (int i = equip.size() - 1; i >= 0; i--) {
+										JsonElement value = equip.get(i);
+										if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()
+											&& value.getAsString().contains("weapon.offhand with minecraft:totem_of_undying")) {
+											equip.remove(i);
+										}
+									}
+									String bannerShield = "item replace entity {name} weapon.offhand with minecraft:shield[minecraft:base_color=black,minecraft:banner_patterns=[{pattern:\"minecraft:rhombus\",color:\"gray\"},{pattern:\"minecraft:circle\",color:\"white\"}],minecraft:enchantments={\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1";
+									appendMissingEntries(commands, "equip", bannerShield);
+										merged.addProperty("_soldierBannerShieldMigrated", true);
+										NullCannon.LOG.info("[NULL Cannon] replaced soldier offhand totems with enchanted banner shields");
 								}
 							Config loaded = GSON.fromJson(merged, Config.class);
 			instance = loaded == null ? new Config() : loaded;

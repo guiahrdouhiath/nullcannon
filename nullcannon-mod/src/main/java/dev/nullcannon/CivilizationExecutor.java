@@ -464,11 +464,15 @@ public final class CivilizationExecutor {
 					throw new IOException("invalid block state in " + packageName + ": " + entry.state(), e);
 				}
 			}
-			if (!resolvedBlocks.isEmpty()) {
-				int minX = resolvedBlocks.stream().mapToInt(ResolvedBlock::x).min().orElse(0);
-				int minZ = resolvedBlocks.stream().mapToInt(ResolvedBlock::z).min().orElse(0);
-				resolvedBlocks.sort(Comparator.comparingInt(ResolvedBlock::y)
-					.thenComparingLong(block -> spatialSpreadKey(block, minX, minZ)));
+				if (!resolvedBlocks.isEmpty()) {
+					int minX = resolvedBlocks.stream().mapToInt(ResolvedBlock::x).min().orElse(0);
+					int minZ = resolvedBlocks.stream().mapToInt(ResolvedBlock::z).min().orElse(0);
+					// Work outward from the command anchor. Sorting whole layers by a
+					// package-wide spatial key sent the entire 50-builder roster toward
+					// distant edge chunks before the nearby footprint was complete.
+					resolvedBlocks.sort(Comparator.comparingLong(CivilizationExecutor::horizontalDistanceSquared)
+						.thenComparingInt(ResolvedBlock::y)
+						.thenComparingLong(block -> spatialSpreadKey(block, minX, minZ)));
 			}
 			blocks = List.copyOf(resolvedBlocks);
 			resolved = new BitSet(blocks.size());
@@ -487,6 +491,12 @@ public final class CivilizationExecutor {
 			}
 			return Long.reverse(morton);
 		}
+	}
+
+	private static long horizontalDistanceSquared(ResolvedBlock block) {
+		long x = block.x;
+		long z = block.z;
+		return x * x + z * z;
 	}
 
 	private record PlacementAttempt(boolean placed, String result, BlockPos supportPos, Direction face,
