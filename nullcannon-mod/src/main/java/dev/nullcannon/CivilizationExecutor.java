@@ -34,6 +34,7 @@ public final class CivilizationExecutor {
 	private static final int BLOCK_SCAN_BUDGET_PER_TICK = 8192;
 	private static final long BUILDER_GOTO_INTERVAL_TICKS = 20L;
 	private static final long BLOCK_RETRY_LIMIT = 160L;
+	private static final long UNSUPPORTED_BLOCK_RETRY_LIMIT = 600L;
 	private static final double BUILDER_INTERACTION_REACH_SQR = 16.0;
 	private static final long STALL_LOG_INTERVAL_TICKS = 100L;
 
@@ -102,6 +103,7 @@ public final class CivilizationExecutor {
 		private final Map<String, Integer> assignments = new HashMap<>();
 		private final Map<Integer, Integer> placementAttempts = new HashMap<>();
 		private final Map<Integer, Long> firstPlacementAttemptTick = new HashMap<>();
+		private final Map<Integer, Long> firstUnsupportedAssignmentTick = new HashMap<>();
 		private final Map<String, Long> builderDispatchTicks = new HashMap<>();
 		private int assignmentCursor;
 		private int blockScansThisTick;
@@ -175,6 +177,7 @@ public final class CivilizationExecutor {
 					if (builder == null || builder.level() != level) continue;
 					int blockIndex = claimNextAssignableBlock(config);
 					if (blockIndex >= 0) assignments.put(builderName, blockIndex);
+					else break;
 				}
 			}
 
@@ -216,9 +219,18 @@ public final class CivilizationExecutor {
 
 				Support support = findSupport(pos, builder);
 				if (support == null) {
-					waitingForSupport++;
+					long firstUnsupportedTick = firstUnsupportedAssignmentTick.computeIfAbsent(blockIndex, ignored -> now);
+					if (now - firstUnsupportedTick >= UNSUPPORTED_BLOCK_RETRY_LIMIT) {
+						NullCannon.LOG.warn("[NULL Cannon] skipping unsupported block {} at {} after {} ticks without a sturdy adjacent support; builder {} at {}, expected {}",
+							blockIndex, pos, now - firstUnsupportedTick, builderName, builder.blockPosition(), block.stateText);
+						resolve(builderName, blockIndex, false);
+						workDone++;
+					} else {
+						waitingForSupport++;
+					}
 					continue;
 				}
+				firstUnsupportedAssignmentTick.remove(blockIndex);
 				Vec3 hitLocation = faceCenter(support);
 				double eyeToHitDistanceSqr = builder.getEyePosition().distanceToSqr(hitLocation);
 				if (eyeToHitDistanceSqr > BUILDER_INTERACTION_REACH_SQR) {
@@ -254,6 +266,7 @@ public final class CivilizationExecutor {
 				assignedBlocks = new BitSet();
 				placementAttempts.clear();
 				firstPlacementAttemptTick.clear();
+				firstUnsupportedAssignmentTick.clear();
 				assignmentCursor = 0;
 			}
 			if (resolved.cardinality() < blocks.size()
@@ -416,6 +429,7 @@ public final class CivilizationExecutor {
 			if (builderName != null) assignments.remove(builderName);
 			placementAttempts.remove(index);
 			firstPlacementAttemptTick.remove(index);
+			firstUnsupportedAssignmentTick.remove(index);
 		}
 
 		private void logStall(MinecraftServer server, long now, String reason) {
