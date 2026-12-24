@@ -79,6 +79,7 @@
       "vexbot team {team} settings buildup true",
       "vexbot team {team} settings buildupminheight 1",
       "vexbot team {team} settings placeblocksmoving true",
+      "vexbot team {team} settings gotomining off",
       "vexbot settings autotarget true",
       "vexbot settings targetplayers true",
       "vexbot settings targetbots false",
@@ -94,6 +95,7 @@
     "teardown": [
       "vexbot settings autotarget false",
       "vexbot settings targetbots false",
+      "vexbot team {team} settings gotomining on",
       "vexbot team {team} settings targetmobs false",
       "vexbot team {team} settings autotarget false"
     ],

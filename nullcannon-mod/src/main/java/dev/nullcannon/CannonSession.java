@@ -61,7 +61,7 @@ import net.minecraft.world.phys.Vec3;
  * ARMED     rod handed out, waiting for the bobber cast/reel
  * DROPPING  ender pearls are falling, every landing queues one VexBot soldier
  * SPAWNING  soldiers are joining the server one by one and getting gear
- * ACTIVE    soldiers persist after targets die; session ends on explicit stop, lost totem, or configured timeout
+ * ACTIVE    soldiers persist after targets die; session ends on explicit stop, marked totem activation, or configured timeout
  * FINISHING strict cleanup: clear -> teleport -> vexbot kill -> wipe state -> msg @s done
  * DONE      removed from {@link CannonManager}
  * </pre>
@@ -274,10 +274,6 @@ public final class CannonSession {
 		ServerPlayer owner = owner(server);
 		if (owner == null) {
 			cancelArmed(server, "owner left the server");
-			return;
-		}
-		if (!hasMarked(owner, NullItems.KIND_TOTEM)) {
-			cancelArmed(server, "control totem lost");
 			return;
 		}
 		FishingHook hook = findBobber(owner);
@@ -2931,10 +2927,6 @@ public final class CannonSession {
 				finish(server, "session timeout", now);
 			}
 			return;
-		}
-		if (!hasMarked(owner, NullItems.KIND_TOTEM)) {
-			message(server, Component.literal("Control totem lost - emergency cleanup.").withStyle(ChatFormatting.RED));
-			finish(server, "control totem lost", now);
 		}
 	}
 

@@ -8,9 +8,12 @@ import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 /** Holds every live {@link CannonSession}, one per operator. */
 public final class CannonManager {
@@ -88,6 +91,20 @@ public final class CannonManager {
 		}
 		for (CannonSession session : sessions) {
 			session.onDeath(dead, server, session == lootReceiver);
+		}
+	}
+
+	/** Ends only the session whose marked control totem was actually consumed by vanilla death protection. */
+	public static void onMarkedControlTotemUsed(ItemStack consumedStack, LivingEntity user) {
+		if (consumedStack.isEmpty() || !consumedStack.is(Items.TOTEM_OF_UNDYING)) return;
+		if (!(user.level() instanceof ServerLevel level)) return;
+		MinecraftServer server = level.getServer();
+		if (server == null) return;
+		for (CannonSession session : List.copyOf(SESSIONS.values())) {
+			if (NullItems.matches(consumedStack, NullItems.KIND_TOTEM, session.ownerUuid())) {
+				session.finish(server, "marked control totem activated", server.getTickCount());
+				return;
+			}
 		}
 	}
 

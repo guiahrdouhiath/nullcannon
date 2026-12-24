@@ -35,13 +35,13 @@ public final class NullItems {
 		return stack;
 	}
 
-	/** Control totem: as long as the owner holds it, the operation stays alive. */
+	/** Control totem: losing or dropping it does not affect the session; activation triggers cleanup. */
 	public static ItemStack createTotem(UUID owner) {
 		ItemStack stack = new ItemStack(Items.TOTEM_OF_UNDYING);
 		stack.set(DataComponents.CUSTOM_NAME, Component.literal("NULL Control Totem").withStyle(ChatFormatting.DARK_PURPLE, ChatFormatting.BOLD));
 		stack.set(DataComponents.LORE, new ItemLore(List.of(
-			Component.literal("Keep it while the cannon is running.").withStyle(ChatFormatting.GRAY),
-			Component.literal("Lost, dropped or popped = emergency cleanup.").withStyle(ChatFormatting.DARK_GRAY)
+			Component.literal("Dropping or losing it does not end the session.").withStyle(ChatFormatting.GRAY),
+			Component.literal("Its activation triggers NULL army cleanup.").withStyle(ChatFormatting.DARK_GRAY)
 		)));
 		mark(stack, KIND_TOTEM, owner);
 		return stack;

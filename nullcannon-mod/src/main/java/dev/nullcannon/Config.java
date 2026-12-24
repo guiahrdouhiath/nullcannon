@@ -245,9 +245,20 @@ public final class Config {
 							}
 							NullCannon.LOG.info("[NULL Cannon] migrated existing config with movement/combat setup and building blocks");
 						}
-						merged.addProperty("_movementCombatSetupMigrated", true);
-					}
-						if (!merged.has("_idleBehaviorMigrated")) {
+							merged.addProperty("_movementCombatSetupMigrated", true);
+						}
+							if (!merged.has("_safeGotoNavigationMigrated")) {
+								if (userConfig != null) {
+									JsonObject mergedCommands = merged.getAsJsonObject("commands");
+									if (mergedCommands != null) {
+										appendMissingEntries(mergedCommands, "setup", "vexbot team {team} settings gotomining off");
+										appendMissingEntries(mergedCommands, "teardown", "vexbot team {team} settings gotomining on");
+									}
+									NullCannon.LOG.info("[NULL Cannon] migrated existing config with safe goto navigation settings");
+								}
+								merged.addProperty("_safeGotoNavigationMigrated", true);
+							}
+							if (!merged.has("_idleBehaviorMigrated")) {
 							if (userConfig != null) {
 								JsonObject mergedCommands = merged.getAsJsonObject("commands");
 								if (mergedCommands != null) {

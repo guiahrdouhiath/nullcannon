@@ -10,12 +10,10 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -35,7 +33,7 @@ public final class CivilizationExecutor {
 	private static final long BUILDER_GOTO_INTERVAL_TICKS = 20L;
 	private static final long BLOCK_RETRY_LIMIT = 160L;
 	private static final long UNSUPPORTED_BLOCK_RETRY_LIMIT = 600L;
-	private static final long BUILDER_REACH_LEASE_TICKS = 1200L;
+	private static final long BUILDER_REACH_NO_PROGRESS_TICKS = 100L;
 	private static final int MAX_BUILDER_REACH_LEASES = 4;
 	private static final double BUILDER_INTERACTION_REACH_SQR = 16.0;
 	private static final long STALL_LOG_INTERVAL_TICKS = 100L;
@@ -106,7 +104,8 @@ public final class CivilizationExecutor {
 		private final Map<Integer, Integer> placementAttempts = new HashMap<>();
 		private final Map<Integer, Long> firstPlacementAttemptTick = new HashMap<>();
 		private final Map<Integer, Long> firstUnsupportedAssignmentTick = new HashMap<>();
-		private final Map<Integer, Long> firstReachWaitTick = new HashMap<>();
+		private final Map<Integer, Long> lastReachProgressTick = new HashMap<>();
+		private final Map<Integer, Double> bestReachDistance = new HashMap<>();
 		private final Map<Integer, Integer> reachLeaseAttempts = new HashMap<>();
 		private final Map<String, Long> builderDispatchTicks = new HashMap<>();
 		private int assignmentCursor;
@@ -132,7 +131,6 @@ public final class CivilizationExecutor {
 		private long dispatchBudgetTick = Long.MIN_VALUE;
 		private int dispatchesThisTick;
 		private long nextStallLogTick;
-		private long nextOwnerNoticeTick;
 
 		private Job(String ownerKey, ServerLevel level, BlockPos origin, CivilizationPackageStore.Manifest manifest, List<String> builders) {
 			this.ownerKey = ownerKey;
@@ -227,7 +225,9 @@ public final class CivilizationExecutor {
 
 				Support support = findSupport(pos, builder);
 				if (support == null) {
-					firstReachWaitTick.remove(blockIndex);
+					lastReachProgressTick.remove(blockIndex);
+					bestReachDistance.remove(blockIndex);
+					reachLeaseAttempts.remove(blockIndex);
 					long firstUnsupportedTick = firstUnsupportedAssignmentTick.computeIfAbsent(blockIndex, ignored -> now);
 					if (now - firstUnsupportedTick >= UNSUPPORTED_BLOCK_RETRY_LIMIT) {
 						NullCannon.LOG.warn("[NULL Cannon] skipping unsupported block {} at {} after {} ticks without a sturdy adjacent support; builder {} at {}, expected {}",
@@ -243,8 +243,15 @@ public final class CivilizationExecutor {
 				Vec3 hitLocation = faceCenter(support);
 				double eyeToHitDistanceSqr = builder.getEyePosition().distanceToSqr(hitLocation);
 				if (eyeToHitDistanceSqr > BUILDER_INTERACTION_REACH_SQR) {
-					long waitingSince = firstReachWaitTick.computeIfAbsent(blockIndex, ignored -> now);
-					if (now - waitingSince >= BUILDER_REACH_LEASE_TICKS) {
+					double distance = Math.sqrt(eyeToHitDistanceSqr);
+					double bestDistance = bestReachDistance.getOrDefault(blockIndex, Double.POSITIVE_INFINITY);
+					if (distance + 0.5 < bestDistance) {
+						bestReachDistance.put(blockIndex, distance);
+						lastReachProgressTick.put(blockIndex, now);
+						reachLeaseAttempts.remove(blockIndex);
+					}
+					long lastProgress = lastReachProgressTick.computeIfAbsent(blockIndex, ignored -> now);
+					if (now - lastProgress >= BUILDER_REACH_NO_PROGRESS_TICKS) {
 						int leases = reachLeaseAttempts.merge(blockIndex, 1, Integer::sum);
 						if (leases >= MAX_BUILDER_REACH_LEASES) {
 							NullCannon.LOG.warn("[NULL Cannon] skipping unreachable block {} at {} after {} builder reach leases; last builder {} at {}, eye-to-hit distance {} blocks",
@@ -252,10 +259,10 @@ public final class CivilizationExecutor {
 							resolve(builderName, blockIndex, false);
 							workDone++;
 						} else {
-							NullCannon.LOG.warn("[NULL Cannon] reassigning unreachable block {} at {} after {} ticks; lease {}/{} was builder {} at {}, eye-to-hit distance {} blocks",
-								blockIndex, pos, now - waitingSince, leases, MAX_BUILDER_REACH_LEASES,
+							NullCannon.LOG.warn("[NULL Cannon] reassigning unreachable block {} at {} after {} ticks without approach progress; lease {}/{} was builder {} at {}, eye-to-hit distance {} blocks",
+								blockIndex, pos, now - lastProgress, leases, MAX_BUILDER_REACH_LEASES,
 								builderName, builder.blockPosition(), Math.sqrt(eyeToHitDistanceSqr));
-							releaseReachLease(builderName, blockIndex);
+							releaseReachLease(builderName, blockIndex, now);
 							workDone++;
 						}
 					} else {
@@ -268,7 +275,9 @@ public final class CivilizationExecutor {
 					}
 					continue;
 				}
-				firstReachWaitTick.remove(blockIndex);
+				lastReachProgressTick.remove(blockIndex);
+				bestReachDistance.remove(blockIndex);
+				reachLeaseAttempts.remove(blockIndex);
 
 				workDone++;
 				PlacementAttempt placement = placeFromBuilder(builder, support, pos, block, hitLocation, eyeToHitDistanceSqr);
@@ -294,7 +303,8 @@ public final class CivilizationExecutor {
 				placementAttempts.clear();
 				firstPlacementAttemptTick.clear();
 				firstUnsupportedAssignmentTick.clear();
-				firstReachWaitTick.clear();
+				lastReachProgressTick.clear();
+				bestReachDistance.clear();
 				reachLeaseAttempts.clear();
 				assignmentCursor = 0;
 				nextBuilderCursor = 0;
@@ -375,15 +385,17 @@ public final class CivilizationExecutor {
 				ServerPlayer builder = server.getPlayerList().getPlayerByName(assignment.getKey());
 				if (builders.contains(assignment.getKey()) && builder != null && builder.level() == level) continue;
 				assignedBlocks.clear(assignment.getValue());
-				firstReachWaitTick.remove(assignment.getValue());
+				lastReachProgressTick.remove(assignment.getValue());
+				bestReachDistance.remove(assignment.getValue());
+				reachLeaseAttempts.remove(assignment.getValue());
 				iterator.remove();
 			}
 		}
 
-		private void releaseReachLease(String builderName, int blockIndex) {
+		private void releaseReachLease(String builderName, int blockIndex, long now) {
 			assignments.remove(builderName);
 			assignedBlocks.clear(blockIndex);
-			firstReachWaitTick.remove(blockIndex);
+			lastReachProgressTick.put(blockIndex, now);
 		}
 
 		private void dispatchBuilder(MinecraftServer server, ServerPlayer builder, String builderName, BlockPos pos, long now) {
@@ -467,7 +479,8 @@ public final class CivilizationExecutor {
 			placementAttempts.remove(index);
 			firstPlacementAttemptTick.remove(index);
 			firstUnsupportedAssignmentTick.remove(index);
-			firstReachWaitTick.remove(index);
+			lastReachProgressTick.remove(index);
+			bestReachDistance.remove(index);
 			reachLeaseAttempts.remove(index);
 		}
 
@@ -477,19 +490,6 @@ public final class CivilizationExecutor {
 				manifest.id(), reason, assignments.size(), placed, skipped, scannedSinceStall, alreadyPresentSinceStall,
 				protectedSinceStall, liquidSinceStall, invalidSinceStall, unloadedSinceStall, firstUnloadedSample,
 				unsupportedSinceStall, firstUnsupportedSample, waitingForLoadedChunks, waitingForSupport, waitingForReach, firstReachSample);
-			if (now >= nextOwnerNoticeTick) {
-				try {
-					ServerPlayer owner = server.getPlayerList().getPlayer(UUID.fromString(ownerKey));
-					if (owner != null) {
-						owner.sendSystemMessage(Component.literal("Стройка цивилизации " + manifest.displayName()
-							+ ": сейчас нет клетки для немедленной установки. Executor проверяет разные цели и ждёт загрузки чанка, прочной опоры или допустимой дистанции взаимодействия. "
-							+ "Подробные причины и координаты примеров записаны в server latest.log; проверьте, что NULL-строители подключены."));
-					}
-				} catch (IllegalArgumentException ignored) {
-					// The owner key is normally a UUID; avoid breaking a build if a legacy caller supplied another key.
-				}
-				nextOwnerNoticeTick = now + 1200L;
-			}
 			scannedSinceStall = 0;
 			unloadedSinceStall = 0;
 			unsupportedSinceStall = 0;
