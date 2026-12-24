@@ -8,8 +8,11 @@ import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -19,8 +22,12 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -49,6 +56,18 @@ public final class CivilizationExecutor {
 		return JOBS.containsKey(ownerKey);
 	}
 
+	public static synchronized void transferOwner(String oldOwnerKey, String newOwnerKey) {
+		if (oldOwnerKey == null || newOwnerKey == null || oldOwnerKey.equals(newOwnerKey)) return;
+		Job job = JOBS.remove(oldOwnerKey);
+		if (job == null) return;
+		Job replaced = JOBS.put(newOwnerKey, job);
+		if (replaced != null && replaced != job) {
+			NullCannon.LOG.warn("[NULL Cannon] replaced existing civilization job for new owner {} during totem transfer", newOwnerKey);
+		}
+		job.ownerKey = newOwnerKey;
+		NullCannon.LOG.info("[NULL Cannon] transferred active civilization job from owner {} to {}", oldOwnerKey, newOwnerKey);
+	}
+
 	public static synchronized boolean start(String ownerKey, ServerLevel level, BlockPos origin, String civilizationId) {
 		return start(ownerKey, level, origin, civilizationId, false);
 	}
@@ -72,7 +91,8 @@ public final class CivilizationExecutor {
 	}
 
 	public static synchronized void cancel(String ownerKey) {
-		JOBS.remove(ownerKey);
+		Job job = JOBS.remove(ownerKey);
+		if (job != null) job.rollbackTerrain();
 	}
 
 	public static synchronized void tick(MinecraftServer server) {
@@ -83,21 +103,40 @@ public final class CivilizationExecutor {
 				if (job.tick(server)) iterator.remove();
 			} catch (Exception e) {
 				NullCannon.LOG.warn("[NULL Cannon] civilization job {} paused after error: {}", job.ownerKey, e.toString());
-				job.retryAt = server.getTickCount() + Config.get().civilization.retryBackoffTicks;
-				job.failures++;
-				if (job.failures >= Config.get().civilization.retryMaxAttempts) iterator.remove();
+					job.retryAt = server.getTickCount() + Config.get().civilization.retryBackoffTicks;
+					job.failures++;
+					if (job.failures >= Config.get().civilization.retryMaxAttempts) {
+						job.rollbackTerrain();
+						iterator.remove();
+					}
 			}
 		}
 	}
 
 	private static final class Job {
-		private final String ownerKey;
+		private String ownerKey;
 		private final ServerLevel level;
 		private final BlockPos origin;
 		private final CivilizationPackageStore.Manifest manifest;
 		private List<String> builders;
-		private final ArrayDeque<String> pending = new ArrayDeque<>();
-		private List<ResolvedBlock> blocks = List.of();
+			private final ArrayDeque<String> pending = new ArrayDeque<>();
+			private List<ResolvedBlock> blocks = List.of();
+			private boolean sitePrepInitialized;
+			private boolean sitePrepComplete;
+			private int siteMinX;
+			private int siteMaxX;
+			private int siteMinZ;
+			private int siteMaxZ;
+			private int siteCursorX;
+			private int siteCursorZ;
+			private int siteFloorY;
+			private int siteColumnsScanned;
+			private int terrainChanged;
+			private int terrainSkipped;
+			private final Map<BlockPos, BlockState> terrainOriginals = new LinkedHashMap<>();
+			private boolean packagePrepared;
+		private int preparationIndex;
+		private int preparedObstructions;
 		private BitSet resolved = new BitSet();
 		private BitSet assignedBlocks = new BitSet();
 		private final Map<String, Integer> assignments = new HashMap<>();
@@ -108,6 +147,7 @@ public final class CivilizationExecutor {
 		private final Map<Integer, Double> bestReachDistance = new HashMap<>();
 		private final Map<Integer, Integer> reachLeaseAttempts = new HashMap<>();
 		private final Map<String, Long> builderDispatchTicks = new HashMap<>();
+		private final Set<String> combatPausedBuilders = new HashSet<>();
 		private int assignmentCursor;
 		private int nextBuilderCursor;
 		private int blockScansThisTick;
@@ -117,9 +157,7 @@ public final class CivilizationExecutor {
 		private int scannedSinceStall;
 		private int unloadedSinceStall;
 		private int unsupportedSinceStall;
-		private int protectedSinceStall;
 		private int alreadyPresentSinceStall;
-		private int liquidSinceStall;
 		private int invalidSinceStall;
 		private int waitingForSupport;
 		private int waitingForLoadedChunks;
@@ -155,16 +193,49 @@ public final class CivilizationExecutor {
 			}
 
 			while (blocks.isEmpty() && !pending.isEmpty()) loadNextPackage();
-			if (blocks.isEmpty()) {
-				if (pending.isEmpty()) {
-					NullCannon.LOG.info("[NULL Cannon] civilization {} completed: placed {}, skipped {}", manifest.id(), placed, skipped);
-					return true;
+				if (blocks.isEmpty()) {
+					if (pending.isEmpty()) {
+						NullCannon.LOG.info("[NULL Cannon] civilization {} completed: placed {}, skipped {}", manifest.id(), placed, skipped);
+						terrainOriginals.clear();
+						return true;
 				}
 				return false;
-			}
+				}
 
-			Config.Civilization config = Config.get().civilization;
-			releaseUnavailableBuilders(server);
+				Config.Civilization config = Config.get().civilization;
+				if (!sitePrepComplete && !prepareSite(config)) return false;
+				if (!packagePrepared) {
+					ServerPlayer prepBuilder = null;
+					for (String name : builders) {
+						ServerPlayer candidate = server.getPlayerList().getPlayerByName(name);
+						if (candidate != null && candidate.level() == level) {
+							prepBuilder = candidate;
+							break;
+						}
+					}
+					if (prepBuilder == null) return false;
+					int scanBudget = Math.max(1, Math.min(config.maxBlocksPerTick, 1024));
+					for (int scanned = 0; preparationIndex < blocks.size() && scanned < scanBudget; preparationIndex++, scanned++) {
+						ResolvedBlock planned = blocks.get(preparationIndex);
+						if (planned.state.isAir() || planned.state.getBlock().asItem() == Items.AIR) continue;
+						BlockPos plannedPos = origin.offset(planned.x, planned.y, planned.z);
+						if (!level.hasChunkAt(plannedPos)) continue;
+						BlockState found = level.getBlockState(plannedPos);
+						if (found.isAir() || found.equals(planned.state)) continue;
+						boolean broken = level.destroyBlock(plannedPos, true, prepBuilder);
+						if (!broken && !level.getBlockState(plannedPos).isAir()) {
+							level.setBlock(plannedPos, Blocks.AIR.defaultBlockState(), 3);
+						}
+						preparedObstructions++;
+					}
+					if (preparationIndex < blocks.size()) return false;
+					packagePrepared = true;
+					NullCannon.LOG.info("[NULL Cannon] civilization package preclear complete: {} obstructing block(s) removed before placement",
+						preparedObstructions);
+					preparedObstructions = 0;
+					return false;
+				}
+				releaseUnavailableBuilders(server);
 			waitingForSupport = 0;
 			waitingForLoadedChunks = 0;
 			waitingForReach = 0;
@@ -178,10 +249,15 @@ public final class CivilizationExecutor {
 				int builderIndex = nextBuilderCursor;
 				nextBuilderCursor = (nextBuilderCursor + 1) % builders.size();
 				String builderName = builders.get(builderIndex);
-				if (!assignments.containsKey(builderName)) {
-					ServerPlayer builder = server.getPlayerList().getPlayerByName(builderName);
-					if (builder == null || builder.level() != level) continue;
-					int blockIndex = claimNextAssignableBlock(config);
+					if (!assignments.containsKey(builderName)) {
+						ServerPlayer builder = server.getPlayerList().getPlayerByName(builderName);
+						if (builder == null || builder.level() != level) continue;
+						if (hasNearbyHostileMob(builder)) {
+							pauseBuilderForCombat(server, builder, builderName);
+							continue;
+						}
+						combatPausedBuilders.remove(builderName);
+						int blockIndex = claimNextAssignableBlock(config);
 					if (blockIndex >= 0) assignments.put(builderName, blockIndex);
 					else break;
 				}
@@ -191,9 +267,14 @@ public final class CivilizationExecutor {
 				if (workDone >= workBudget) break;
 				Integer blockIndex = assignments.get(builderName);
 				if (blockIndex == null) continue;
-				ServerPlayer builder = server.getPlayerList().getPlayerByName(builderName);
-				if (builder == null || builder.level() != level) continue;
-				ResolvedBlock block = blocks.get(blockIndex);
+					ServerPlayer builder = server.getPlayerList().getPlayerByName(builderName);
+					if (builder == null || builder.level() != level) continue;
+					if (hasNearbyHostileMob(builder)) {
+						pauseBuilderForCombat(server, builder, builderName);
+						continue;
+					}
+					combatPausedBuilders.remove(builderName);
+					ResolvedBlock block = blocks.get(blockIndex);
 				BlockPos pos = origin.offset(block.x, block.y, block.z);
 				if (!level.hasChunkAt(pos)) {
 					waitingForLoadedChunks++;
@@ -207,13 +288,13 @@ public final class CivilizationExecutor {
 					workDone++;
 					continue;
 				}
-				if (config.protectLiquids && !level.getFluidState(pos).isEmpty() && !block.state.getFluidState().isEmpty()) {
-					resolve(builderName, blockIndex, false);
-					workDone++;
-					continue;
-				}
-				if (config.protectPlayerBuilds && !current.isAir()) {
-					resolve(builderName, blockIndex, false);
+				if (!current.isAir()) {
+					boolean broken = level.destroyBlock(pos, true, builder);
+					if (!broken && !level.getBlockState(pos).isAir()) {
+						level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+					}
+					NullCannon.LOG.info("[NULL Cannon] cleared obstructing block at {} for civilization target {} (destroyBlock={})",
+						pos, blockIndex, broken);
 					workDone++;
 					continue;
 				}
@@ -343,17 +424,7 @@ public final class CivilizationExecutor {
 					resolve(null, index, false);
 					continue;
 				}
-				if (config.protectLiquids && !level.getFluidState(pos).isEmpty() && !block.state.getFluidState().isEmpty()) {
-					liquidSinceStall++;
-					resolve(null, index, false);
-					continue;
-				}
-				if (config.protectPlayerBuilds && !current.isAir()) {
-					protectedSinceStall++;
-					resolve(null, index, false);
-					continue;
-				}
-				if (block.state.isAir() || block.state.getBlock().asItem() == Items.AIR) {
+					if (block.state.isAir() || block.state.getBlock().asItem() == Items.AIR) {
 					invalidSinceStall++;
 					resolve(null, index, false);
 					continue;
@@ -419,6 +490,22 @@ public final class CivilizationExecutor {
 				NullCannon.LOG.debug("[NULL Cannon] assigned builder {} to distinct civilization block {}", builderName, pos);
 			}
 		}
+
+			private boolean hasNearbyHostileMob(ServerPlayer builder) {
+				return !builder.level().getEntitiesOfClass(Mob.class, builder.getBoundingBox().inflate(12.0),
+					mob -> mob.isAlive() && mob instanceof Enemy && mob.distanceToSqr(builder) <= 144.0).isEmpty();
+			}
+
+			private void pauseBuilderForCombat(MinecraftServer server, ServerPlayer builder, String builderName) {
+				if (!combatPausedBuilders.add(builderName)) return;
+				Map<String, String> vars = new HashMap<>();
+				vars.put("name", builderName);
+				vars.put("owner", ownerKey);
+				vars.put("team", Config.get().team);
+				vars.put("dim", level.dimension().identifier().toString());
+				CommandRunner.run(server, level, builder.position(), vars, Config.get().commands.stopGoTo);
+				NullCannon.LOG.info("[NULL Cannon] paused civilization builder {} for nearby hostile mob combat", builderName);
+			}
 
 		private PlacementAttempt placeFromBuilder(ServerPlayer builder, Support support, BlockPos pos, ResolvedBlock block,
 				Vec3 hitLocation, double eyeToHitDistanceSqr) {
@@ -486,16 +573,14 @@ public final class CivilizationExecutor {
 
 		private void logStall(MinecraftServer server, long now, String reason) {
 			if (now < nextStallLogTick) return;
-			NullCannon.LOG.warn("[NULL Cannon] civilization {} stalled: {}; active distinct builder tasks {}, placed {}, skipped {}; scan since last report: {} examined, {} already exact, {} protected non-air, {} liquid-protected, {} invalid air targets, {} unloaded chunks (sample {}), {} unsupported targets (sample {}); waiting builder tasks: chunks {}, support {}, interaction reach {} (sample {})",
+			NullCannon.LOG.warn("[NULL Cannon] civilization {} stalled: {}; active distinct builder tasks {}, placed {}, skipped {}; scan since last report: {} examined, {} already exact, {} invalid air targets, {} unloaded chunks (sample {}), {} unsupported targets (sample {}); waiting builder tasks: chunks {}, support {}, interaction reach {} (sample {})",
 				manifest.id(), reason, assignments.size(), placed, skipped, scannedSinceStall, alreadyPresentSinceStall,
-				protectedSinceStall, liquidSinceStall, invalidSinceStall, unloadedSinceStall, firstUnloadedSample,
+				invalidSinceStall, unloadedSinceStall, firstUnloadedSample,
 				unsupportedSinceStall, firstUnsupportedSample, waitingForLoadedChunks, waitingForSupport, waitingForReach, firstReachSample);
 			scannedSinceStall = 0;
 			unloadedSinceStall = 0;
 			unsupportedSinceStall = 0;
-			protectedSinceStall = 0;
 			alreadyPresentSinceStall = 0;
-			liquidSinceStall = 0;
 			invalidSinceStall = 0;
 			waitingForReach = 0;
 			firstUnloadedSample = null;
@@ -527,14 +612,154 @@ public final class CivilizationExecutor {
 						.thenComparingInt(ResolvedBlock::y)
 						.thenComparingLong(block -> spatialSpreadKey(block, minX, minZ)));
 			}
-			blocks = List.copyOf(resolvedBlocks);
-			resolved = new BitSet(blocks.size());
+				blocks = List.copyOf(resolvedBlocks);
+				packagePrepared = false;
+				preparationIndex = 0;
+				resolved = new BitSet(blocks.size());
 			assignedBlocks = new BitSet(blocks.size());
-			assignmentCursor = 0;
-			pending.removeFirst();
-		}
+				assignmentCursor = 0;
+				pending.removeFirst();
+			}
 
-		private static long spatialSpreadKey(ResolvedBlock block, int minX, int minZ) {
+			private boolean prepareSite(Config.Civilization config) throws IOException {
+				if (!sitePrepInitialized) initializeSitePrep(config);
+				if (sitePrepComplete) return true;
+				int budget = Math.max(1, Math.min(config.maxBlocksPerTick, 32));
+				for (int i = 0; i < budget && siteCursorZ <= siteMaxZ; i++) {
+					prepareColumn(config, siteCursorX, siteCursorZ);
+					siteColumnsScanned++;
+					if (++siteCursorX > siteMaxX) {
+						siteCursorX = siteMinX;
+						siteCursorZ++;
+					}
+				}
+				if (siteCursorZ > siteMaxZ) {
+					sitePrepComplete = true;
+					logSitePrepSummary();
+				}
+				return sitePrepComplete;
+			}
+
+			private void initializeSitePrep(Config.Civilization config) {
+				sitePrepInitialized = true;
+				CivilizationPackageStore.Bounds bounds = manifest.bounds();
+				if (bounds == null) {
+					sitePrepComplete = true;
+					NullCannon.LOG.warn("[NULL Cannon] civilization {} has no manifest bounds; regenerate it with the updated converter to enable bounded site preparation", manifest.id());
+					return;
+				}
+				long minX = (long) origin.getX() + bounds.minX() - 2L;
+				long maxX = (long) origin.getX() + bounds.maxX() + 2L;
+				long minZ = (long) origin.getZ() + bounds.minZ() - 2L;
+				long maxZ = (long) origin.getZ() + bounds.maxZ() + 2L;
+				long width = maxX - minX + 1L;
+				long depth = maxZ - minZ + 1L;
+				long floor = (long) origin.getY() + bounds.minY() - 1L;
+				if (width < 1 || depth < 1 || width > 4096 || depth > 4096 || width * depth > 4096L
+					|| minX < -29_999_984L || maxX > 29_999_984L || minZ < -29_999_984L || maxZ > 29_999_984L
+					|| floor < level.getMinY() || floor >= level.getMaxY()) {
+					sitePrepComplete = true;
+					NullCannon.LOG.warn("[NULL Cannon] civilization {} bounds exceed the bounded site-preparation limit; terrain preparation disabled for safety", manifest.id());
+					return;
+				}
+				siteMinX = (int) minX;
+				siteMaxX = (int) maxX;
+				siteMinZ = (int) minZ;
+				siteMaxZ = (int) maxZ;
+				siteCursorX = siteMinX;
+				siteCursorZ = siteMinZ;
+				siteFloorY = (int) floor;
+			}
+
+			private void prepareColumn(Config.Civilization config, int x, int z) throws IOException {
+				BlockPos floor = new BlockPos(x, siteFloorY, z);
+				if (!level.hasChunkAt(floor)) { terrainSkipped++; return; }
+				int slope = Math.min(128, Math.max(1, config.maxSiteSlopeBlocks));
+				int depth = Math.min(128, Math.max(0, config.maxFoundationDepth));
+				int maxY = Math.min(level.getMaxY() - 1, siteFloorY + slope);
+				int minY = Math.max(level.getMinY(), siteFloorY - depth);
+				for (int y = maxY; y > siteFloorY; y--) {
+					BlockPos pos = new BlockPos(x, y, z);
+					BlockState state = level.getBlockState(pos);
+					if (state.getFluidState().isEmpty() && isVegetationOrTree(state)) {
+						changeTerrain(config, pos, state, Blocks.AIR.defaultBlockState());
+					}
+				}
+				if ("adopt".equals(config.terrainModeDefault)) return;
+				int surfaceY = Integer.MIN_VALUE;
+				for (int y = maxY; y >= minY; y--) {
+					BlockState state = level.getBlockState(new BlockPos(x, y, z));
+					if (state.isAir()) continue;
+					if (!state.getFluidState().isEmpty() || !isNaturalTerrain(state)) { terrainSkipped++; return; }
+					surfaceY = y;
+					break;
+				}
+				if (surfaceY == Integer.MIN_VALUE) { terrainSkipped++; return; }
+				if (surfaceY > siteFloorY) {
+					for (int y = surfaceY; y > siteFloorY; y--) {
+						BlockPos pos = new BlockPos(x, y, z);
+						BlockState state = level.getBlockState(pos);
+						if (!isNaturalTerrain(state)) { terrainSkipped++; return; }
+						changeTerrain(config, pos, state, Blocks.AIR.defaultBlockState());
+					}
+				} else if (surfaceY < siteFloorY) {
+					if (siteFloorY - surfaceY > depth) { terrainSkipped++; return; }
+					for (int y = surfaceY + 1; y <= siteFloorY; y++) {
+						BlockPos pos = new BlockPos(x, y, z);
+						BlockState current = level.getBlockState(pos);
+						if (!current.isAir() && (!current.canBeReplaced() || !current.getFluidState().isEmpty())) { terrainSkipped++; return; }
+						changeTerrain(config, pos, current, Blocks.DIRT.defaultBlockState());
+					}
+				}
+			}
+
+			private void changeTerrain(Config.Civilization config, BlockPos pos, BlockState original, BlockState replacement) throws IOException {
+				if (original.equals(replacement)) return;
+				if (terrainChanged >= config.maxTerrainChangePerWorkPackage || terrainChanged >= config.maxTotalTerrainChange) {
+					throw new IOException("configured terrain change limit reached");
+				}
+				if (config.rollbackEnabled && !terrainOriginals.containsKey(pos)) {
+					if (terrainOriginals.size() >= config.rollbackMaxBlocks) throw new IOException("configured terrain rollback limit reached");
+					terrainOriginals.put(pos.immutable(), original);
+				}
+				level.setBlock(pos, replacement, 3);
+				terrainChanged++;
+			}
+
+			private static boolean isVegetationOrTree(BlockState state) {
+				return state.is(BlockTags.LOGS) || state.is(BlockTags.LEAVES)
+					|| state.is(BlockTags.SAPLINGS) || state.is(BlockTags.FLOWERS)
+					|| state.is(Blocks.SHORT_GRASS) || state.is(Blocks.TALL_GRASS)
+					|| state.is(Blocks.FERN) || state.is(Blocks.LARGE_FERN) || state.is(Blocks.DEAD_BUSH);
+			}
+
+			private static boolean isNaturalTerrain(BlockState state) {
+				return state.is(BlockTags.DIRT) || state.is(BlockTags.BASE_STONE_OVERWORLD)
+					|| state.is(BlockTags.SAND) || state.is(Blocks.GRAVEL) || state.is(Blocks.CLAY);
+			}
+
+			private void rollbackTerrain() {
+				if (terrainOriginals.isEmpty()) return;
+				List<Map.Entry<BlockPos, BlockState>> entries = new ArrayList<>(terrainOriginals.entrySet());
+				for (int i = entries.size() - 1; i >= 0; i--) {
+					Map.Entry<BlockPos, BlockState> entry = entries.get(i);
+					BlockPos pos = entry.getKey();
+					if (!level.hasChunkAt(pos)) continue;
+					BlockState original = entry.getValue();
+					BlockState expected = original.isAir() ? Blocks.DIRT.defaultBlockState() : Blocks.AIR.defaultBlockState();
+					if (level.getBlockState(pos).equals(expected)) level.setBlock(pos, original, 3);
+				}
+				terrainOriginals.clear();
+			}
+
+			private void logSitePrepSummary() {
+				if (siteColumnsScanned > 0 || terrainChanged > 0) {
+					NullCannon.LOG.info("[NULL Cannon] civilization {} bounded site preparation: {} column(s) scanned, {} terrain block change(s), {} column(s) skipped",
+						manifest.id(), siteColumnsScanned, terrainChanged, terrainSkipped);
+				}
+			}
+
+			private static long spatialSpreadKey(ResolvedBlock block, int minX, int minZ) {
 			long morton = 0L;
 			int localX = block.x - minX;
 			int localZ = block.z - minZ;

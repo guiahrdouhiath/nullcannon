@@ -33,8 +33,9 @@ public final class NullCannon implements ModInitializer {
 	@Override
 	public void onInitialize() {
 		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> register(dispatcher));
-		ServerTickEvents.END_SERVER_TICK.register(server -> {
-			CannonManager.tick(server);
+			ServerTickEvents.END_SERVER_TICK.register(server -> {
+				CannonManager.scanTotemHolders(server);
+				CannonManager.tick(server);
 			CivilizationExecutor.tick(server);
 			CannonManager.refreshServerListStatus(server);
 		});
@@ -129,9 +130,9 @@ public final class NullCannon implements ModInitializer {
 			source.sendFailure(Component.literal("Free at least 2 inventory slots to receive the rod and the totem."));
 			return 0;
 		}
-		inv.add(NullItems.createRod(owner));
-		inv.add(NullItems.createTotem(owner));
-			CannonSession session = new CannonSession(owner, player.getName().getString(), test, notView, superMode, civilizationMode, server.getTickCount());
+		CannonSession session = new CannonSession(owner, player.getName().getString(), test, notView, superMode, civilizationMode, server.getTickCount());
+		inv.add(NullItems.createRod(owner, session.sessionId()));
+		inv.add(NullItems.createTotem(owner, session.sessionId()));
 		CannonManager.put(session);
 		LOG.info("[NULL Cannon] {} received the rod and totem (test={}, replaced {} old items)", session.ownerName(), test, removed);
 		Config cfg = Config.get();

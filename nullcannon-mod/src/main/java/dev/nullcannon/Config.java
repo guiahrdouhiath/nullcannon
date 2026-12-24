@@ -112,7 +112,7 @@ public final class Config {
 	/** Guardrails for runtime civilization packages, placed only through assigned NULL builders. */
 	public static final class Civilization {
 		public boolean legacyPlanEnabled = false;
-		public String terrainModeDefault = "adopt";
+		public String terrainModeDefault = "terrace";
 		public int maxActiveWorkPackages = 1;
 		public int maxWorkPackageBlocks = 250000;
 		public int maxBlocksPerTick = 256;
@@ -160,9 +160,18 @@ public final class Config {
 					}
 				} catch (Exception e) {
 					NullCannon.LOG.error("[NULL Cannon] config/nullcannon.json is broken, using defaults: {}", e.toString());
-					}
-						}
-						if (!merged.has("_persistentSessionsMigrated")) {
+							}
+							}
+							if (!merged.has("_boundedSitePreparationMigrated")) {
+								JsonObject civilization = merged.getAsJsonObject("civilization");
+								if (civilization != null && civilization.has("terrainModeDefault")
+									&& "adopt".equalsIgnoreCase(civilization.get("terrainModeDefault").getAsString())) {
+									civilization.addProperty("terrainModeDefault", "terrace");
+								}
+								merged.addProperty("_boundedSitePreparationMigrated", true);
+								NullCannon.LOG.info("[NULL Cannon] migrated terrain mode to bounded terrace preparation");
+							}
+							if (!merged.has("_persistentSessionsMigrated")) {
 							if (merged.has("sessionTimeoutTicks") && merged.get("sessionTimeoutTicks").getAsInt() == 12000) {
 								merged.addProperty("sessionTimeoutTicks", 0);
 							}

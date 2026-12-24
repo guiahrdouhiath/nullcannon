@@ -18,6 +18,7 @@ import net.minecraft.world.item.Items;
 /** Holds every live {@link CannonSession}, one per operator. */
 public final class CannonManager {
 	private static final Map<UUID, CannonSession> SESSIONS = new ConcurrentHashMap<>();
+	private static final Map<UUID, CannonSession> SESSIONS_BY_ID = new ConcurrentHashMap<>();
 	private static final Map<MinecraftServer, Integer> LAST_VEXBOT_COUNTS = new WeakHashMap<>();
 
 	private CannonManager() {
@@ -25,6 +26,7 @@ public final class CannonManager {
 
 	public static void put(CannonSession session) {
 		SESSIONS.put(session.ownerUuid(), session);
+		SESSIONS_BY_ID.put(session.sessionId(), session);
 	}
 
 	public static CannonSession get(UUID owner) {
@@ -33,6 +35,7 @@ public final class CannonManager {
 
 	public static void remove(CannonSession session) {
 		SESSIONS.remove(session.ownerUuid(), session);
+		SESSIONS_BY_ID.remove(session.sessionId(), session);
 	}
 
 	public static Collection<CannonSession> all() {
@@ -51,6 +54,50 @@ public final class CannonManager {
 		for (CannonSession session : new ArrayList<>(SESSIONS.values())) {
 			session.tick(server);
 		}
+	}
+
+	/** Transfers control when a non-NULL player acquires a live session's marked totem. */
+	public static void scanTotemHolders(MinecraftServer server) {
+		java.util.Set<UUID> handled = new java.util.HashSet<>();
+		for (ServerPlayer holder : server.getPlayerList().getPlayers()) {
+			var inventory = holder.getInventory();
+			for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+				transferIfHeld(server, holder, inventory.getItem(slot), handled);
+			}
+			transferIfHeld(server, holder, holder.containerMenu.getCarried(), handled);
+		}
+	}
+
+	private static void transferIfHeld(MinecraftServer server, ServerPlayer holder, ItemStack stack, java.util.Set<UUID> handled) {
+		UUID sessionId = NullItems.sessionId(stack, NullItems.KIND_TOTEM);
+		if (sessionId == null || handled.contains(sessionId)) return;
+		CannonSession session = SESSIONS_BY_ID.get(sessionId);
+		if (session == null || session.phase() == CannonSession.Phase.FINISHING || session.phase() == CannonSession.Phase.DONE
+			|| session.ownerUuid().equals(holder.getUUID()) || isNullBot(holder)) return;
+		handled.add(sessionId);
+		CannonSession conflict = SESSIONS.get(holder.getUUID());
+		if (conflict != null && conflict != session && conflict.phase() != CannonSession.Phase.DONE) {
+			holder.sendSystemMessage(net.minecraft.network.chat.Component.literal("[NULL] Этот тотем не может передать армию: у вас уже есть активная сессия."));
+			return;
+		}
+		UUID oldOwnerId = session.ownerUuid();
+		if (!SESSIONS.remove(oldOwnerId, session)) return;
+		ServerPlayer oldOwner = server.getPlayerList().getPlayer(oldOwnerId);
+		if (conflict != null) SESSIONS.remove(holder.getUUID(), conflict);
+		session.transferOwner(holder);
+		SESSIONS.put(holder.getUUID(), session);
+		if (oldOwner != null) oldOwner.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+			"[NULL] Контроль над армией передан игроку " + holder.getName().getString() + "."));
+		holder.sendSystemMessage(net.minecraft.network.chat.Component.literal("[NULL] Вы стали владельцем армии NULL и контрольного тотема."));
+		NullCannon.LOG.info("[NULL Cannon] session {} ownership transferred from {} to {} by control totem possession",
+			session.sessionId(), oldOwnerId, holder.getUUID());
+	}
+
+	private static boolean isNullBot(ServerPlayer player) {
+		for (CannonSession session : List.copyOf(SESSIONS.values())) {
+			if (session.isSessionBot(player)) return true;
+		}
+		return false;
 	}
 
 	/** Invalidates the cached server-list ping when VexBot fake players join or leave. */
@@ -100,12 +147,13 @@ public final class CannonManager {
 		if (!(user.level() instanceof ServerLevel level)) return;
 		MinecraftServer server = level.getServer();
 		if (server == null) return;
-		for (CannonSession session : List.copyOf(SESSIONS.values())) {
-			if (NullItems.matches(consumedStack, NullItems.KIND_TOTEM, session.ownerUuid())) {
-				session.finish(server, "marked control totem activated", server.getTickCount());
-				return;
-			}
+		UUID sessionId = NullItems.sessionId(consumedStack, NullItems.KIND_TOTEM);
+		CannonSession session = sessionId == null ? null : SESSIONS_BY_ID.get(sessionId);
+		if (session == null) return;
+		if (user instanceof ServerPlayer player && !isNullBot(player) && !session.ownerUuid().equals(player.getUUID())) {
+			transferIfHeld(server, player, consumedStack, new java.util.HashSet<>());
 		}
+		session.finish(server, "marked control totem activated", server.getTickCount());
 	}
 
 	public static boolean handleCommanderChat(MinecraftServer server, ServerPlayer sender, String message) {
@@ -169,5 +217,6 @@ public final class CannonManager {
 			session.shutdown();
 		}
 		SESSIONS.clear();
+		SESSIONS_BY_ID.clear();
 	}
 }

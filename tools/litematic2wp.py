@@ -116,9 +116,18 @@ def convert(source: Path, destination: Path, grid: int, max_volume: int, max_non
     sequence = 0
     material_counts: dict[str, int] = {}
     unknown_blocks: dict[str, int] = {}
+    bounds_min: list[int] | None = None
+    bounds_max: list[int] | None = None
 
     for region_name, region in regions.items():
         min_x, min_y, min_z, size_x, size_y, size_z = region_bounds(region)
+        region_min = [min_x, min_y, min_z]
+        region_max = [min_x + size_x - 1, min_y + size_y - 1, min_z + size_z - 1]
+        if bounds_min is None:
+            bounds_min, bounds_max = region_min, region_max
+        else:
+            bounds_min = [min(bounds_min[i], region_min[i]) for i in range(3)]
+            bounds_max = [max(bounds_max[i], region_max[i]) for i in range(3)]
         volume = size_x * size_y * size_z
         total_volume += volume
         if total_volume > max_volume:
@@ -176,6 +185,7 @@ def convert(source: Path, destination: Path, grid: int, max_volume: int, max_non
         "author": metadata.get("Author", ""),
         "display_name": metadata.get("Name", source.stem),
         "size": metadata.get("EnclosingSize", {}),
+        "bounds": {"min": bounds_min, "max": bounds_max},
         "region_count": len(regions),
         "total_volume": total_volume,
         "total_non_air_blocks": total_non_air,

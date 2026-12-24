@@ -89,7 +89,8 @@ public final class CannonSession {
 		private static final double IDLE_WANDER_MAX_HOP = 40.0;
 		private static final long IDLE_BUILD_WINDOW_TICKS = 120L;
 
-		private final UUID ownerUuid;
+		private UUID ownerUuid;
+		private final UUID sessionId = UUID.randomUUID();
 		private String ownerName;
 		private final boolean test;
 		private final boolean notView;
@@ -188,6 +189,25 @@ public final class CannonSession {
 
 	public UUID ownerUuid() {
 		return ownerUuid;
+	}
+
+	public UUID sessionId() {
+		return sessionId;
+	}
+
+	void transferOwner(ServerPlayer nextOwner) {
+		UUID previousOwner = ownerUuid;
+		ownerUuid = nextOwner.getUUID();
+		ownerName = nextOwner.getName().getString();
+		ownerTargetEnabled = false;
+		hostilePlayers.remove(ownerUuid);
+		eliminated.remove(ownerUuid);
+		if (orderTargetUuid != null && orderTargetUuid.equals(previousOwner)) {
+			orderTargetUuid = ownerUuid;
+			orderTarget = ownerName;
+		}
+		lastTargetSyncTick = Long.MIN_VALUE;
+		if (civilizationMode) CivilizationExecutor.transferOwner(previousOwner.toString(), ownerUuid.toString());
 	}
 
 	public String ownerName() {
@@ -1568,7 +1588,7 @@ public final class CannonSession {
 			Map<Bot, List<ServerPlayer>> candidatesByBot = new HashMap<>();
 			for (Bot bot : bots) {
 				ServerPlayer botPlayer = onlineBot(server, bot);
-				if (botPlayer == null || bot.failed || !bot.equipped || bot.personalTask != null || bot.returnToMainTeamPending
+				if (botPlayer == null || bot.failed || !bot.equipped || (bot.personalTask != null && !bot.emergencyCombat) || bot.returnToMainTeamPending
 					|| !bot.deliveryCargo.isEmpty()) {
 					continue;
 				}
@@ -1623,7 +1643,7 @@ public final class CannonSession {
 						if (selected != null) botsByTarget.computeIfAbsent(selected.getUUID(), ignored -> new ArrayList<>()).add(bot);
 					}
 						for (Bot bot : bots) {
-							if (bot.personalTask != null || bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty()) {
+							if ((bot.personalTask != null && !bot.emergencyCombat) || bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty()) {
 								continue;
 						}
 					String oldTarget = botAttackTargets.get(bot.name);
@@ -1903,6 +1923,39 @@ public final class CannonSession {
 			if (task == null || bot.failed || !bot.equipped) continue;
 			ServerPlayer soldier = onlineBot(server, bot);
 			if (soldier == null) continue;
+			boolean threatened = hasNearbyHostileMob(bot, soldier, now);
+			if (threatened) {
+				if (!bot.emergencyCombat) {
+					if (task.order == PersonalOrder.MINE) {
+						stopTeamMine(task.mineTeam);
+						releaseMineBlockClaim(task);
+						stopBotOrders(server, bot, soldier);
+						if (!assignBotTeam(Config.get().team, bot.name)) {
+							NullCannon.LOG.warn("[NULL Cannon] could not yield miner {} to emergency combat; will retry", bot.name);
+							continue;
+						}
+					} else {
+						stopBotOrders(server, bot, soldier);
+					}
+					bot.emergencyCombat = true;
+					bot.idleCombatYield = true;
+					lastTargetSyncTick = Long.MIN_VALUE;
+				}
+				continue;
+			}
+			if (bot.emergencyCombat) {
+				stopBotOrders(server, bot, soldier);
+				if (task.order == PersonalOrder.MINE) {
+					if (!assignBotTeam(task.mineTeam, bot.name)) {
+						NullCannon.LOG.warn("[NULL Cannon] could not resume miner {} in team {}; will retry", bot.name, task.mineTeam);
+						continue;
+					}
+					configureMovementTeam(server, soldier, task.mineTeam);
+				}
+				bot.emergencyCombat = false;
+				bot.idleCombatYield = false;
+				lastTargetSyncTick = Long.MIN_VALUE;
+			}
 			if (task.order == PersonalOrder.MINE) {
 				tickMineTask(server, bot, soldier, task, now);
 			} else if (now >= task.nextUpdateTick) {
@@ -2573,6 +2626,8 @@ public final class CannonSession {
 		ServerPlayer soldier = onlineBot(server, bot);
 		if (soldier != null) stopBotOrders(server, bot, soldier);
 		bot.personalTask = null;
+		bot.emergencyCombat = false;
+		bot.idleCombatYield = false;
 		lastTargetSyncTick = Long.MIN_VALUE;
 		if (notice != null && !bot.returnToMainTeamPending) commanderMessage(server, notice);
 	}
@@ -3230,14 +3285,14 @@ public final class CannonSession {
 
 	private boolean hasMarked(ServerPlayer player, String kind) {
 		Inventory inv = player.getInventory();
-		return inv.contains(stack -> NullItems.matches(stack, kind, ownerUuid));
+		return inv.contains(stack -> NullItems.matchesSession(stack, kind, sessionId));
 	}
 
 	private void consumeRod(ServerPlayer player) {
 		Inventory inv = player.getInventory();
 		for (int i = 0; i < inv.getContainerSize(); i++) {
 			ItemStack stack = inv.getItem(i);
-			if (NullItems.matches(stack, NullItems.KIND_ROD, ownerUuid)) {
+			if (NullItems.matchesSession(stack, NullItems.KIND_ROD, sessionId)) {
 				inv.removeItem(i, 1);
 				return;
 			}
@@ -3400,8 +3455,9 @@ public final class CannonSession {
 			Vec3 idleWanderPreviousTarget;
 			Vec3 idleWanderDirection;
 			boolean idleCombatYield;
-		boolean hostileMobNearby;
-		long hostileMobScanAt;
+			boolean hostileMobNearby;
+			boolean emergencyCombat;
+			long hostileMobScanAt;
 		long idleWanderNextCheckTick;
 		int idleWanderNoProgressTicks;
 

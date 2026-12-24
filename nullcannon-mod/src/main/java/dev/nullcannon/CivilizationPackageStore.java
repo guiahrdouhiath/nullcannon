@@ -94,9 +94,11 @@ public final class CivilizationPackageStore {
 				String name = element.getAsString();
 				if (!name.matches("wp_[0-9]{5}\\.json")) throw new IOException("unsafe package name: " + name);
 				packages.add(name);
-			}
-			int count = json.has("total_non_air_blocks") ? json.get("total_non_air_blocks").getAsInt() : -1;
-			MANIFESTS.put(id, new Manifest(id, json.has("display_name") ? json.get("display_name").getAsString() : id, directory, List.copyOf(packages), count));
+				}
+				int count = json.has("total_non_air_blocks") ? json.get("total_non_air_blocks").getAsInt() : -1;
+				Bounds bounds = readBounds(json);
+				MANIFESTS.put(id, new Manifest(id, json.has("display_name") ? json.get("display_name").getAsString() : id,
+					directory, List.copyOf(packages), count, bounds));
 		} catch (Exception e) {
 			NullCannon.LOG.warn("[NULL Cannon] skipped invalid civilization manifest {}: {}", directory, e.toString());
 		}
@@ -129,10 +131,27 @@ public final class CivilizationPackageStore {
 		return object.get(key).getAsString();
 	}
 
-	public record Manifest(String id, String displayName, Path directory, List<String> packages, int totalNonAirBlocks) {
+	private static Bounds readBounds(JsonObject manifest) throws IOException {
+		if (!manifest.has("bounds")) return null;
+		JsonObject object = manifest.getAsJsonObject("bounds");
+		JsonArray min = requireArray(object, "min");
+		JsonArray max = requireArray(object, "max");
+		if (min.size() != 3 || max.size() != 3) throw new IOException("bounds min/max must each have three coordinates");
+		int[] lower = {min.get(0).getAsInt(), min.get(1).getAsInt(), min.get(2).getAsInt()};
+		int[] upper = {max.get(0).getAsInt(), max.get(1).getAsInt(), max.get(2).getAsInt()};
+		for (int axis = 0; axis < 3; axis++) {
+			if (lower[axis] > upper[axis]) throw new IOException("bounds min exceeds max");
+		}
+		return new Bounds(lower[0], lower[1], lower[2], upper[0], upper[1], upper[2]);
+	}
+
+	public record Manifest(String id, String displayName, Path directory, List<String> packages, int totalNonAirBlocks, Bounds bounds) {
 		public Manifest {
 			packages = Collections.unmodifiableList(new ArrayList<>(packages));
 		}
+	}
+
+	public record Bounds(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
 	}
 
 	public record BlockEntry(int x, int y, int z, String state) {
