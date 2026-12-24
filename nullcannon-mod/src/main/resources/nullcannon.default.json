@@ -81,7 +81,8 @@
       "vexbot team {team} settings placeblocksmoving true",
       "vexbot settings autotarget true",
       "vexbot settings targetplayers true",
-      "vexbot settings targetbots false"
+      "vexbot settings targetbots false",
+      "vexbot settings leavewhenempty off"
     ],
     "setupTest": [
       "vexbot team create {team}",

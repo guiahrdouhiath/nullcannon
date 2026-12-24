@@ -80,7 +80,7 @@ NULL never targets or retaliates against creative-mode players, including throug
 
 Idle patrol checks that a waypoint is dry and that the sampled ground corridor beyond its starting point does not cross water or lava. If a bot is already in liquid, it may attempt to leave from that starting cell, but subsequent samples must be dry. If no dry route is found, NULL cancels the stale idle `goto` and retries later instead of choosing a wet waypoint. The periodic scaffold window may help around ordinary terrain, but this is not a guarantee that a bot can bridge every body of water; unsafe routes are skipped.
 
-After a target dies or the owner disconnects, the soldiers remain in the world; session and test timeouts are disabled by default. The army leaves through `/nullcannon stop`, loss of the control totem, or `null "thanks"` / `нулл «спасибо»`; bot departure and dismissal notices go only to the session owner, not global chat. When VexBot fake players join or leave, NULL Cannon invalidates the cached server status so the vanilla multiplayer server-list player count refreshes and includes them.
+After a target dies or the owner disconnects, the soldiers remain in the world; session and test timeouts are disabled by default. Each active NULL session runs `vexbot settings leavewhenempty off`, so VexBot does not kick all soldiers after 30 seconds without a human player. The bots remain VexBot fake players (`ServerPlayer` entities): the multiplayer server-list count includes them, but this does not turn them into authenticated Mojang/Microsoft accounts or human players for third-party host/accounting systems. The army leaves through `/nullcannon stop`, loss of the control totem, or `null "thanks"` / `нулл «спасибо»`; bot departure and dismissal notices go only to the session owner, not global chat. When VexBot fake players join or leave, NULL Cannon invalidates the cached server status so the vanilla multiplayer server-list player count refreshes and includes them.
 
 ### Addressed soldier requests (`/nullsay`)
 
@@ -92,9 +92,9 @@ No chat command is needed. During an active session the mod captures fresh drops
 
 ### Installation
 
-1. Download `nullcannon-2.0.22.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
+1. Download `nullcannon-2.0.23.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
 2. The server needs Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 and VexBot 3.3.35+mc26.3 or newer in `mods/` as well (3.3.59+mc26.3 is the current reviewed release).
-3. Set `pause-when-empty-seconds=0` in `server.properties` (a paused server never places bots).
+3. Set `pause-when-empty-seconds=0` in `server.properties` (a paused server never places bots). NULL Cannon also turns VexBot `leavewhenempty` off when it starts a session; this keeps the fake players connected but does not convert them to real authenticated accounts.
 4. Start the server once. `config/nullcannon.json` is created next to the other mods' configs; edit it, then `/nullcannon reload`.
 5. OP the operator (`op <name>`). If `config/nullcannon.json` already exists, set `ringRadius` to `35.0` and optionally `pearlLaunchSpeed` to `1.15`; new installations receive these values automatically. For large modpacks, set `gameplay.command-suggestions: false` in `config/Geyser-Fabric/config.yml` and restart the server; this prevents Bedrock command-tree packets from exceeding the client's limits.
 

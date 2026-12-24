@@ -296,6 +296,14 @@ public final class Config {
 						merged.addProperty("_targetBotsFriendlyFireMigrated", true);
 							NullCannon.LOG.info("[NULL Cannon] migrated VexBot targetbots to false to prevent soldiers targeting one another");
 						}
+						if (!merged.has("_vexbotKeepBotsWhenEmptyMigrated")) {
+							JsonObject mergedCommands = merged.getAsJsonObject("commands");
+							if (mergedCommands != null) {
+								appendMissingEntries(mergedCommands, "setup", "vexbot settings leavewhenempty off");
+							}
+							merged.addProperty("_vexbotKeepBotsWhenEmptyMigrated", true);
+							NullCannon.LOG.info("[NULL Cannon] migrated VexBot to keep NULL fake players connected while no human players are online");
+						}
 						if (!merged.has("_teamPlayerTargetingRestrictedMigrated")) {
 							JsonObject mergedCommands = merged.getAsJsonObject("commands");
 							if (mergedCommands != null) {
