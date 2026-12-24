@@ -185,7 +185,7 @@ public final class NullCannon implements ModInitializer {
 	}
 
 	private static int listCivilizations(CommandSourceStack source) {
-		List<CivilizationPackageStore.Manifest> manifests = CivilizationPackageStore.manifests();
+		List<CivilizationPackageStore.Manifest> manifests = CivilizationPackageStore.civilizationManifests();
 		if (manifests.isEmpty()) {
 			source.sendSuccess(() -> Component.literal("[NULL Cannon] No validated civilization manifests loaded."), false);
 			return 0;
@@ -202,7 +202,7 @@ public final class NullCannon implements ModInitializer {
 			source.sendFailure(Component.literal("Only an online player can start a civilization build."));
 			return 0;
 		}
-		if (CivilizationPackageStore.manifest(id) == null) {
+		if (CivilizationPackageStore.civilizationManifest(id) == null) {
 			source.sendFailure(Component.literal("Unknown or invalid civilization manifest: " + id));
 			return 0;
 		}

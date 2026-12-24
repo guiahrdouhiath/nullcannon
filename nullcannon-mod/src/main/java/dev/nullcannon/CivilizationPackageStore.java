@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,6 +26,9 @@ import net.fabricmc.loader.api.FabricLoader;
 public final class CivilizationPackageStore {
 	private static final int MAX_MANIFEST_BYTES = 4 * 1024 * 1024;
 	private static final int MAX_PACKAGE_BYTES = 64 * 1024 * 1024;
+	public static final String DEFAULT_HOUSE_ID = "default_house";
+	private static final String DEFAULT_HOUSE_RESOURCE = "/data/nullcannon/civilizations/default_house/";
+	private static final List<String> DEFAULT_HOUSE_FILES = List.of("manifest.json", "wp_00000.json");
 	private static final Map<String, Manifest> MANIFESTS = new LinkedHashMap<>();
 	private static Path root;
 
@@ -34,9 +38,12 @@ public final class CivilizationPackageStore {
 	public static synchronized void reload() {
 		root = FabricLoader.getInstance().getConfigDir().resolve("nullcannon").resolve("civilizations");
 		MANIFESTS.clear();
-		if (!Files.isDirectory(root)) {
-			NullCannon.LOG.info("[NULL Cannon] no runtime civilization directory at {}", root);
-			return;
+		try {
+			Files.createDirectories(root);
+			installDefaultHouse();
+		}
+		catch (IOException e) {
+			NullCannon.LOG.warn("[NULL Cannon] could not initialize runtime structure directory {}: {}", root, e.toString());
 		}
 		try (var stream = Files.list(root)) {
 			stream.filter(Files::isDirectory).sorted().forEach(CivilizationPackageStore::loadManifestSafely);
@@ -46,12 +53,34 @@ public final class CivilizationPackageStore {
 		NullCannon.LOG.info("[NULL Cannon] loaded {} civilization manifest(s)", MANIFESTS.size());
 	}
 
+	private static void installDefaultHouse() throws IOException {
+		Path directory = root.resolve(DEFAULT_HOUSE_ID);
+		if (Files.isRegularFile(directory.resolve("manifest.json"))) return;
+		Files.createDirectories(directory);
+		for (String fileName : DEFAULT_HOUSE_FILES) {
+			Path destination = directory.resolve(fileName);
+			if (Files.exists(destination)) continue;
+			try (InputStream input = CivilizationPackageStore.class.getResourceAsStream(DEFAULT_HOUSE_RESOURCE + fileName)) {
+				if (input == null) throw new IOException("missing bundled house resource " + fileName);
+				Files.copy(input, destination);
+			}
+		}
+	}
+
 	public static synchronized List<Manifest> manifests() {
 		return List.copyOf(MANIFESTS.values());
 	}
 
+	public static synchronized List<Manifest> civilizationManifests() {
+		return MANIFESTS.values().stream().filter(manifest -> !DEFAULT_HOUSE_ID.equals(manifest.id())).toList();
+	}
+
 	public static synchronized Manifest manifest(String id) {
 		return MANIFESTS.get(id);
+	}
+
+	public static synchronized Manifest civilizationManifest(String id) {
+		return DEFAULT_HOUSE_ID.equals(id) ? null : MANIFESTS.get(id);
 	}
 
 	/** Reads exactly one package and validates its bounded sparse shape. */
@@ -94,11 +123,11 @@ public final class CivilizationPackageStore {
 				String name = element.getAsString();
 				if (!name.matches("wp_[0-9]{5}\\.json")) throw new IOException("unsafe package name: " + name);
 				packages.add(name);
-				}
-				int count = json.has("total_non_air_blocks") ? json.get("total_non_air_blocks").getAsInt() : -1;
-				Bounds bounds = readBounds(json);
-				MANIFESTS.put(id, new Manifest(id, json.has("display_name") ? json.get("display_name").getAsString() : id,
-					directory, List.copyOf(packages), count, bounds));
+			}
+			int count = json.has("total_non_air_blocks") ? json.get("total_non_air_blocks").getAsInt() : -1;
+			Bounds bounds = readBounds(json);
+			MANIFESTS.put(id, new Manifest(id, json.has("display_name") ? json.get("display_name").getAsString() : id,
+				directory, List.copyOf(packages), count, bounds));
 		} catch (Exception e) {
 			NullCannon.LOG.warn("[NULL Cannon] skipped invalid civilization manifest {}: {}", directory, e.toString());
 		}

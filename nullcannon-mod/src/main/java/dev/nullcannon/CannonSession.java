@@ -207,7 +207,7 @@ public final class CannonSession {
 			orderTarget = ownerName;
 		}
 		lastTargetSyncTick = Long.MIN_VALUE;
-		if (civilizationMode) CivilizationExecutor.transferOwner(previousOwner.toString(), ownerUuid.toString());
+		CivilizationExecutor.transferOwner(previousOwner.toString(), ownerUuid.toString());
 	}
 
 	public String ownerName() {
@@ -862,9 +862,9 @@ public final class CannonSession {
 		return true;
 	}
 
-	public boolean handleCommanderCommand(MinecraftServer server, String raw) {
-		java.util.List<String> tokens = CommanderChat.tokenize(stripQuotes(raw.strip()));
-		if (tokens.isEmpty()) return false;
+		public boolean handleCommanderCommand(MinecraftServer server, String raw) {
+			java.util.List<String> tokens = CommanderChat.tokenize(stripQuotes(raw.strip()));
+			if (tokens.isEmpty()) return false;
 			String verb = tokens.get(0).toLowerCase(java.util.Locale.ROOT);
 			String joined = CommanderChat.joinLower(tokens, 0);
 
@@ -878,47 +878,83 @@ public final class CannonSession {
 				return true;
 			}
 
-				if (civilizationMode && (joined.equals("нулл здесь строим цивилизацию")
-					|| joined.equals("здесь строим цивилизацию")
-					|| joined.equals("null here we build a civilization")
-					|| joined.equals("here we build a civilization")
-					|| joined.equals("нулл постройте цивилизацию здесь с креативом")
-					|| joined.equals("постройте цивилизацию здесь с креативом")
-					|| joined.equals("null build a civilization here in creative")
-					|| joined.equals("build a civilization here in creative"))) {
+			if (joined.equals("нулл здесь строим дом") || joined.equals("здесь строим дом")
+				|| joined.equals("null here we build a house") || joined.equals("here we build a house")
+				|| joined.equals("null build house") || joined.equals("build house")
+				|| joined.equals("null build a house here") || joined.equals("build a house here")
+				|| joined.equals("постройте дом здесь")) {
+				if (phase != Phase.ACTIVE) {
+					commanderMessage(server, "Сначала дождитесь полной высадки и экипировки NULL.");
+					return true;
+				}
+				if (CivilizationExecutor.isActive(ownerUuid.toString())) {
+					CivilizationExecutor.setBuilders(ownerUuid.toString(), runtimeBuilderNames(server));
+					order = Order.HOLD;
+					commanderMessage(server, "У этой армии уже есть активное строительство; новое задание не запускаю.");
+					return true;
+				}
+				ServerPlayer commander = owner(server);
+				CivilizationPackageStore.Manifest house = CivilizationPackageStore.manifest(CivilizationPackageStore.DEFAULT_HOUSE_ID);
+				List<String> builders = runtimeBuilderNames(server);
+				if (commander == null || !(commander.level() instanceof ServerLevel level) || house == null || house.packages().isEmpty()) {
+					commanderMessage(server, "Дом пока недоступен: нет проверенной встроенной схемы или загруженного лидера.");
+					return true;
+				}
+				if (builders.isEmpty()) {
+					commanderMessage(server, "Пока нет экипированных NULL-строителей; дождитесь их входа и повторите приказ.");
+					return true;
+				}
+				BlockPos origin = commander.blockPosition();
+				if (CivilizationExecutor.start(ownerUuid.toString(), level, origin, house.id(), false, builders)) {
+					order = Order.HOLD;
+					commanderMessage(server, "Приказ принят: " + builders.size() + " NULL строят компактный дом от вашей текущей позиции. Перед лидером оставьте свободный участок примерно 11×9 блоков.");
+				} else {
+					commanderMessage(server, "Дом не запущен: проверьте, что у армии нет другой стройки и доступны NULL-строители.");
+				}
+				return true;
+			}
+
+			if (civilizationMode && (joined.equals("нулл здесь строим цивилизацию")
+				|| joined.equals("здесь строим цивилизацию")
+				|| joined.equals("null here we build a civilization")
+				|| joined.equals("here we build a civilization")
+				|| joined.equals("нулл постройте цивилизацию здесь с креативом")
+				|| joined.equals("постройте цивилизацию здесь с креативом")
+				|| joined.equals("null build a civilization here in creative")
+				|| joined.equals("build a civilization here in creative"))) {
 				if (phase != Phase.ACTIVE) {
 					commanderMessage(server, "Сначала дождитесь полной высадки NULL.");
 					return true;
 				}
 				boolean creativeBuild = joined.endsWith("с креативом") || joined.endsWith("in creative");
-						int creativeBuilders = creativeBuild ? setCivilizationBuildersCreative(server) : 0;
-					List<CivilizationPackageStore.Manifest> manifests = CivilizationPackageStore.manifests();
-					ServerPlayer commander = owner(server);
-						if (CivilizationExecutor.isActive(ownerUuid.toString())) {
-							CivilizationExecutor.setBuilders(ownerUuid.toString(), runtimeBuilderNames(server));
-										order = Order.HOLD;
-							commanderMessage(server, creativeBuild
-								? "Runtime executor уже активен; NULL продолжают физически строить."
-								: "Runtime executor уже активен; NULL продолжают строительство.");
-						return true;
-					}
-					if (commander != null && commander.level() instanceof ServerLevel level && civilizationAnchor != null && !manifests.isEmpty()) {
-						CivilizationPackageStore.Manifest manifest = manifests.get(0);
-							boolean started = CivilizationExecutor.start(ownerUuid.toString(), level, BlockPos.containing(civilizationAnchor), manifest.id(), creativeBuild, runtimeBuilderNames(server));
-						if (started) {
-										order = Order.HOLD;
-							commanderMessage(server, creativeBuild
-								? "Приказ принят: " + creativeBuilders + " NULL физически строят " + manifest.displayName() + "."
-								: "Приказ принят: NULL начинают строить " + manifest.displayName() + " из sparse work packages. Пакеты устанавливаются постепенно, чанки и существующие блоки защищены.");
-							return true;
-						}
-					}
+				int creativeBuilders = creativeBuild ? setCivilizationBuildersCreative(server) : 0;
+				List<CivilizationPackageStore.Manifest> manifests = CivilizationPackageStore.civilizationManifests();
+				ServerPlayer commander = owner(server);
+				if (CivilizationExecutor.isActive(ownerUuid.toString())) {
+					CivilizationExecutor.setBuilders(ownerUuid.toString(), runtimeBuilderNames(server));
 					order = Order.HOLD;
-					commanderMessage(server, manifests.isEmpty()
-						? "Строительство не запущено: нет проверенной runtime-схемы. Старый прямой шаблонный fallback отключён; загрузите manifest, чтобы NULL строили через пакеты."
-						: "Строительство не запущено: runtime executor не смог назначить NULL-строителей; повторите приказ после проверки активных строителей.");
+					commanderMessage(server, creativeBuild
+						? "Runtime executor уже активен; NULL продолжают физически строить."
+						: "Runtime executor уже активен; NULL продолжают строительство.");
 					return true;
 				}
+				if (commander != null && commander.level() instanceof ServerLevel level && civilizationAnchor != null && !manifests.isEmpty()) {
+					CivilizationPackageStore.Manifest manifest = manifests.get(0);
+					boolean started = CivilizationExecutor.start(ownerUuid.toString(), level, BlockPos.containing(civilizationAnchor), manifest.id(), creativeBuild, runtimeBuilderNames(server));
+					if (started) {
+						order = Order.HOLD;
+						commanderMessage(server, creativeBuild
+							? "Приказ принят: " + creativeBuilders + " NULL физически строят " + manifest.displayName() + "."
+							: "Приказ принят: NULL начинают строить " + manifest.displayName() + " из sparse work packages. Пакеты устанавливаются постепенно, чанки и существующие блоки защищены.");
+						return true;
+					}
+				}
+				order = Order.HOLD;
+				commanderMessage(server, manifests.isEmpty()
+					? "Строительство не запущено: нет проверенной runtime-схемы. Старый прямой шаблонный fallback отключён; загрузите manifest, чтобы NULL строили через пакеты."
+					: "Строительство не запущено: runtime executor не смог назначить NULL-строителей; повторите приказ после проверки активных строителей.");
+				return true;
+			}
 
 			if (isOwnerAttackCommand(joined)) {
 			ServerPlayer commander = owner(server);
@@ -3117,9 +3153,7 @@ public final class CannonSession {
 			if (phase == Phase.FINISHING || phase == Phase.DONE) {
 				return;
 			}
-			if (civilizationMode) {
-				CivilizationExecutor.cancel(ownerUuid.toString());
-			}
+		CivilizationExecutor.cancel(ownerUuid.toString());
 			if (phase == Phase.ARMED) {
 			cancelArmed(server, reason);
 			return;

@@ -41,6 +41,16 @@ unzip -p civilizations.zip 'Antagg Castle-from-abfielder.litematic' > /tmp/antag
 python3 tools/litematic2wp.py /tmp/antagg.litematic /tmp/antagg-wp
 ```
 
+## Встроенный компактный дом
+
+`generate_default_house.py` пересобирает фиксированный стартовый blueprint и его `manifest.json`/`wp_00000.json` в `nullcannon-mod/src/main/resources/data/nullcannon/civilizations/default_house`:
+
+```bash
+python3 tools/generate_default_house.py
+```
+
+Это отдельная авторская схема 11×5×9 из 304 полноразмерных блоков с открытым входом. Она использует только простые ванильные состояния, которые текущие NULL-строители могут ставить обычным взаимодействием. Она не конвертирует ни старый `house.nbt`, ни приложенный пользователем Capital NULL. При первом старте сервер копирует встроенные файлы в `config/nullcannon/civilizations/default_house`, не перезаписывая уже существующую конфигурацию.
+
 ## Валидатор профилей земли в sparse-пакетах
 
 `civilization_manifest_validator.py` — отдельный офлайн-инструмент для проверки `manifest.json` и перечисленных им `wp_*.json`, поиска предполагаемых строительных footprint-ов и формирования точного плана возможных удалений природных блоков ниже почвенной подушки. Он не обращается к Minecraft, не изменяет мир и не является планировщиком рельефа или частью runtime executor-а.

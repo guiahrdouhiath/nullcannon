@@ -1,0 +1,27 @@
+{
+  "id": "default_house",
+  "display_name": "Built-in starter house",
+  "source": "NULL Cannon compact starter-house blueprint",
+  "license": "MIT",
+  "size": [
+    11,
+    5,
+    9
+  ],
+  "bounds": {
+    "min": [
+      0,
+      0,
+      0
+    ],
+    "max": [
+      10,
+      4,
+      8
+    ]
+  },
+  "total_non_air_blocks": 304,
+  "packages": [
+    "wp_00000.json"
+  ]
+}
