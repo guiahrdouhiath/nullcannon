@@ -3,7 +3,7 @@
     "NULL Cannon config. This file is copied to config/nullcannon.json on first start.",
     "VexBot command templates live in commands. Missing keys are merged into existing configurations.",
     "sessionTimeoutTicks and testAutoFinishTicks use 0 for no timeout; abortIfOwnerOffline defaults to false.",
-    "VexBot commands were checked against vexbot-3.3.29+mc26.3; TeamMine is invoked through its public API.",
+    "Supports VexBot 3.3.35+mc26.3 or newer; the TeamMine API signature and selected class references were statically checked against vexbot-3.3.59+mc26.3. Live-server validation remains pending.",
     "See README.md for /nullsay syntax, roles, supported mining items, and limitations."
   ],
   "team": "nullcannon",
@@ -142,8 +142,7 @@
       "item replace entity {name} inventory.12 with minecraft:firework_rocket 64",
       "item replace entity {name} inventory.13 with minecraft:firework_rocket 64",
       "item replace entity {name} inventory.14 with minecraft:netherite_spear[minecraft:enchantments={\"minecraft:lunge\":5,\"minecraft:sharpness\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
-      "item replace entity {name} inventory.15 with minecraft:elytra[minecraft:enchantments={\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
-      "vexbot difficulty player {name} knob elytramace 5"
+      "item replace entity {name} inventory.15 with minecraft:elytra[minecraft:enchantments={\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1"
     ],
     "commanderEquip": [
       "item replace entity {name} weapon.mainhand with minecraft:mace[minecraft:enchantments={\"minecraft:density\":5,\"minecraft:wind_burst\":3,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
@@ -167,9 +166,7 @@
       "item replace entity {name} inventory.16 with minecraft:firework_rocket 64",
       "item replace entity {name} inventory.17 with minecraft:netherite_spear[minecraft:enchantments={\"minecraft:lunge\":5,\"minecraft:sharpness\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1"
     ],
-    "commanderSetup": [
-      "vexbot difficulty player {name} knob elytramace 5"
-    ],
+    "commanderSetup": [],
     "effects": [
       "effect give {name} minecraft:strength 3600 2 true",
       "effect give {name} minecraft:resistance 3600 1 true",

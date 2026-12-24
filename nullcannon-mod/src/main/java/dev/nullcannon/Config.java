@@ -80,7 +80,7 @@ public final class Config {
 		public String spawn = "execute in {dim} run vexbot spawn {name} {x} {y} {z}";
 		public String teamAddBot = "vexbot team create {team} addbot {name}";
 		public String teamPlayStyle = "vexbot teamplaystyle {team} aggressive";
-		// VexBot 3.3.29 Brigadier tree: attack <botName> <playerName>, attack stop <botName>.
+		// Attack syntax was verified on VexBot 3.3.29; current-version live validation is pending.
 		public String attack = "vexbot attack {name} {target}";
 		public String stopAttack = "vexbot attack stop {name}";
 		public String teamTargetMobs = "vexbot team {team} settings targetmobs {value}";
@@ -197,7 +197,6 @@ public final class Config {
 								appendMissingEntries(mergedCommands, "colonelEquip",
 									"item replace entity {name} weapon.mainhand with minecraft:netherite_spear[minecraft:enchantments={\"minecraft:lunge\":5,\"minecraft:sharpness\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}] 1",
 									"item replace entity {name} inventory.12 with minecraft:netherite_sword 1");
-								appendMissingEntries(mergedCommands, "commanderSetup", "vexbot difficulty player {name} knob elytramace 5");
 								}
 								merged.addProperty("_roleEquipmentMigrated", true);
 							}
@@ -354,13 +353,8 @@ public final class Config {
 								NullCannon.LOG.info("[NULL Cannon] separated Colonel flyer equipment into superColonelEquip");
 							}
 							if (!merged.has("_superFlyerElytraMaceMigrated") && commands != null) {
-								JsonArray flyers = commands.has("superFlyerEquip") && commands.get("superFlyerEquip").isJsonArray()
-									? commands.getAsJsonArray("superFlyerEquip") : new JsonArray();
-								String elytraMace = "vexbot difficulty player {name} knob elytramace 5";
-								if (!containsString(flyers, elytraMace)) flyers.add(elytraMace);
-								commands.add("superFlyerEquip", flyers);
 									merged.addProperty("_superFlyerElytraMaceMigrated", true);
-									NullCannon.LOG.info("[NULL Cannon] enabled VexBot elytramace for super flyers");
+									NullCannon.LOG.info("[NULL Cannon] retired unsupported per-bot elytramace difficulty template");
 								}
 								if (!merged.has("_superArtilleryBowOnlyMigrated") && commands != null) {
 									if (commands.has("superArtilleryEquip") && commands.get("superArtilleryEquip").isJsonArray()) {
@@ -388,17 +382,22 @@ public final class Config {
 					if (!merged.has("_superFlyerElytraMaceOrderMigrated") && commands != null) {
 									JsonArray flyers = commands.has("superFlyerEquip") && commands.get("superFlyerEquip").isJsonArray()
 										? commands.getAsJsonArray("superFlyerEquip") : new JsonArray();
-									String elytraMace = "vexbot difficulty player {name} knob elytramace 5";
-									for (int i = flyers.size() - 1; i >= 0; i--) {
-										if (flyers.get(i).isJsonPrimitive() && elytraMace.equals(flyers.get(i).getAsString())) {
-											flyers.remove(i);
+										for (int i = flyers.size() - 1; i >= 0; i--) {
+											if (flyers.get(i).isJsonPrimitive() && flyers.get(i).getAsString().equals("vexbot difficulty player {name} knob elytramace 5")) {
+												flyers.remove(i);
+											}
 										}
+											commands.add("superFlyerEquip", flyers);
+											merged.addProperty("_superFlyerElytraMaceOrderMigrated", true);
+											NullCannon.LOG.info("[NULL Cannon] removed unsupported per-bot elytramace difficulty template");
 									}
-									flyers.add(elytraMace);
-										commands.add("superFlyerEquip", flyers);
-										merged.addProperty("_superFlyerElytraMaceOrderMigrated", true);
-										NullCannon.LOG.info("[NULL Cannon] moved flyer elytramace setup after the complete flyer kit");
-									}
+								if (!merged.has("_invalidElytramaceKnobRemovedMigrated") && commands != null) {
+									String unsupportedElytraMace = "vexbot difficulty player {name} knob elytramace 5";
+									boolean removed = removeStringCommand(commands, "commanderSetup", unsupportedElytraMace);
+									removed |= removeStringCommand(commands, "superFlyerEquip", unsupportedElytraMace);
+									merged.addProperty("_invalidElytramaceKnobRemovedMigrated", true);
+									if (removed) NullCannon.LOG.warn("[NULL Cannon] removed unsupported VexBot elytramace difficulty command from existing config; team useelytramace remains enabled");
+								}
 								if (!merged.has("_soldierBannerShieldMigrated") && commands != null) {
 									JsonElement equipValue = commands.get("equip");
 									JsonArray equip = equipValue != null && equipValue.isJsonArray() ? equipValue.getAsJsonArray() : new JsonArray();
@@ -550,6 +549,21 @@ public final class Config {
 					array.add(entry);
 				}
 			}
+		}
+
+		private static boolean removeStringCommand(JsonObject commands, String key, String command) {
+			JsonElement current = commands.get(key);
+			if (current == null || !current.isJsonArray()) return false;
+			JsonArray array = current.getAsJsonArray();
+			boolean removed = false;
+			for (int i = array.size() - 1; i >= 0; i--) {
+				JsonElement value = array.get(i);
+				if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && command.equals(value.getAsString())) {
+					array.remove(i);
+					removed = true;
+				}
+			}
+			return removed;
 		}
 
 		private static boolean containsString(JsonArray array, String value) {

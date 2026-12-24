@@ -82,8 +82,6 @@ public final class CannonSession {
 	private static final int MINE_JOB_HORIZONTAL_RADIUS = 12;
 	private static final int MINE_JOB_VERTICAL_RADIUS = 8;
 	private static final int DEATH_LOOT_TTL_TICKS = 6000;
-	private static final double PVP_SHIELD_RANGE_SQR = 36.0;
-	private static final double PVP_SHIELD_FACING_DOT = 0.35;
 		private static final int MAX_DEATH_LOOT_RECORDS = 32;
 		private static final int IDLE_WANDER_CHECK_TICKS = 10;
 		private static final double IDLE_WANDER_RADIUS = 64.0;
@@ -1609,14 +1607,7 @@ public final class CannonSession {
 				? assignBalancedHuntTargets(candidatesByBot)
 				: assignNearestTargets(server, candidatesByBot);
 			syncMainTeamBuildMovement(server, commandSource, desiredByBot, now);
-			for (Bot bot : bots) {
-				ServerPlayer botPlayer = onlineBot(server, bot);
-				if (botPlayer == null) continue;
-				ServerPlayer selectedTarget = desiredByBot.get(bot.name);
-				maintainPvPShield(botPlayer, selectedTarget,
-					selectedTarget != null && attacksTarget(selectedTarget));
-			}
-						Map<UUID, List<Bot>> botsByTarget = new HashMap<>();
+					Map<UUID, List<Bot>> botsByTarget = new HashMap<>();
 					for (Bot bot : bots) {
 						ServerPlayer selected = desiredByBot.get(bot.name);
 						if (selected != null) botsByTarget.computeIfAbsent(selected.getUUID(), ignored -> new ArrayList<>()).add(bot);
@@ -1752,20 +1743,6 @@ public final class CannonSession {
 				}
 				}
 			}
-
-		private void maintainPvPShield(ServerPlayer bot, ServerPlayer target, boolean hasPvpTarget) {
-			boolean shouldBlock = hasPvpTarget && target != null && target.level() == bot.level()
-				&& bot.getOffhandItem().is(Items.SHIELD) && bot.distanceToSqr(target) <= PVP_SHIELD_RANGE_SQR
-				&& target.getLookAngle().dot(bot.getEyePosition().subtract(target.getEyePosition()).normalize()) >= PVP_SHIELD_FACING_DOT;
-			if (shouldBlock) {
-				if (!bot.isUsingItem() || !bot.getUseItem().is(Items.SHIELD)) {
-					bot.stopUsingItem();
-					bot.startUsingItem(InteractionHand.OFF_HAND);
-				}
-			} else if (bot.isUsingItem() && bot.getUseItem().is(Items.SHIELD)) {
-				bot.stopUsingItem();
-			}
-		}
 
 		private void syncMainTeamBuildMovement(MinecraftServer server, ServerPlayer commandSource,
 			Map<String, ServerPlayer> desiredByBot, long now) {
