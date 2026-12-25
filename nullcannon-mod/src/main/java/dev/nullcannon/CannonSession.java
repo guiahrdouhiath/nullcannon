@@ -15,6 +15,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BiPredicate;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.particles.ParticleTypes;
@@ -111,6 +112,8 @@ public final class CannonSession {
 
 	// SPAWNING / ACTIVE
 	private final List<Bot> bots = new ArrayList<>();
+	private final ArrayDeque<PortalOrder> portalQueue = new ArrayDeque<>();
+	private final Set<UUID> portalTargetsOrdered = new HashSet<>();
 	private final Set<MineBlockKey> claimedMineBlocks = new HashSet<>();
 	private final Map<UUID, DeathLootRecord> deathLootByPlayer = new HashMap<>();
 	private long lastDeathLootDeliveryTick = Long.MIN_VALUE;
@@ -258,7 +261,8 @@ public final class CannonSession {
 					case SPAWNING, ACTIVE -> {
 						tickPearls();
 						tickBots(server, now);
-							tickPersonalTasks(server, now);
+						if (phase == Phase.ACTIVE) tickPortalQueue(server, now);
+						tickPersonalTasks(server, now);
 							tickTargeting(server, now);
 							tickDestroyEveryone(server);
 							tickFoodForaging(server, now);
@@ -862,11 +866,162 @@ public final class CannonSession {
 		return true;
 	}
 
+		private void orderPortals(MinecraftServer server, String requestedTarget) {
+			if (phase != Phase.ACTIVE) {
+				commanderMessage(server, "Сначала дождитесь полной высадки и экипировки NULL.");
+				return;
+			}
+			if (server.getCommands().getDispatcher().getRoot().getChild("portal") == null) {
+				commanderMessage(server, "Null Portals не установлен: сервер не зарегистрировал команду /portal.");
+				return;
+			}
+			ServerPlayer target = findOnlinePlayer(server, requestedTarget);
+			if (target == null || !target.isAlive() || target.isSpectator() || isSessionBot(target)) {
+				commanderMessage(server, "Игрок-цель «" + requestedTarget + "» не в сети, не жив или не может быть целью.");
+				return;
+			}
+			if (portalTargetsOrdered.contains(target.getUUID())) {
+				commanderMessage(server, "Для «" + target.getName().getString() + "» портал-пара уже заказывалась в этой сессии; повтор не создаю, чтобы не плодить постоянные порталы.");
+				return;
+			}
+			List<Bot> available = bots.stream()
+				.filter(bot -> !bot.failed && bot.joined && bot.equipped && onlineBot(server, bot) != null)
+				.toList();
+			if (available.isEmpty()) {
+				commanderMessage(server, "Нет экипированных NULL в сети; приказ порталов не поставлен в очередь.");
+				return;
+			}
+			PortalBatch batch = new PortalBatch(target.getUUID(), target.getName().getString(), available.size());
+			portalTargetsOrdered.add(target.getUUID());
+			for (int i = 0; i < available.size(); i++) {
+				portalQueue.addLast(new PortalOrder(available.get(i), batch, i));
+			}
+			commanderMessage(server, "Приказ принят: " + available.size() + " NULL по очереди создадут отдельные порталы к «"
+				+ target.getName().getString() + "». Их сторона цели — в свободном воздухе на Y≈80 и в пределах 5–64 блоков; бой имеет приоритет.");
+		}
+
+		private void tickPortalQueue(MinecraftServer server, long now) {
+			if (portalQueue.isEmpty()) return;
+			PortalOrder task = portalQueue.removeFirst();
+			ServerPlayer target = server.getPlayerList().getPlayer(task.batch.targetUuid);
+			ServerPlayer soldier = onlineBot(server, task.bot);
+			if (target == null || !target.isAlive() || soldier == null || task.bot.failed) {
+				completePortalOrder(server, task, false);
+				return;
+			}
+			if (task.bot.emergencyCombat || botAttackTargets.containsKey(task.bot.name)
+				|| hasNearbyHostileMob(task.bot, soldier, now)) {
+				// Do not teleport a NULL away from an immediate fight; rotate it behind the queue.
+				portalQueue.addLast(task);
+				return;
+			}
+
+			ServerLevel sourceLevel = (ServerLevel) soldier.level();
+			ServerLevel targetLevel = (ServerLevel) target.level();
+			Direction facing = soldier.getDirection();
+			BlockPos sourceAnchor = soldier.blockPosition().relative(facing, 1).above();
+			PortalTargetLayout.Offset offset = PortalTargetLayout.offset(task.index, task.batch.total);
+			int targetY = 80;
+			BlockPos destination = new BlockPos((int) Math.floor(target.getX()) + offset.x(), targetY,
+				(int) Math.floor(target.getZ()) + offset.z());
+			double dx = destination.getX() + 0.5 - target.getX();
+			double dy = destination.getY() + 0.5 - target.getY();
+			double dz = destination.getZ() + 0.5 - target.getZ();
+			double targetDistance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+			boolean destinationInRange = targetDistance >= 5.0 && targetDistance <= 64.0;
+			boolean targetSiteAvailable = destinationInRange
+				&& portalSiteAtExactAnchor(targetLevel, destination, facing.getOpposite());
+			if (!targetSiteAvailable && destination.getY() != target.blockPosition().getY()) {
+				destination = new BlockPos(destination.getX(), target.blockPosition().getY(), destination.getZ());
+				dx = destination.getX() + 0.5 - target.getX();
+				dy = destination.getY() + 0.5 - target.getY();
+				dz = destination.getZ() + 0.5 - target.getZ();
+				targetDistance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+				destinationInRange = targetDistance >= 5.0 && targetDistance <= 64.0;
+				targetSiteAvailable = destinationInRange
+					&& portalSiteAtExactAnchor(targetLevel, destination, facing.getOpposite());
+			}
+			if (!destinationInRange || !targetSiteAvailable
+				|| !portalSiteAtExactAnchor(sourceLevel, sourceAnchor, facing.getOpposite())) {
+				completePortalOrder(server, task, false);
+				return;
+			}
+
+			Vec3 original = soldier.position();
+			Vec3 temporary = new Vec3(soldier.getX() - facing.getStepX() * 2.0,
+				soldier.getY() + 1.0, soldier.getZ() - facing.getStepZ() * 2.0);
+			Map<String, String> vars = baseVars(Config.get(), ownerName, task.bot.name, sourceLevel, original);
+			String moveBack = "tp {name} " + CommandRunner.coord(original.x) + " " + CommandRunner.coord(original.y)
+				+ " " + CommandRunner.coord(original.z) + " " + CommandRunner.coord(soldier.getYRot())
+				+ " " + CommandRunner.coord(soldier.getXRot());
+			String moveToPortalLineup = "tp {name} " + CommandRunner.coord(temporary.x) + " " + CommandRunner.coord(temporary.y)
+				+ " " + CommandRunner.coord(temporary.z) + " " + CommandRunner.coord(soldier.getYRot())
+				+ " " + CommandRunner.coord(soldier.getXRot());
+			int moved = CommandRunner.run(server, sourceLevel, original, vars, moveToPortalLineup);
+			if (moved <= 0) {
+				completePortalOrder(server, task, false);
+				return;
+			}
+			String open = "execute as {name} at @s run portal open " + destination.getX() + " " + destination.getY()
+				+ " " + destination.getZ() + " " + targetLevel.dimension().identifier();
+			int result;
+			try {
+				result = CommandRunner.run(server, sourceLevel, temporary, vars, open);
+			} finally {
+				int restored = CommandRunner.run(server, sourceLevel, temporary, vars, moveBack);
+				if (restored <= 0) {
+					NullCannon.LOG.error("[NULL Cannon] failed to restore portal source bot {} to its original position", task.bot.name);
+				}
+			}
+			if (result <= 0) {
+				NullCannon.LOG.warn("[NULL Cannon] Null Portals rejected pair for {} -> {} (result {})",
+					task.bot.name, target.getName().getString(), result);
+				completePortalOrder(server, task, false);
+				return;
+			}
+			NullCannon.LOG.info("[NULL Cannon] opened coordinate portal pair for {} -> {} at {} {} {} in {}",
+				task.bot.name, target.getName().getString(), destination.getX(), destination.getY(), destination.getZ(),
+				targetLevel.dimension().identifier());
+			completePortalOrder(server, task, true);
+		}
+
+		private boolean portalSiteAtExactAnchor(ServerLevel level, BlockPos anchor, Direction direction) {
+			try {
+				Class<?> builder = Class.forName("dev.nullportals.PortalBuilder");
+				builder.getMethod("ensureLoaded", ServerLevel.class, BlockPos.class).invoke(null, level, anchor);
+				Object value = builder.getMethod("findSite", ServerLevel.class, BlockPos.class, Direction.class)
+					.invoke(null, level, anchor, direction);
+				if (!(value instanceof java.util.Optional<?> result) || result.isEmpty()) return false;
+				Object portalEnd = result.get();
+				BlockPos found = (BlockPos) portalEnd.getClass().getMethod("anchor").invoke(portalEnd);
+				return anchor.equals(found);
+			} catch (ReflectiveOperationException | LinkageError e) {
+				NullCannon.LOG.warn("[NULL Cannon] could not validate an exact air site with Null Portals: {}", e.toString());
+				return false;
+			}
+		}
+
+		private void completePortalOrder(MinecraftServer server, PortalOrder task, boolean success) {
+			task.batch.finished++;
+			if (success) task.batch.succeeded++;
+			if (task.batch.finished >= task.batch.total) {
+				commanderMessage(server, "Порталы для «" + task.batch.targetName + "» завершены: успешно "
+					+ task.batch.succeeded + " из " + task.batch.total + ". Неудачные пары пропущены — существующие блоки не заменяются.");
+			}
+		}
+
 		public boolean handleCommanderCommand(MinecraftServer server, String raw) {
 			java.util.List<String> tokens = CommanderChat.tokenize(stripQuotes(raw.strip()));
 			if (tokens.isEmpty()) return false;
 			String verb = tokens.get(0).toLowerCase(java.util.Locale.ROOT);
 			String joined = CommanderChat.joinLower(tokens, 0);
+			int portalStart = (verb.equals("нулл") || verb.equals("null")) ? 1 : 0;
+			if (tokens.size() >= portalStart + 3
+				&& (tokens.get(portalStart).equalsIgnoreCase("портал") || tokens.get(portalStart).equalsIgnoreCase("portal"))
+				&& (tokens.get(portalStart + 1).equalsIgnoreCase("к") || tokens.get(portalStart + 1).equalsIgnoreCase("to"))) {
+				orderPortals(server, String.join(" ", tokens.subList(portalStart + 2, tokens.size())));
+				return true;
+			}
 
 			if (joined.equals("нулл заряжай") || joined.equals("null charge")
 				|| joined.equals("заряжай") || joined.equals("charge")) {
@@ -1290,6 +1445,7 @@ public final class CannonSession {
 			"  null guard \"nick\" / нулл охраняйте «ник»",
 			"  null follow \"nick\" / нулл следуйте «ник» - circle while still; civilization mode keeps an expanded circle while moving",
 				"  null ranks <1-" + maxFormationWidth() + "> / нулл шеренга <число> - stable rows behind you; null stop cancels",
+				"  null portal to \"nick\" / нулл портал к «ник» - one linked coordinate portal pair per available NULL",
 					"  null mine/dig/harvest/chop down <item> [amount] / нулл вскопай/накопай/наруби <предмет> [количество] - amount optional",
 				"  null to \"nick\" / нулл к «ник», null from \"nick\" / нулл от «ник»",
 			"  null stop / нулл стоп - stop following and hold position",
@@ -3371,6 +3527,23 @@ public final class CannonSession {
 	}
 
 	// ------------------------------------------------------------------ data
+
+	private static final class PortalBatch {
+		final UUID targetUuid;
+		final String targetName;
+		final int total;
+		int finished;
+		int succeeded;
+
+		PortalBatch(UUID targetUuid, String targetName, int total) {
+			this.targetUuid = targetUuid;
+			this.targetName = targetName;
+			this.total = total;
+		}
+	}
+
+	private record PortalOrder(Bot bot, PortalBatch batch, int index) {
+	}
 
 	private static final class Pearl {
 		final Entity entity;
