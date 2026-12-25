@@ -8,20 +8,22 @@ import org.junit.jupiter.api.Test;
 
 final class PortalRouteTargetTest {
 	@Test
-	void targetsBeyondOwnPortalInsteadOfAnAlreadyReachedAdjacentPoint() {
+	void targetsTheSecondPurplePortalCellAtFloorLevel() {
 		BlockPos sourceAnchor = new BlockPos(100, 70, 200);
 
-		BlockPos target = PortalRouteTarget.beyondSource(sourceAnchor, Direction.EAST);
+		BlockPos target = PortalRouteTarget.portalInterior(sourceAnchor, Direction.EAST);
 
-		assertEquals(new BlockPos(104, 69, 200), target);
+		assertEquals(new BlockPos(100, 69, 201), target);
 	}
 
 	@Test
-	void appliesMovementDirectionForEveryPortalOrientation() {
+	void targetsPurpleInteriorAcrossPortalWidthForEachApproachDirection() {
 		BlockPos sourceAnchor = new BlockPos(-3, 80, 7);
 
-		assertEquals(new BlockPos(-3, 79, 11), PortalRouteTarget.beyondSource(sourceAnchor, Direction.SOUTH));
-		assertEquals(new BlockPos(-7, 79, 7), PortalRouteTarget.beyondSource(sourceAnchor, Direction.WEST));
+		assertEquals(new BlockPos(-2, 79, 7), PortalRouteTarget.portalInterior(sourceAnchor, Direction.SOUTH));
+		assertEquals(new BlockPos(-3, 79, 8), PortalRouteTarget.portalInterior(sourceAnchor, Direction.WEST));
+		assertEquals(new BlockPos(-2, 79, 7), PortalRouteTarget.portalInterior(sourceAnchor, Direction.NORTH));
+		assertEquals(new BlockPos(-3, 79, 8), PortalRouteTarget.portalInterior(sourceAnchor, Direction.EAST));
 	}
 
 	@Test

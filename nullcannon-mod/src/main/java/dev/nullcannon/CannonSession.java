@@ -1139,7 +1139,7 @@ public final class CannonSession {
 				destination.getX(), destination.getY(), destination.getZ(),
 				targetLevel.dimension().identifier());
 			Map<String, String> gotoVars = baseVars(Config.get(), ownerName, task.bot.name, sourceLevel, soldier.position());
-			BlockPos routeTarget = PortalRouteTarget.beyondSource(sourceAnchor, facing);
+			BlockPos routeTarget = PortalRouteTarget.portalInterior(sourceAnchor, facing);
 			gotoVars.put("x", Integer.toString(routeTarget.getX()));
 			gotoVars.put("y", Integer.toString(routeTarget.getY()));
 			gotoVars.put("z", Integer.toString(routeTarget.getZ()));
