@@ -17,6 +17,17 @@ final class PortalRouteTargetTest {
 	}
 
 	@Test
+	void lineupIsThreeBlocksBeforeTheSamePortalCellAtTheSameHeight() {
+		BlockPos sourceAnchor = new BlockPos(100, 70, 200);
+
+		assertEquals(new Vec3(97.5, 70.0, 201.5), PortalRouteTarget.portalLineup(sourceAnchor, Direction.EAST));
+		assertEquals(new Vec3(103.5, 70.0, 201.5), PortalRouteTarget.portalExit(sourceAnchor, Direction.EAST));
+		assertEquals(new Vec3(101.5, 70.0, 197.5), PortalRouteTarget.portalLineup(sourceAnchor, Direction.SOUTH));
+		assertEquals(new Vec3(101.5, 70.0, 203.5), PortalRouteTarget.portalLineup(sourceAnchor, Direction.NORTH));
+		assertEquals(new Vec3(103.5, 70.0, 201.5), PortalRouteTarget.portalLineup(sourceAnchor, Direction.WEST));
+	}
+
+	@Test
 	void routeWaypointKeepsTheExpectedCrossingSideForAllCardinalDirections() {
 		BlockPos sourceAnchor = new BlockPos(-3, 80, 7);
 

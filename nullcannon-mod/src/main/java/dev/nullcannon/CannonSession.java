@@ -1101,10 +1101,9 @@ public final class CannonSession {
 			stopFoodForaging(server, task.bot, soldier);
 			stopBotOrders(server, task.bot, soldier);
 			// Null Portals resolves its source anchor three blocks ahead of the command position.
-			// Place the bot so that the actual nearby site selected above, not just the requested
-			// one-block-forward location, is the exact source anchor used by /portal open.
-			Vec3 temporary = new Vec3(sourceAnchor.getX() + 0.5 - facing.getStepX() * 3.0,
-				sourceAnchor.getY(), sourceAnchor.getZ() + 0.5 - facing.getStepZ() * 3.0);
+			// Keep the bot at a height-matched lineup on the same portal-width cell during transit.
+			// Restoring its lower pre-portal position makes VexBot approach beneath the raised portal.
+			Vec3 temporary = PortalRouteTarget.portalLineup(sourceAnchor, facing);
 			Map<String, String> vars = baseVars(Config.get(), ownerName, task.bot.name, sourceLevel, original);
 			String moveBack = "tp {name} " + CommandRunner.coord(original.x) + " " + CommandRunner.coord(original.y)
 				+ " " + CommandRunner.coord(original.z) + " " + CommandRunner.coord(soldier.getYRot())
@@ -1119,13 +1118,17 @@ public final class CannonSession {
 			}
 			String open = "execute as {name} at @s run portal open " + destination.getX() + " " + destination.getY()
 				+ " " + destination.getZ() + " " + targetLevel.dimension().identifier();
-			int result;
+			int result = -1;
+			boolean keepPortalLineup = false;
 			try {
 				result = CommandRunner.run(server, sourceLevel, temporary, vars, open);
+				keepPortalLineup = result > 0;
 			} finally {
-				int restored = CommandRunner.run(server, sourceLevel, temporary, vars, moveBack);
-				if (restored <= 0) {
-					NullCannon.LOG.error("[NULL Cannon] failed to restore portal source bot {} to its original position", task.bot.name);
+				if (!keepPortalLineup) {
+					int restored = CommandRunner.run(server, sourceLevel, temporary, vars, moveBack);
+					if (restored <= 0) {
+						NullCannon.LOG.error("[NULL Cannon] failed to restore portal source bot {} to its original position", task.bot.name);
+					}
 				}
 			}
 			if (result <= 0) {
@@ -1134,6 +1137,8 @@ public final class CannonSession {
 				completePortalOrder(server, task, false);
 				return;
 			}
+			NullCannon.LOG.info("[NULL Cannon] retaining height-matched portal lineup for {} at {}",
+				task.bot.name, temporary);
 			NullCannon.LOG.info("[NULL Cannon] opened coordinate portal pair for {} -> {} from {} {} {} to {} {} {} in {}",
 				task.bot.name, target.getName().getString(), sourceAnchor.getX(), sourceAnchor.getY(), sourceAnchor.getZ(),
 				destination.getX(), destination.getY(), destination.getZ(),
@@ -1148,6 +1153,10 @@ public final class CannonSession {
 			if (gotoResult <= 0) {
 				NullCannon.LOG.warn("[NULL Cannon] portal pair opened but VexBot goto failed for {} (result {})",
 					task.bot.name, gotoResult);
+				int restored = CommandRunner.run(server, sourceLevel, temporary, vars, moveBack);
+				if (restored <= 0) {
+					NullCannon.LOG.error("[NULL Cannon] failed to restore portal source bot {} after goto failure", task.bot.name);
+				}
 				completePortalOrder(server, task, false);
 				return;
 			}
