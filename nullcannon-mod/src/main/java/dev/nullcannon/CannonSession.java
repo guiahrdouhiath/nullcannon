@@ -52,6 +52,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -77,6 +78,8 @@ public final class CannonSession {
 	private static final String NULL_SKIN_ACCOUNT = "289uqwa98syhfi";
 	private static final int MAX_SPAWN_FAILURES = 30;
 	private static final long PORTAL_TRANSIT_TIMEOUT_TICKS = 600L;
+	private static final int PORTAL_SITE_CANDIDATES_PER_TICK = 12;
+	private static final int PORTAL_SITE_CANDIDATE_LIMIT = 96;
 	private static final int MINE_SCAN_BUDGET_PER_TICK = 1024;
 	private static final int MINE_HORIZONTAL_RADIUS = 16;
 	private static final int MINE_VERTICAL_RADIUS = 32;
@@ -890,7 +893,7 @@ public final class CannonSession {
 				return;
 			}
 			List<Bot> available = bots.stream()
-				.filter(bot -> !bot.failed && bot.joined && bot.equipped && bot.deliveryCargo.isEmpty()
+				.filter(bot -> !bot.failed && bot.joined && bot.equipped
 					&& !bot.returnToMainTeamPending && onlineBot(server, bot) != null)
 				.toList();
 			if (available.isEmpty()) {
@@ -902,8 +905,8 @@ public final class CannonSession {
 			for (int i = 0; i < available.size(); i++) {
 				portalQueue.addLast(new PortalOrder(available.get(i), batch, i));
 			}
-				commanderMessage(server, "Приказ принят: " + available.size() + " NULL по очереди создадут отдельные порталы к «"
-					+ target.getName().getString() + "» и пойдут в свои порталы. Сторона цели распределяется по высотам Y≥70 (до трёх порталов на диапазон 5 блоков), в пределах 5–64 блоков; бой имеет приоритет.");
+				commanderMessage(server, "Приказ принят: все " + available.size() + " экипированных NULL (включая несущих вещи) получат отдельные случайные порталы в 1–4 чанках от «"
+					+ target.getName().getString() + "» и пойдут через них. Пары запускаются быстро, по одной за тик; при срочном бое NULL временно ждёт.");
 		}
 
 		private void tickPortalTransits(MinecraftServer server, long now) {
@@ -942,6 +945,22 @@ public final class CannonSession {
 					NullCannon.LOG.info("[NULL Cannon] portal approach for {} yielded to combat", transit.bot.name);
 					continue;
 				}
+				if (soldier.position().distanceToSqr(transit.lastProgressPosition) >= 0.25) {
+					transit.lastProgressPosition = soldier.position();
+					transit.lastProgressTick = now;
+				} else if (now - transit.lastProgressTick >= 100L) {
+					Map<String, String> retryVars = baseVars(Config.get(), ownerName, transit.bot.name,
+						(ServerLevel) soldier.level(), soldier.position());
+					retryVars.put("x", Integer.toString(transit.routeTarget.getX()));
+					retryVars.put("y", Integer.toString(transit.routeTarget.getY()));
+					retryVars.put("z", Integer.toString(transit.routeTarget.getZ()));
+					int retryResult = CommandRunner.run(server, (ServerLevel) soldier.level(), soldier.position(),
+						retryVars, Config.get().commands.goToPosition);
+					NullCannon.LOG.warn("[NULL Cannon] {} made no portal-approach progress for 5 seconds; reissued goto to {} {} {} (result {})",
+						transit.bot.name, transit.routeTarget.getX(), transit.routeTarget.getY(), transit.routeTarget.getZ(), retryResult);
+					transit.lastProgressPosition = soldier.position();
+					transit.lastProgressTick = now;
+				}
 				if (now >= transit.deadline) {
 					portalTransits.remove(transit.bot.name);
 					stopBotOrders(server, transit.bot, soldier);
@@ -971,20 +990,25 @@ public final class CannonSession {
 			ServerLevel sourceLevel = (ServerLevel) soldier.level();
 			ServerLevel targetLevel = (ServerLevel) target.level();
 			Direction facing = soldier.getDirection();
-			BlockPos sourceAnchor = soldier.blockPosition().relative(facing, 1).above();
-			PortalTargetLayout.Offset offset = PortalTargetLayout.offset(task.index, task.batch.total);
-			int targetY = PortalTargetLayout.targetY(task.index, target.blockPosition().getY());
-			BlockPos destination = new BlockPos((int) Math.floor(target.getX()) + offset.x(), targetY,
-				(int) Math.floor(target.getZ()) + offset.z());
-			double dx = destination.getX() + 0.5 - target.getX();
-			double dy = destination.getY() + 0.5 - target.getY();
-			double dz = destination.getZ() + 0.5 - target.getZ();
-			double targetDistance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-			boolean destinationInRange = targetDistance >= 5.0 && targetDistance <= 64.0;
-			boolean targetSiteAvailable = destinationInRange
-				&& portalSiteAtExactAnchor(targetLevel, destination, facing.getOpposite());
-			if (!destinationInRange || !targetSiteAvailable
-				|| !portalSiteAtExactAnchor(sourceLevel, sourceAnchor, facing.getOpposite())) {
+			BlockPos requestedSourceAnchor = soldier.blockPosition().relative(facing, 1).above();
+			java.util.Optional<BlockPos> sourceSite = portalSiteAnchor(sourceLevel, requestedSourceAnchor, facing.getOpposite());
+			if (sourceSite.isEmpty()) {
+				NullCannon.LOG.warn("[NULL Cannon] skipping portal pair for {} -> {}: no valid source portal site at {} {} {}",
+					task.bot.name, target.getName().getString(), requestedSourceAnchor.getX(), requestedSourceAnchor.getY(),
+					requestedSourceAnchor.getZ());
+				completePortalOrder(server, task, false);
+				return;
+			}
+			BlockPos sourceAnchor = sourceSite.get();
+			BlockPos destination = findRandomPortalDestination(targetLevel, target, task, facing.getOpposite());
+			if (destination == null) {
+				if (task.siteAttempts < PORTAL_SITE_CANDIDATE_LIMIT) {
+					portalQueue.addLast(task);
+					return;
+				}
+				NullCannon.LOG.warn("[NULL Cannon] target portal search exhausted for {} -> {} after {} candidates: no-site={}, outside-range={}, too-close={}",
+					task.bot.name, target.getName().getString(), task.siteAttempts, task.noSiteCandidates,
+					task.outsideRangeCandidates, task.tooCloseCandidates);
 				completePortalOrder(server, task, false);
 				return;
 			}
@@ -993,8 +1017,11 @@ public final class CannonSession {
 			if (task.bot.personalTask != null) clearPersonalTask(server, task.bot, null);
 			stopFoodForaging(server, task.bot, soldier);
 			stopBotOrders(server, task.bot, soldier);
-			Vec3 temporary = new Vec3(soldier.getX() - facing.getStepX() * 2.0,
-				soldier.getY() + 1.0, soldier.getZ() - facing.getStepZ() * 2.0);
+			// Null Portals resolves its source anchor three blocks ahead of the command position.
+			// Place the bot so that the actual nearby site selected above, not just the requested
+			// one-block-forward location, is the exact source anchor used by /portal open.
+			Vec3 temporary = new Vec3(sourceAnchor.getX() + 0.5 - facing.getStepX() * 3.0,
+				sourceAnchor.getY(), sourceAnchor.getZ() + 0.5 - facing.getStepZ() * 3.0);
 			Map<String, String> vars = baseVars(Config.get(), ownerName, task.bot.name, sourceLevel, original);
 			String moveBack = "tp {name} " + CommandRunner.coord(original.x) + " " + CommandRunner.coord(original.y)
 				+ " " + CommandRunner.coord(original.z) + " " + CommandRunner.coord(soldier.getYRot())
@@ -1024,13 +1051,15 @@ public final class CannonSession {
 				completePortalOrder(server, task, false);
 				return;
 			}
-			NullCannon.LOG.info("[NULL Cannon] opened coordinate portal pair for {} -> {} at {} {} {} in {}",
-				task.bot.name, target.getName().getString(), destination.getX(), destination.getY(), destination.getZ(),
+			NullCannon.LOG.info("[NULL Cannon] opened coordinate portal pair for {} -> {} from {} {} {} to {} {} {} in {}",
+				task.bot.name, target.getName().getString(), sourceAnchor.getX(), sourceAnchor.getY(), sourceAnchor.getZ(),
+				destination.getX(), destination.getY(), destination.getZ(),
 				targetLevel.dimension().identifier());
 			Map<String, String> gotoVars = baseVars(Config.get(), ownerName, task.bot.name, sourceLevel, soldier.position());
-			gotoVars.put("x", Integer.toString(sourceAnchor.getX()));
-			gotoVars.put("y", Integer.toString(sourceAnchor.getY() - 1));
-			gotoVars.put("z", Integer.toString(sourceAnchor.getZ()));
+			BlockPos routeTarget = sourceAnchor.relative(facing).below();
+			gotoVars.put("x", Integer.toString(routeTarget.getX()));
+			gotoVars.put("y", Integer.toString(routeTarget.getY()));
+			gotoVars.put("z", Integer.toString(routeTarget.getZ()));
 			int gotoResult = CommandRunner.run(server, sourceLevel, soldier.position(), gotoVars,
 				Config.get().commands.goToPosition);
 			if (gotoResult <= 0) {
@@ -1040,24 +1069,122 @@ public final class CannonSession {
 				return;
 			}
 			portalTransits.put(task.bot.name, new PortalTransit(task.bot, task,
-				sourceLevel.dimension(), targetLevel.dimension(), destination, now + PORTAL_TRANSIT_TIMEOUT_TICKS));
-			NullCannon.LOG.info("[NULL Cannon] sent {} to enter its source portal at {} {} {} (timeout {} seconds)",
-				task.bot.name, sourceAnchor.getX(), sourceAnchor.getY() - 1, sourceAnchor.getZ(),
-				PORTAL_TRANSIT_TIMEOUT_TICKS / 20);
+				sourceLevel.dimension(), targetLevel.dimension(), destination, routeTarget,
+				now + PORTAL_TRANSIT_TIMEOUT_TICKS, soldier.position(), now));
+			NullCannon.LOG.info("[NULL Cannon] sent {} through its source portal at {} {} {} toward {} {} {} (timeout {} seconds)",
+				task.bot.name, sourceAnchor.getX(), sourceAnchor.getY(), sourceAnchor.getZ(),
+				routeTarget.getX(), routeTarget.getY(), routeTarget.getZ(), PORTAL_TRANSIT_TIMEOUT_TICKS / 20);
+		}
+
+		private BlockPos findRandomPortalDestination(ServerLevel level, ServerPlayer target, PortalOrder task, Direction direction) {
+			int candidatesThisTick = 0;
+			while (task.siteAttempts < PORTAL_SITE_CANDIDATE_LIMIT
+				&& candidatesThisTick++ < PORTAL_SITE_CANDIDATES_PER_TICK) {
+				task.siteAttempts++;
+				PortalTargetLayout.Offset offset = PortalTargetLayout.randomOffset(PortalTargetLayout.MAX_TARGET_DISTANCE);
+				int candidateX = (int) Math.floor(target.getX()) + offset.x();
+				int candidateZ = (int) Math.floor(target.getZ()) + offset.z();
+				BlockPos column = new BlockPos(candidateX, target.blockPosition().getY(), candidateZ);
+				if (!ensurePortalChunkLoaded(level, column)) {
+					task.noSiteCandidates++;
+					continue;
+				}
+				int surfaceBlockY = portalSurfaceBlockY(level, candidateX, candidateZ);
+				if (surfaceBlockY < level.getMinY() || surfaceBlockY >= level.getMaxY()) {
+					task.outsideRangeCandidates++;
+					continue;
+				}
+				java.util.OptionalInt candidateY = PortalTargetLayout.randomTargetY(surfaceBlockY, level.getMaxY());
+				if (candidateY.isEmpty()) {
+					task.outsideRangeCandidates++;
+					continue;
+				}
+				BlockPos candidate = new BlockPos(candidateX, candidateY.getAsInt(), candidateZ);
+				if (!hasClearPortalColumn(level, candidate, surfaceBlockY)) {
+					task.noSiteCandidates++;
+					continue;
+				}
+				java.util.Optional<BlockPos> site = portalSiteAnchor(level, candidate, direction);
+				if (site.isEmpty()) {
+					task.noSiteCandidates++;
+					continue;
+				}
+				BlockPos found = site.get();
+				if (!ensurePortalChunkLoaded(level, found) || !hasClearPortalColumn(level, found)) {
+					task.noSiteCandidates++;
+					continue;
+				}
+				double horizontalDistance = Math.hypot(found.getX() + 0.5 - target.getX(), found.getZ() + 0.5 - target.getZ());
+				double distance = Vec3.atCenterOf(found).distanceTo(target.position());
+				if (horizontalDistance < PortalTargetLayout.MIN_TARGET_DISTANCE
+					|| horizontalDistance > PortalTargetLayout.MAX_TARGET_DISTANCE || distance > PortalTargetLayout.MAX_TARGET_DISTANCE) {
+					task.outsideRangeCandidates++;
+					continue;
+				}
+				boolean tooNearExisting = task.batch.targetSites.stream().anyMatch(existing ->
+					Vec3.atCenterOf(existing).distanceToSqr(Vec3.atCenterOf(found))
+						< PortalTargetLayout.MIN_SITE_SEPARATION * PortalTargetLayout.MIN_SITE_SEPARATION);
+				if (tooNearExisting) {
+					task.tooCloseCandidates++;
+					continue;
+				}
+				task.batch.targetSites.add(found);
+				return found;
+			}
+			return null;
+		}
+
+		private int portalSurfaceBlockY(ServerLevel level, int x, int z) {
+			return level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+		}
+
+		private boolean hasClearPortalColumn(ServerLevel level, BlockPos anchor) {
+			return hasClearPortalColumn(level, anchor, portalSurfaceBlockY(level, anchor.getX(), anchor.getZ()));
+		}
+
+		private boolean hasClearPortalColumn(ServerLevel level, BlockPos anchor, int surfaceBlockY) {
+			int clearance = anchor.getY() - surfaceBlockY;
+			if (clearance < PortalTargetLayout.MIN_SURFACE_CLEARANCE
+				|| clearance > PortalTargetLayout.MAX_SURFACE_CLEARANCE || anchor.getY() + 3 >= level.getMaxY()) {
+				return false;
+			}
+			for (int y = surfaceBlockY + 1; y <= anchor.getY() + 3; y++) {
+				if (!level.getBlockState(new BlockPos(anchor.getX(), y, anchor.getZ())).isAir()) {
+					return false;
+				}
+			}
+			return true;
 		}
 
 		private boolean portalSiteAtExactAnchor(ServerLevel level, BlockPos anchor, Direction direction) {
+			return portalSiteAnchor(level, anchor, direction).filter(anchor::equals).isPresent();
+		}
+
+		private java.util.Optional<BlockPos> portalSiteAnchor(ServerLevel level, BlockPos anchor, Direction direction) {
+			try {
+				Class<?> builder = Class.forName("dev.nullportals.PortalBuilder");
+				if (!ensurePortalChunkLoaded(level, anchor)) return java.util.Optional.empty();
+				Object value = builder.getMethod("findSite", ServerLevel.class, BlockPos.class, Direction.class)
+					.invoke(null, level, anchor, direction);
+				if (!(value instanceof java.util.Optional<?> result) || result.isEmpty()) return java.util.Optional.empty();
+				Object portalEnd = result.get();
+				BlockPos found = (BlockPos) portalEnd.getClass().getMethod("anchor").invoke(portalEnd);
+				return java.util.Optional.of(found);
+			} catch (ReflectiveOperationException | LinkageError e) {
+				NullCannon.LOG.warn("[NULL Cannon] could not find a portal site with Null Portals near {} {} {}: {}",
+					anchor.getX(), anchor.getY(), anchor.getZ(), e.toString());
+				return java.util.Optional.empty();
+			}
+		}
+
+		private boolean ensurePortalChunkLoaded(ServerLevel level, BlockPos anchor) {
 			try {
 				Class<?> builder = Class.forName("dev.nullportals.PortalBuilder");
 				builder.getMethod("ensureLoaded", ServerLevel.class, BlockPos.class).invoke(null, level, anchor);
-				Object value = builder.getMethod("findSite", ServerLevel.class, BlockPos.class, Direction.class)
-					.invoke(null, level, anchor, direction);
-				if (!(value instanceof java.util.Optional<?> result) || result.isEmpty()) return false;
-				Object portalEnd = result.get();
-				BlockPos found = (BlockPos) portalEnd.getClass().getMethod("anchor").invoke(portalEnd);
-				return anchor.equals(found);
+				return true;
 			} catch (ReflectiveOperationException | LinkageError e) {
-				NullCannon.LOG.warn("[NULL Cannon] could not validate an exact air site with Null Portals: {}", e.toString());
+				NullCannon.LOG.warn("[NULL Cannon] could not load portal candidate chunk near {} {} {}: {}",
+					anchor.getX(), anchor.getY(), anchor.getZ(), e.toString());
 				return false;
 			}
 		}
@@ -1623,7 +1750,8 @@ public final class CannonSession {
 		ServerPlayer leader = owner(server);
 		if (leader == null) return;
 		for (Bot bot : bots) {
-			if (bot.failed || bot.deliveryCargo.isEmpty() || now < bot.deliveryNextTick) continue;
+			if (bot.failed || bot.deliveryCargo.isEmpty() || now < bot.deliveryNextTick
+				|| portalTransits.containsKey(bot.name)) continue;
 			ServerPlayer courier = onlineBot(server, bot);
 			if (courier == null || courier.level() != leader.level() || !(courier.level() instanceof ServerLevel level)) {
 				bot.deliveryLastLeaderPosition = null;
@@ -2231,7 +2359,7 @@ public final class CannonSession {
 			for (Bot bot : bots) {
 				ServerPlayer soldier = onlineBot(server, bot);
 				if (soldier == null || bot.failed || !bot.equipped || bot.personalTask != null
-					|| bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty()
+					|| portalTransits.containsKey(bot.name) || bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty()
 					|| botAttackTargets.containsKey(bot.name)) continue;
 
 				LivingEntity target = nearestHuntEntity(soldier);

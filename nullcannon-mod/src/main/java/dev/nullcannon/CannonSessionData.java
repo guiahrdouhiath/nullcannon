@@ -23,6 +23,7 @@ final class PortalBatch {
 	final UUID targetUuid;
 	final String targetName;
 	final int total;
+	final Set<BlockPos> targetSites = new HashSet<>();
 	int finished;
 	int succeeded;
 
@@ -37,6 +38,10 @@ final class PortalOrder {
 	final Bot bot;
 	final PortalBatch batch;
 	final int index;
+	int siteAttempts;
+	int noSiteCandidates;
+	int outsideRangeCandidates;
+	int tooCloseCandidates;
 
 	PortalOrder(Bot bot, PortalBatch batch, int index) {
 		this.bot = bot;
@@ -55,16 +60,23 @@ final class PortalTransit {
 	final ResourceKey<Level> sourceDimension;
 	final ResourceKey<Level> targetDimension;
 	final BlockPos destination;
+	final BlockPos routeTarget;
 	final long deadline;
+	Vec3 lastProgressPosition;
+	long lastProgressTick;
 
 	PortalTransit(Bot bot, PortalOrder order, ResourceKey<Level> sourceDimension,
-		ResourceKey<Level> targetDimension, BlockPos destination, long deadline) {
+		ResourceKey<Level> targetDimension, BlockPos destination, BlockPos routeTarget, long deadline,
+		Vec3 initialPosition, long now) {
 		this.bot = bot;
 		this.order = order;
 		this.sourceDimension = sourceDimension;
 		this.targetDimension = targetDimension;
 		this.destination = destination;
+		this.routeTarget = routeTarget;
 		this.deadline = deadline;
+		this.lastProgressPosition = initialPosition;
+		this.lastProgressTick = now;
 	}
 
 	Bot bot() { return bot; }
