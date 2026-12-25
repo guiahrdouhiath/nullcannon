@@ -7,7 +7,7 @@ import net.minecraft.world.phys.Vec3;
 /** Calculates exact world-space VexBot waypoints for entering one source portal. */
 final class PortalRouteTarget {
 	private static final int LINEUP_OFFSET_BLOCKS = 3;
-	private static final double EXIT_TARGET_OFFSET_BLOCKS = 1.5;
+	private static final double EXIT_TARGET_OFFSET_BLOCKS = 0.0;
 
 	private PortalRouteTarget() {
 	}
@@ -28,10 +28,13 @@ final class PortalRouteTarget {
 	}
 
 	static Vec3 portalExit(BlockPos sourceAnchor, Direction movementDirection) {
-		// VexBot parses goto xyz as an exact world-space Vec3.
-		// Its 1.6-block horizontal arrival radius means a target 1.5 blocks past
-		// the portal-cell center stops the bot 0.1 blocks inside the portal cell.
-		// Holding that position lets the portal cooldown complete instead of running through.
+		// Runtime log 67a75a9 (2.0.43): with the target 1.5 blocks past the cell
+		// center, VexBot stops ~1.12 blocks short of it, i.e. 0.38 blocks BEFORE
+		// the center, right on the portal cell boundary; the bot's bounding box
+		// then barely overlaps the portal block and most bots never teleport
+		// (14/25 entered, 11 timed out standing on the boundary). Aim at the
+		// cell center itself: the same stop point lands 1.12 blocks inside the
+		// cell (0.38 past the center), so the bot stands in the portal block.
 		Vec3 interior = portalInterior(sourceAnchor, movementDirection);
 		return interior.add(movementDirection.getStepX() * EXIT_TARGET_OFFSET_BLOCKS, 0.0,
 			movementDirection.getStepZ() * EXIT_TARGET_OFFSET_BLOCKS);
