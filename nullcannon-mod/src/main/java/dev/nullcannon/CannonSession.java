@@ -951,33 +951,84 @@ public final class CannonSession {
 					NullCannon.LOG.info("[NULL Cannon] portal approach for {} yielded to combat", transit.bot.name);
 					continue;
 				}
-				double routeDistance = soldier.position().distanceTo(transit.routeTarget);
-				if (PortalRouteProgress.distanceImproved(transit.lastProgressRouteDistance, routeDistance)) {
-					transit.lastProgressRouteDistance = routeDistance;
-					transit.lastProgressTick = now;
-				} else if (now - transit.lastProgressTick >= 100L) {
-					Map<String, String> retryVars = baseVars(Config.get(), ownerName, transit.bot.name,
-						(ServerLevel) soldier.level(), soldier.position());
-					retryVars.put("x", CommandRunner.coord(transit.routeTarget.x));
-					retryVars.put("y", CommandRunner.coord(transit.routeTarget.y));
-					retryVars.put("z", CommandRunner.coord(transit.routeTarget.z));
-					Vec3 retryInterior = PortalRouteTarget.portalInterior(transit.sourceAnchor, transit.approachDirection);
-					Vec3 retryLineup = PortalRouteTarget.portalLineup(transit.sourceAnchor, transit.approachDirection);
-					buildPortalDeck((ServerLevel) soldier.level(), soldier, retryLineup, retryInterior, transit.sourceAnchor.getY());
-					Map<String, String> retryTpVars = baseVars(Config.get(), ownerName, transit.bot.name,
-						(ServerLevel) soldier.level(), soldier.position());
-					retryTpVars.put("x", CommandRunner.coord(retryLineup.x));
-					retryTpVars.put("y", CommandRunner.coord(retryLineup.y));
-					retryTpVars.put("z", CommandRunner.coord(retryLineup.z));
-					CommandRunner.run(server, (ServerLevel) soldier.level(), soldier.position(), retryTpVars,
-						Config.get().commands.teleport);
-					int retryResult = CommandRunner.run(server, (ServerLevel) soldier.level(), soldier.position(),
-						retryVars, Config.get().commands.goToPosition);
-					assistPortalRoute(soldier, transit);
-					logPortalTransitDiagnostics("no-progress", soldier, transit, retryResult);
-					transit.lastProgressRouteDistance = routeDistance;
-					transit.lastProgressTick = now;
-				}
+					double routeDistance = soldier.position().distanceTo(transit.routeTarget);
+					// Hold the bot inside the source portal cell while the
+					// transit is pending. VexBot's own AI (and the initial goto
+					// issued when the pair opens) keeps walking the fake player
+					// out of the cell within a few ticks, and the vanilla
+					// portal timer decays by 4 per tick spent outside, so it
+					// never reaches the 80-tick threshold. Teleporting back
+					// into the exact cell every 10 ticks (without any goto)
+					// keeps continuous portal contact until transit fires;
+					// a session-less VexBot bot tp'd into a linked portal
+					// transits on its own after ~80 ticks (live test server).
+					if (now - transit.lastProgressTick >= 10L) {
+						Vec3 holdCell = PortalRouteTarget.portalInterior(transit.sourceAnchor, transit.approachDirection);
+						Vec3 holdPos = soldier.position();
+						double holdDx = holdPos.x - holdCell.x;
+						double holdDy = holdPos.y - holdCell.y;
+						double holdDz = holdPos.z - holdCell.z;
+						if (holdDx * holdDx + holdDy * holdDy + holdDz * holdDz > 0.25) {
+							Map<String, String> holdVars = baseVars(Config.get(), ownerName, transit.bot.name,
+								(ServerLevel) soldier.level(), soldier.position());
+							holdVars.put("x", CommandRunner.coord(holdCell.x));
+							holdVars.put("y", CommandRunner.coord(holdCell.y));
+							holdVars.put("z", CommandRunner.coord(holdCell.z));
+							CommandRunner.run(server, (ServerLevel) soldier.level(), soldier.position(), holdVars,
+								Config.get().commands.teleport);
+						}
+					}
+					if (PortalRouteProgress.distanceImproved(transit.lastProgressRouteDistance, routeDistance)) {
+						transit.lastProgressRouteDistance = routeDistance;
+						transit.lastProgressTick = now;
+						// Players need 80 ticks of continuous portal contact
+						// (gamerule playersNetherPortalDefaultDelay) before
+						// transit fires, and the timer decays by 4 per tick
+						// spent outside. Retrying later than that (100 ticks)
+						// teleports the bot out of the portal cell before the
+						// timer can mature, so keep the retry well inside it:
+						// each re-teleport lands in the same cell, preserving
+						// continuous contact across retries.
+						} else if (now - transit.lastProgressTick >= 40L) {
+							Map<String, String> retryVars = baseVars(Config.get(), ownerName, transit.bot.name,
+								(ServerLevel) soldier.level(), soldier.position());
+							retryVars.put("x", CommandRunner.coord(transit.routeTarget.x));
+						retryVars.put("y", CommandRunner.coord(transit.routeTarget.y));
+						retryVars.put("z", CommandRunner.coord(transit.routeTarget.z));
+							Vec3 retryInterior = PortalRouteTarget.portalInterior(transit.sourceAnchor, transit.approachDirection);
+							Vec3 retryLineup = PortalRouteTarget.portalLineup(transit.sourceAnchor, transit.approachDirection);
+							buildPortalDeck((ServerLevel) soldier.level(), soldier, retryLineup, retryInterior, transit.sourceAnchor.getY());
+							Map<String, String> retryTpVars = baseVars(Config.get(), ownerName, transit.bot.name,
+								(ServerLevel) soldier.level(), soldier.position());
+							// Step the bot INTO the portal cell itself. VexBot accepts the
+							// goto through the portal but its pathfinder will not walk
+							// through nether_portal blocks (confirmed on a live test
+							// server with 2.0.48: gotoResult=1 yet the bot never moved).
+							// Standing inside the portal lets the vanilla portal timer
+							// accumulate until Null Portals transit fires. Do NOT
+							// re-issue the goto afterwards: on a live test server
+							// (2.0.51) the renewed goto made VexBot walk the bot
+							// back OUT of the portal cell within a few ticks, so
+							// the timer never matured. With the goto stopped the
+							// bot simply stands in the portal (same behaviour as
+							// a session-less VexBot fake player tp'd into a
+							// linked portal, which transits after ~80 ticks).
+							// The re-teleport every 40 ticks only re-asserts the
+							// cell if VexBot's idle AI drifts the bot out.
+							retryTpVars.put("x", CommandRunner.coord(retryInterior.x));
+							retryTpVars.put("y", CommandRunner.coord(retryInterior.y));
+							retryTpVars.put("z", CommandRunner.coord(retryInterior.z));
+							CommandRunner.run(server, (ServerLevel) soldier.level(), soldier.position(), retryTpVars,
+								Config.get().commands.teleport);
+							Map<String, String> retryStopVars = baseVars(Config.get(), ownerName, transit.bot.name,
+								(ServerLevel) soldier.level(), soldier.position());
+							CommandRunner.run(server, (ServerLevel) soldier.level(), soldier.position(),
+								retryStopVars, Config.get().commands.stopGoTo);
+							assistPortalRoute(soldier, transit);
+							logPortalTransitDiagnostics("no-progress", soldier, transit, 1);
+							transit.lastProgressRouteDistance = routeDistance;
+							transit.lastProgressTick = now;
+						}
 				if (now >= transit.deadline) {
 					portalTransits.remove(transit.bot.name);
 					stopBotOrders(server, transit.bot, soldier);
@@ -1002,7 +1053,11 @@ public final class CannonSession {
 						BlockPos cell = new BlockPos(x, y, z);
 						if (!level.hasChunkAt(cell)) continue;
 						BlockState cellState = level.getBlockState(cell);
+						// Never demolish the portal we just placed (or its obsidian
+						// frame): Null Portals deletes the link as soon as any cell
+						// of an end is no longer intact.
 						if (cellState.isAir() || cellState.hasBlockEntity() || cellState.is(BlockTags.PORTALS)
+							|| cellState.is(Blocks.OBSIDIAN)
 							|| cellState.getDestroySpeed(level, cell) < 0.0F) continue;
 						level.destroyBlock(cell, true, soldier);
 					}
@@ -1147,25 +1202,33 @@ public final class CannonSession {
 			String moveToPortalLineup = "tp {name} " + CommandRunner.coord(temporary.x) + " " + CommandRunner.coord(temporary.y)
 				+ " " + CommandRunner.coord(temporary.z) + " " + CommandRunner.coord(soldier.getYRot())
 				+ " " + CommandRunner.coord(soldier.getXRot());
-			buildPortalDeck(sourceLevel, soldier, temporary, PortalRouteTarget.portalInterior(sourceAnchor, facing), sourceAnchor.getY());
 			int moved = CommandRunner.run(server, sourceLevel, original, vars, moveToPortalLineup);
 			if (moved <= 0) {
 				completePortalOrder(server, task, false);
 				return;
 			}
-			String open = "execute as {name} at @s run portal open " + destination.getX() + " " + destination.getY()
-				+ " " + destination.getZ() + " " + targetLevel.dimension().identifier();
-			int result = -1;
-			boolean keepPortalLineup = false;
-			try {
-				result = CommandRunner.run(server, sourceLevel, temporary, vars, open);
-				keepPortalLineup = result > 0;
-			} finally {
-				if (!keepPortalLineup) {
-					int restored = CommandRunner.run(server, sourceLevel, temporary, vars, moveBack);
-					if (restored <= 0) {
-						NullCannon.LOG.error("[NULL Cannon] failed to restore portal source bot {} to its original position", task.bot.name);
-					}
+			// Do NOT use the `portal open` command here. Null Portals derives the
+			// source site from the executing player's live facing (3 blocks ahead),
+			// and VexBot constantly re-aims its fake players, so the created portal
+			// lands up to several blocks away from the anchor we computed for the
+			// lineup/deck/goto geometry (confirmed on a live test server: bots
+			// walked to an empty spot and timed out, e.g. log after 2.0.45).
+			// The deck is built only AFTER the portal pair exists: building it
+			// first fills the approach column with cobblestone floor, which makes
+			// PortalBuilder.findSite reject the walk-through orientation and
+			// silently fall back to a portal perpendicular to the movement
+			// direction (confirmed on a live test server with 2.0.46: the bot
+			// faced a 1-wide wall instead of the 2-wide walk-through opening).
+			boolean openedPair = openPortalPair(sourceLevel, sourceAnchor, facing.getOpposite(),
+				targetLevel, destination, facing.getOpposite());
+			int result = openedPair ? 1 : -1;
+			if (openedPair) {
+				buildPortalDeck(sourceLevel, soldier, temporary, PortalRouteTarget.portalInterior(sourceAnchor, facing), sourceAnchor.getY());
+			}
+			if (!openedPair) {
+				int restored = CommandRunner.run(server, sourceLevel, temporary, vars, moveBack);
+				if (restored <= 0) {
+					NullCannon.LOG.error("[NULL Cannon] failed to restore portal source bot {} to its original position", task.bot.name);
 				}
 			}
 			if (result <= 0) {
@@ -1288,21 +1351,178 @@ public final class CannonSession {
 			return portalSiteAnchor(level, anchor, direction).filter(anchor::equals).isPresent();
 		}
 
-		private java.util.Optional<BlockPos> portalSiteAnchor(ServerLevel level, BlockPos anchor, Direction direction) {
+		/**
+		 * Creates and links the exact portal ends at the two anchors, via Null
+		 * Portals' {@code PortalBuilder.place} + {@code LinkManager.add}. The
+		 * {@code portal open} command is deliberately avoided for placement: it
+		 * re-derives the source site from the executing player's live facing,
+		 * which VexBot changes constantly for fake players. The ends are also
+		 * not taken from {@code PortalBuilder.findSite} unchecked, because that
+		 * method silently falls back to a portal perpendicular to the requested
+		 * direction when the preferred orientation does not fit — the bot would
+		 * then face a 1-wide wall instead of the 2-wide walk-through opening the
+		 * route geometry assumes. Instead both ends are constructed directly
+		 * with the axis matching the movement direction (see
+		 * {@link PortalRouteTarget#portalWidthDirection}) and validated with
+		 * {@code findSite} (exact anchor AND axis must match) before placement.
+		 * Returns false (and removes anything placed) if either end does not
+		 * validate exactly at its anchor with the requested axis.
+		 */
+		private boolean openPortalPair(ServerLevel sourceLevel, BlockPos sourceAnchor, Direction sourceDirection,
+				ServerLevel targetLevel, BlockPos destinationAnchor, Direction targetDirection) {
+			Direction.Axis axis = sourceDirection.getAxis() == Direction.Axis.Z
+				? Direction.Axis.X : Direction.Axis.Z;
 			try {
 				Class<?> builder = Class.forName("dev.nullportals.PortalBuilder");
-				if (!ensurePortalChunkLoaded(level, anchor)) return java.util.Optional.empty();
-				Object value = builder.getMethod("findSite", ServerLevel.class, BlockPos.class, Direction.class)
-					.invoke(null, level, anchor, direction);
-				if (!(value instanceof java.util.Optional<?> result) || result.isEmpty()) return java.util.Optional.empty();
-				Object portalEnd = result.get();
-				BlockPos found = (BlockPos) portalEnd.getClass().getMethod("anchor").invoke(portalEnd);
-				return java.util.Optional.of(found);
+				Class<?> portalEndClass = Class.forName("dev.nullportals.PortalEnd");
+					Class<?> dimClass = Class.forName("dev.nullportals.Dim");
+					java.lang.reflect.Constructor<?> endConstructor = portalEndClass.getConstructor(
+						String.class, BlockPos.class, Direction.Axis.class, int.class, int.class, int.class);
+					java.lang.reflect.Method place = builder.getMethod("place", ServerLevel.class, portalEndClass);
+					java.lang.reflect.Method remove = builder.getMethod("remove", ServerLevel.class, portalEndClass);
+					java.lang.reflect.Method dimId = dimClass.getMethod("id", ServerLevel.class);
+
+					int front = sourceDirection.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 : -1;
+					Object sourceEnd = endConstructor.newInstance(
+						dimId.invoke(null, sourceLevel), sourceAnchor, axis, 2, 3, front);
+					Object targetEnd = endConstructor.newInstance(
+						dimId.invoke(null, targetLevel), destinationAnchor, axis, 2, 3, front);
+
+					// Validate the exact sites with a local reimplementation of
+					// PortalBuilder.fits for precisely our anchor and axis.
+					// PortalBuilder.findSite cannot be used for this: it scans a
+					// +/-6 cube of offsets, so it almost never returns the exact
+					// anchor we picked (a neighbouring anchor that also fits
+					// wins), and when the preferred orientation fails it silently
+					// falls back to a portal perpendicular to the movement. We
+					// place our own ends instead, so the orientation can never
+					// silently flip and the route geometry stays exact.
+					if (!portalEndFits(sourceLevel, sourceAnchor, axis)
+						|| !portalEndFits(targetLevel, destinationAnchor, axis)) {
+						NullCannon.LOG.warn("[NULL Cannon] no exact portal site at {} / {} (axis {}); refusing to place. "
+								+ "sourceFits={} ({}) destinationFits={} ({})",
+							sourceAnchor, destinationAnchor, axis,
+							portalEndFits(sourceLevel, sourceAnchor, axis),
+							portalEndFitsDiagnostic(sourceLevel, sourceAnchor, axis),
+							portalEndFits(targetLevel, destinationAnchor, axis),
+							portalEndFitsDiagnostic(targetLevel, destinationAnchor, axis));
+						return false;
+					}
+
+				place.invoke(null, sourceLevel, sourceEnd);
+				try {
+					place.invoke(null, targetLevel, targetEnd);
+				} catch (ReflectiveOperationException e) {
+					remove.invoke(null, sourceLevel, sourceEnd);
+					throw e;
+				}
+				Class<?> linkManager = Class.forName("dev.nullportals.LinkManager");
+				Object manager = linkManager.getMethod("get").invoke(null);
+				if (manager == null) {
+					remove.invoke(null, sourceLevel, sourceEnd);
+					remove.invoke(null, targetLevel, targetEnd);
+					return false;
+				}
+				linkManager.getMethod("add", portalEndClass, portalEndClass).invoke(manager, sourceEnd, targetEnd);
+				return true;
 			} catch (ReflectiveOperationException | LinkageError e) {
-				NullCannon.LOG.warn("[NULL Cannon] could not find a portal site with Null Portals near {} {} {}: {}",
-					anchor.getX(), anchor.getY(), anchor.getZ(), e.toString());
-				return java.util.Optional.empty();
+				NullCannon.LOG.warn("[NULL Cannon] could not open portal pair {} -> {} via Null Portals API: {}",
+					sourceAnchor, destinationAnchor, e.toString());
+				return false;
 			}
+		}
+
+		/**
+		 * Local reimplementation of Null Portals 0.2 {@code PortalBuilder.fits}
+		 * for a 2x3 end at exactly this anchor with exactly this axis: every
+		 * frame cell (width index -1..2, height index -1..3) must be inside the
+		 * build height, in a loaded chunk and currently air, and every interior
+		 * cell must additionally be passable (empty collision shape and no
+		 * fluid) one block to either side along the portal normal. This mirrors
+		 * the bytecode of {@code fits}/{@code passable} exactly, but unlike
+		 * {@code findSite} it never moves the anchor and never flips the axis.
+		 */
+		private boolean portalEndFits(ServerLevel level, BlockPos anchor, Direction.Axis axis) {
+			int hx = axis == Direction.Axis.X ? 1 : 0;
+			int hz = axis == Direction.Axis.Z ? 1 : 0;
+			int nx = hz;
+			int nz = hx;
+			for (int w = -1; w <= 2; w++) {
+				for (int h = -1; h <= 3; h++) {
+					BlockPos cell = anchor.offset(hx * w, h, hz * w);
+					if (level.isOutsideBuildHeight(cell) || !level.hasChunkAt(cell)) return false;
+					if (!level.getBlockState(cell).isAir()) return false;
+					boolean interior = w >= 0 && w < 2 && h >= 0 && h < 3;
+					if (!interior) continue;
+					for (int side = -1; side <= 1; side += 2) {
+						BlockPos beside = cell.offset(nx * side, 0, nz * side);
+						if (level.isOutsideBuildHeight(beside) || !level.hasChunkAt(beside)) return false;
+						net.minecraft.world.level.block.state.BlockState state = level.getBlockState(beside);
+						if (!state.getCollisionShape(level, beside).isEmpty() || !state.getFluidState().isEmpty()) {
+							return false;
+						}
+					}
+				}
+			}
+			return true;
+		}
+
+		/** Human-readable first reason {@link #portalEndFits} rejects this end. */
+		private String portalEndFitsDiagnostic(ServerLevel level, BlockPos anchor, Direction.Axis axis) {
+			int hx = axis == Direction.Axis.X ? 1 : 0;
+			int hz = axis == Direction.Axis.Z ? 1 : 0;
+			int nx = hz;
+			int nz = hx;
+			for (int w = -1; w <= 2; w++) {
+				for (int h = -1; h <= 3; h++) {
+					BlockPos cell = anchor.offset(hx * w, h, hz * w);
+					if (level.isOutsideBuildHeight(cell)) return "outside height at " + cell;
+					if (!level.hasChunkAt(cell)) return "chunk unloaded at " + cell;
+					net.minecraft.world.level.block.state.BlockState state = level.getBlockState(cell);
+					if (!state.isAir()) return "cell not air at " + cell + " (" + state.getBlock() + ")";
+					boolean interior = w >= 0 && w < 2 && h >= 0 && h < 3;
+					if (!interior) continue;
+					for (int side = -1; side <= 1; side += 2) {
+						BlockPos beside = cell.offset(nx * side, 0, nz * side);
+						if (level.isOutsideBuildHeight(beside)) return "side outside height at " + beside;
+						if (!level.hasChunkAt(beside)) return "side chunk unloaded at " + beside;
+						net.minecraft.world.level.block.state.BlockState sideState = level.getBlockState(beside);
+						if (!sideState.getCollisionShape(level, beside).isEmpty()) {
+							return "side blocked at " + beside + " (" + sideState.getBlock() + ")";
+						}
+						if (!sideState.getFluidState().isEmpty()) return "side fluid at " + beside;
+					}
+				}
+			}
+			return "fits";
+		}
+
+		/**
+		 * Finds the nearest anchor to {@code anchor} (within the same +/-6 cube
+		 * Null Portals searches, ordered by squared distance) where a 2x3 end
+		 * with the axis matching {@code direction} fits. Unlike
+		 * {@code PortalBuilder.findSite} this never returns a perpendicular
+		 * portal: when the walk-through orientation does not fit anywhere the
+		 * result is empty instead of a sideways portal the bot cannot enter.
+		 */
+		private java.util.Optional<BlockPos> portalSiteAnchor(ServerLevel level, BlockPos anchor, Direction direction) {
+			if (!ensurePortalChunkLoaded(level, anchor)) return java.util.Optional.empty();
+			Direction.Axis axis = direction.getAxis() == Direction.Axis.Z ? Direction.Axis.X : Direction.Axis.Z;
+			java.util.List<BlockPos> offsets = new java.util.ArrayList<>();
+			for (int dx = -6; dx <= 6; dx++) {
+				for (int dy = -6; dy <= 6; dy++) {
+					for (int dz = -6; dz <= 6; dz++) {
+						offsets.add(anchor.offset(dx, dy, dz));
+					}
+				}
+			}
+			offsets.sort(java.util.Comparator.comparingDouble(pos -> pos.distSqr(anchor)));
+			for (BlockPos candidate : offsets) {
+				if (portalEndFits(level, candidate, axis)) {
+					return java.util.Optional.of(candidate);
+				}
+			}
+			return java.util.Optional.empty();
 		}
 
 		private boolean ensurePortalChunkLoaded(ServerLevel level, BlockPos anchor) {

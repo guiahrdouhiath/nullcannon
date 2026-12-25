@@ -13,13 +13,22 @@ final class PortalRouteTarget {
 	}
 
 	/**
-	 * Width direction of the 2-wide portal area. PortalEnd.anchor() is the
-	 * lower-left interior cell and the area extends one cell in this fixed
-	 * direction from the anchor, independently of which side the bot
-	 * approaches from. Runtime logs 67a75a9/d5bb3f1 prove the extension is
-	 * always SOUTH for X-axis movement and EAST for Z-axis movement: bots
-	 * teleported to anchor+width in 2.0.44 stood in air next to the portal
-	 * (0/24 entered), while bots walking through the plane in 2.0.43 entered.
+	 * Width direction of the 2-wide portal area. Verified against the actual
+	 * Null Portals 0.2 bytecode AND live block probes: {@code PortalEnd.hx()}
+	 * is 1 only for axis X and {@code hz()} is 1 only for axis Z, so an X-axis
+	 * portal extends +X (EAST) from the anchor and a Z-axis portal extends
+	 * +Z (SOUTH). The portal axis itself is the axis PERPENDICULAR to the
+	 * movement direction (see CannonSession.openPortalPair: the bot walks
+	 * along Z through a portal whose width runs along X, or along X through
+	 * a portal whose width runs along Z), so for movement along Z the width
+	 * direction is EAST and for movement along X it is SOUTH.
+	 *
+	 * This was inverted until 2.0.53: the route geometry computed the second
+	 * portal cell along the movement axis while the portal was actually
+	 * built along the perpendicular axis, so the bot was teleported next to
+	 * the portal plane instead of into a portal cell and the vanilla portal
+	 * timer never started (live test server, 2.0.52: portal cells probed at
+	 * x=3..4,z=0 while the bot stood at (2.5,-59,5.2)).
 	 */
 	static Direction portalWidthDirection(Direction movementDirection) {
 		return movementDirection.getAxis() == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
