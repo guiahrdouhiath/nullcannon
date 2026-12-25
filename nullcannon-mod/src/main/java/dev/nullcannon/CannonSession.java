@@ -45,14 +45,17 @@ import net.minecraft.world.entity.projectile.FishingHook;
 import net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.WindCharge;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -78,6 +81,8 @@ public final class CannonSession {
 	private static final String NULL_SKIN_ACCOUNT = "289uqwa98syhfi";
 	private static final int MAX_SPAWN_FAILURES = 30;
 	private static final long PORTAL_TRANSIT_TIMEOUT_TICKS = 600L;
+	private static final int PORTAL_MAX_ASSIST_BREAKS = 8;
+	private static final int PORTAL_MAX_ASSIST_PLACES = 4;
 	private static final int PORTAL_SITE_CANDIDATES_PER_TICK = 12;
 	private static final int PORTAL_SITE_CANDIDATE_LIMIT = 96;
 	private static final int MINE_SCAN_BUDGET_PER_TICK = 1024;
@@ -956,6 +961,7 @@ public final class CannonSession {
 					retryVars.put("z", Integer.toString(transit.routeTarget.getZ()));
 					int retryResult = CommandRunner.run(server, (ServerLevel) soldier.level(), soldier.position(),
 						retryVars, Config.get().commands.goToPosition);
+					assistPortalRoute(soldier, transit);
 					logPortalTransitDiagnostics("no-progress", soldier, transit, retryResult);
 					transit.lastProgressPosition = soldier.position();
 					transit.lastProgressTick = now;
@@ -965,6 +971,57 @@ public final class CannonSession {
 					stopBotOrders(server, transit.bot, soldier);
 					completePortalOrder(server, transit.order, false);
 					logPortalTransitDiagnostics("timeout", soldier, transit, null);
+				}
+			}
+		}
+
+		private void assistPortalRoute(ServerPlayer soldier, PortalTransit transit) {
+			ServerLevel level = (ServerLevel) soldier.level();
+			BlockPos feet = soldier.blockPosition();
+			Direction forward = transit.approachDirection;
+			for (int step = 0; step <= 2 && transit.blocksBroken < PORTAL_MAX_ASSIST_BREAKS; step++) {
+				BlockPos column = feet.relative(forward, step);
+				for (int y = 0; y <= 1 && transit.blocksBroken < PORTAL_MAX_ASSIST_BREAKS; y++) {
+					BlockPos pos = column.above(y);
+					if (pos.closerToCenterThan(Vec3.atCenterOf(transit.sourceAnchor), 1.5)
+						|| !level.hasChunkAt(pos)) continue;
+					BlockState state = level.getBlockState(pos);
+					if (state.isAir() || state.hasBlockEntity() || state.is(BlockTags.PORTALS)
+						|| state.getDestroySpeed(level, pos) < 0.0F) continue;
+					if (level.destroyBlock(pos, true, soldier)) {
+						transit.blocksBroken++;
+						NullCannon.LOG.info("[NULL Cannon] portal route cleared obstructing block for {} at {} ({} of {})",
+							soldier.getName().getString(), pos, transit.blocksBroken, PORTAL_MAX_ASSIST_BREAKS);
+						return;
+					}
+				}
+			}
+			if (transit.blocksPlaced >= PORTAL_MAX_ASSIST_PLACES) return;
+			BlockPos footing = feet.relative(forward).below();
+			if (!level.hasChunkAt(footing) || !level.getBlockState(footing).isAir()) return;
+			BlockPos support = footing.below();
+			if (!level.hasChunkAt(support) || level.getBlockState(support).isAir()
+				|| level.getBlockState(support).hasBlockEntity()) return;
+			Inventory inventory = soldier.getInventory();
+			for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+				ItemStack stack = inventory.getItem(slot);
+				if (stack.isEmpty() || !(stack.getItem() instanceof BlockItem blockItem)
+					|| !blockItem.getBlock().defaultBlockState().isSolid()) continue;
+				ItemStack previous = soldier.getMainHandItem().copy();
+				soldier.setItemInHand(InteractionHand.MAIN_HAND, stack);
+				try {
+					BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(support).add(0, 0.5, 0),
+						Direction.UP, support, false);
+					var result = soldier.gameMode.useItemOn(soldier, level, stack, InteractionHand.MAIN_HAND, hit);
+					if (!(result instanceof net.minecraft.world.InteractionResult.Fail)
+						&& !level.getBlockState(footing).isAir()) {
+						transit.blocksPlaced++;
+						NullCannon.LOG.info("[NULL Cannon] portal route placed footing for {} at {} ({} of {})",
+							soldier.getName().getString(), footing, transit.blocksPlaced, PORTAL_MAX_ASSIST_PLACES);
+						return;
+					}
+				} finally {
+					soldier.setItemInHand(InteractionHand.MAIN_HAND, previous);
 				}
 			}
 		}
@@ -1081,7 +1138,7 @@ public final class CannonSession {
 				destination.getX(), destination.getY(), destination.getZ(),
 				targetLevel.dimension().identifier());
 			Map<String, String> gotoVars = baseVars(Config.get(), ownerName, task.bot.name, sourceLevel, soldier.position());
-			BlockPos routeTarget = sourceAnchor.relative(facing).below();
+			BlockPos routeTarget = PortalRouteTarget.beyondSource(sourceAnchor, facing);
 			gotoVars.put("x", Integer.toString(routeTarget.getX()));
 			gotoVars.put("y", Integer.toString(routeTarget.getY()));
 			gotoVars.put("z", Integer.toString(routeTarget.getZ()));
@@ -1094,7 +1151,7 @@ public final class CannonSession {
 				return;
 			}
 			PortalTransit transit = new PortalTransit(task.bot, task,
-				sourceLevel.dimension(), targetLevel.dimension(), destination, routeTarget,
+				sourceLevel.dimension(), targetLevel.dimension(), destination, sourceAnchor, facing, routeTarget,
 				now + PORTAL_TRANSIT_TIMEOUT_TICKS, soldier.position(), now);
 			portalTransits.put(task.bot.name, transit);
 			logPortalTransitDiagnostics("sent", soldier, transit, gotoResult);

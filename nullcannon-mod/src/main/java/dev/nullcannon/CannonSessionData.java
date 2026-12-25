@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -60,20 +61,27 @@ final class PortalTransit {
 	final ResourceKey<Level> sourceDimension;
 	final ResourceKey<Level> targetDimension;
 	final BlockPos destination;
+	final BlockPos sourceAnchor;
+	final Direction approachDirection;
 	final BlockPos routeTarget;
 	final long deadline;
 	final Vec3 initialPosition;
 	Vec3 lastProgressPosition;
 	long lastProgressTick;
+	int blocksBroken;
+	int blocksPlaced;
 
 	PortalTransit(Bot bot, PortalOrder order, ResourceKey<Level> sourceDimension,
-		ResourceKey<Level> targetDimension, BlockPos destination, BlockPos routeTarget, long deadline,
+		ResourceKey<Level> targetDimension, BlockPos destination, BlockPos sourceAnchor,
+		Direction approachDirection, BlockPos routeTarget, long deadline,
 		Vec3 initialPosition, long now) {
 		this.bot = bot;
 		this.order = order;
 		this.sourceDimension = sourceDimension;
 		this.targetDimension = targetDimension;
 		this.destination = destination;
+		this.sourceAnchor = sourceAnchor;
+		this.approachDirection = approachDirection;
 		this.routeTarget = routeTarget;
 		this.deadline = deadline;
 		this.initialPosition = initialPosition;
