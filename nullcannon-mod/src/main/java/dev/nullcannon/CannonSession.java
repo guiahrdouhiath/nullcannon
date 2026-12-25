@@ -76,6 +76,7 @@ public final class CannonSession {
 	private static final String PREFIX = "[NULL Cannon] ";
 	private static final String NULL_SKIN_ACCOUNT = "289uqwa98syhfi";
 	private static final int MAX_SPAWN_FAILURES = 30;
+	private static final long PORTAL_TRANSIT_TIMEOUT_TICKS = 600L;
 	private static final int MINE_SCAN_BUDGET_PER_TICK = 1024;
 	private static final int MINE_HORIZONTAL_RADIUS = 16;
 	private static final int MINE_VERTICAL_RADIUS = 32;
@@ -111,9 +112,10 @@ public final class CannonSession {
 	private final ArrayDeque<Landing> spawnQueue = new ArrayDeque<>();
 
 	// SPAWNING / ACTIVE
-	private final List<Bot> bots = new ArrayList<>();
-	private final ArrayDeque<PortalOrder> portalQueue = new ArrayDeque<>();
-	private final Set<UUID> portalTargetsOrdered = new HashSet<>();
+		private final List<Bot> bots = new ArrayList<>();
+		private final ArrayDeque<PortalOrder> portalQueue = new ArrayDeque<>();
+		private final Map<String, PortalTransit> portalTransits = new HashMap<>();
+		private final Set<UUID> portalTargetsOrdered = new HashSet<>();
 	private final Set<MineBlockKey> claimedMineBlocks = new HashSet<>();
 	private final Map<UUID, DeathLootRecord> deathLootByPlayer = new HashMap<>();
 	private long lastDeathLootDeliveryTick = Long.MIN_VALUE;
@@ -261,7 +263,10 @@ public final class CannonSession {
 					case SPAWNING, ACTIVE -> {
 						tickPearls();
 						tickBots(server, now);
-						if (phase == Phase.ACTIVE) tickPortalQueue(server, now);
+						if (phase == Phase.ACTIVE) {
+							tickPortalTransits(server, now);
+							tickPortalQueue(server, now);
+						}
 						tickPersonalTasks(server, now);
 							tickTargeting(server, now);
 							tickDestroyEveryone(server);
@@ -885,7 +890,8 @@ public final class CannonSession {
 				return;
 			}
 			List<Bot> available = bots.stream()
-				.filter(bot -> !bot.failed && bot.joined && bot.equipped && onlineBot(server, bot) != null)
+				.filter(bot -> !bot.failed && bot.joined && bot.equipped && bot.deliveryCargo.isEmpty()
+					&& !bot.returnToMainTeamPending && onlineBot(server, bot) != null)
 				.toList();
 			if (available.isEmpty()) {
 				commanderMessage(server, "Нет экипированных NULL в сети; приказ порталов не поставлен в очередь.");
@@ -896,8 +902,54 @@ public final class CannonSession {
 			for (int i = 0; i < available.size(); i++) {
 				portalQueue.addLast(new PortalOrder(available.get(i), batch, i));
 			}
-			commanderMessage(server, "Приказ принят: " + available.size() + " NULL по очереди создадут отдельные порталы к «"
-				+ target.getName().getString() + "». Сторона цели распределяется по высотам Y≥70 (до трёх порталов на диапазон 5 блоков), в пределах 5–64 блоков; бой имеет приоритет.");
+				commanderMessage(server, "Приказ принят: " + available.size() + " NULL по очереди создадут отдельные порталы к «"
+					+ target.getName().getString() + "» и пойдут в свои порталы. Сторона цели распределяется по высотам Y≥70 (до трёх порталов на диапазон 5 блоков), в пределах 5–64 блоков; бой имеет приоритет.");
+		}
+
+		private void tickPortalTransits(MinecraftServer server, long now) {
+			for (PortalTransit transit : List.copyOf(portalTransits.values())) {
+				ServerPlayer soldier = onlineBot(server, transit.bot);
+				if (soldier == null || transit.bot.failed) {
+					portalTransits.remove(transit.bot.name);
+					completePortalOrder(server, transit.order, false);
+					continue;
+				}
+				boolean changedDimension = !soldier.level().dimension().equals(transit.sourceDimension);
+				Vec3 expectedArrival = new Vec3(transit.destination.getX() + 0.5, transit.destination.getY(),
+					transit.destination.getZ() + 0.5);
+				boolean reachedDestination = soldier.level().dimension().equals(transit.targetDimension)
+					&& soldier.position().distanceToSqr(expectedArrival) <= 4.0;
+				if (changedDimension || reachedDestination) {
+					portalTransits.remove(transit.bot.name);
+					Config cfg = Config.get();
+					ServerLevel level = (ServerLevel) soldier.level();
+					Map<String, String> vars = baseVars(cfg, ownerName, transit.bot.name, level, soldier.position());
+					CommandRunner.run(server, level, soldier.position(), vars, cfg.commands.stopGoTo);
+					botGotoPositions.remove(transit.bot.name);
+					botGotoLastSentTicks.remove(transit.bot.name);
+					boolean arrivedAtDestination = reachedDestination;
+					NullCannon.LOG.info("[NULL Cannon] {} finished portal transit in {} near expected destination {} {} {}: {}",
+						transit.bot.name, soldier.level().dimension().identifier(), transit.destination.getX(),
+						transit.destination.getY(), transit.destination.getZ(), arrivedAtDestination);
+					completePortalOrder(server, transit.order, arrivedAtDestination);
+					continue;
+				}
+				if (transit.bot.emergencyCombat || botAttackTargets.containsKey(transit.bot.name)
+					|| hasNearbyHostileMob(transit.bot, soldier, now)) {
+					portalTransits.remove(transit.bot.name);
+					stopBotOrders(server, transit.bot, soldier);
+					completePortalOrder(server, transit.order, false);
+					NullCannon.LOG.info("[NULL Cannon] portal approach for {} yielded to combat", transit.bot.name);
+					continue;
+				}
+				if (now >= transit.deadline) {
+					portalTransits.remove(transit.bot.name);
+					stopBotOrders(server, transit.bot, soldier);
+					completePortalOrder(server, transit.order, false);
+					NullCannon.LOG.warn("[NULL Cannon] {} did not enter its portal within {} seconds; goto stopped",
+						transit.bot.name, PORTAL_TRANSIT_TIMEOUT_TICKS / 20);
+				}
+			}
 		}
 
 		private void tickPortalQueue(MinecraftServer server, long now) {
@@ -938,6 +990,9 @@ public final class CannonSession {
 			}
 
 			Vec3 original = soldier.position();
+			if (task.bot.personalTask != null) clearPersonalTask(server, task.bot, null);
+			stopFoodForaging(server, task.bot, soldier);
+			stopBotOrders(server, task.bot, soldier);
 			Vec3 temporary = new Vec3(soldier.getX() - facing.getStepX() * 2.0,
 				soldier.getY() + 1.0, soldier.getZ() - facing.getStepZ() * 2.0);
 			Map<String, String> vars = baseVars(Config.get(), ownerName, task.bot.name, sourceLevel, original);
@@ -972,7 +1027,23 @@ public final class CannonSession {
 			NullCannon.LOG.info("[NULL Cannon] opened coordinate portal pair for {} -> {} at {} {} {} in {}",
 				task.bot.name, target.getName().getString(), destination.getX(), destination.getY(), destination.getZ(),
 				targetLevel.dimension().identifier());
-			completePortalOrder(server, task, true);
+			Map<String, String> gotoVars = baseVars(Config.get(), ownerName, task.bot.name, sourceLevel, soldier.position());
+			gotoVars.put("x", Integer.toString(sourceAnchor.getX()));
+			gotoVars.put("y", Integer.toString(sourceAnchor.getY() - 1));
+			gotoVars.put("z", Integer.toString(sourceAnchor.getZ()));
+			int gotoResult = CommandRunner.run(server, sourceLevel, soldier.position(), gotoVars,
+				Config.get().commands.goToPosition);
+			if (gotoResult <= 0) {
+				NullCannon.LOG.warn("[NULL Cannon] portal pair opened but VexBot goto failed for {} (result {})",
+					task.bot.name, gotoResult);
+				completePortalOrder(server, task, false);
+				return;
+			}
+			portalTransits.put(task.bot.name, new PortalTransit(task.bot, task,
+				sourceLevel.dimension(), targetLevel.dimension(), destination, now + PORTAL_TRANSIT_TIMEOUT_TICKS));
+			NullCannon.LOG.info("[NULL Cannon] sent {} to enter its source portal at {} {} {} (timeout {} seconds)",
+				task.bot.name, sourceAnchor.getX(), sourceAnchor.getY() - 1, sourceAnchor.getZ(),
+				PORTAL_TRANSIT_TIMEOUT_TICKS / 20);
 		}
 
 		private boolean portalSiteAtExactAnchor(ServerLevel level, BlockPos anchor, Direction direction) {
@@ -995,8 +1066,9 @@ public final class CannonSession {
 			task.batch.finished++;
 			if (success) task.batch.succeeded++;
 			if (task.batch.finished >= task.batch.total) {
-				commanderMessage(server, "Порталы для «" + task.batch.targetName + "» завершены: успешно "
-					+ task.batch.succeeded + " из " + task.batch.total + ". Неудачные пары пропущены — существующие блоки не заменяются.");
+				commanderMessage(server, "Приказ порталов к «" + task.batch.targetName + "» завершён: в портал вошли "
+					+ task.batch.succeeded + " из " + task.batch.total + " NULL. Остальные пары/подходы не удались, были прерваны боем "
+					+ "или NULL не достиг портала за 30 секунд; существующие блоки не заменяются.");
 			}
 		}
 
@@ -1770,7 +1842,8 @@ public final class CannonSession {
 			Map<Bot, List<ServerPlayer>> candidatesByBot = new HashMap<>();
 			for (Bot bot : bots) {
 				ServerPlayer botPlayer = onlineBot(server, bot);
-				if (botPlayer == null || bot.failed || !bot.equipped || (bot.personalTask != null && !bot.emergencyCombat) || bot.returnToMainTeamPending
+				if (botPlayer == null || bot.failed || !bot.equipped || portalTransits.containsKey(bot.name)
+					|| (bot.personalTask != null && !bot.emergencyCombat) || bot.returnToMainTeamPending
 					|| !bot.deliveryCargo.isEmpty()) {
 					continue;
 				}
@@ -1825,7 +1898,8 @@ public final class CannonSession {
 						if (selected != null) botsByTarget.computeIfAbsent(selected.getUUID(), ignored -> new ArrayList<>()).add(bot);
 					}
 						for (Bot bot : bots) {
-							if ((bot.personalTask != null && !bot.emergencyCombat) || bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty()) {
+							if (portalTransits.containsKey(bot.name) || (bot.personalTask != null && !bot.emergencyCombat)
+								|| bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty()) {
 								continue;
 						}
 					String oldTarget = botAttackTargets.get(bot.name);
@@ -2297,10 +2371,11 @@ public final class CannonSession {
 		if (phase != Phase.ACTIVE) return;
 		boolean idleHuntMode = order == Order.NEUTRAL || order == Order.HUNT;
 		Config cfg = Config.get();
-		for (Bot bot : bots) {
-			ServerPlayer soldier = onlineBot(server, bot);
-			if (soldier == null || bot.failed || !bot.equipped) continue;
-			boolean needsFood = soldier.getFoodData().getFoodLevel() <= 6 && !hasEdibleFood(soldier);
+			for (Bot bot : bots) {
+				ServerPlayer soldier = onlineBot(server, bot);
+				if (soldier == null || bot.failed || !bot.equipped) continue;
+				if (portalTransits.containsKey(bot.name)) continue;
+				boolean needsFood = soldier.getFoodData().getFoodLevel() <= 6 && !hasEdibleFood(soldier);
 				if (!idleHuntMode || bot.personalTask != null || bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty()
 				|| botAttackTargets.containsKey(bot.name) || !needsFood) {
 				stopFoodForaging(server, bot, soldier);
@@ -2368,7 +2443,8 @@ public final class CannonSession {
 			ServerLevel leaderLevel = leader == null ? null : (ServerLevel) leader.level();
 			if (leaderLevel != null) tickCommanderSparring(server, leaderLevel, now);
 			for (Bot bot : bots) {
-				if (bot.failed || !bot.equipped || bot.personalTask != null || bot.returnToMainTeamPending
+				if (bot.failed || !bot.equipped || portalTransits.containsKey(bot.name)
+					|| bot.personalTask != null || bot.returnToMainTeamPending
 					|| bot.foodForaging || !bot.deliveryCargo.isEmpty() || botAttackTargets.containsKey(bot.name)
 					|| botFollowTargets.containsKey(bot.name)) continue;
 				ServerPlayer soldier = onlineBot(server, bot);
@@ -2775,6 +2851,8 @@ public final class CannonSession {
 	}
 
 	private void stopBotOrders(MinecraftServer server, Bot bot, ServerPlayer player) {
+		PortalTransit transit = portalTransits.remove(bot.name);
+		if (transit != null) completePortalOrder(server, transit.order, false);
 		Config cfg = Config.get();
 		ServerLevel level = (ServerLevel) player.level();
 		Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, player.position());
@@ -3533,6 +3611,10 @@ public final class CannonSession {
 	}
 
 	private record PortalOrder(Bot bot, PortalBatch batch, int index) {
+	}
+
+	private record PortalTransit(Bot bot, PortalOrder order, ResourceKey<Level> sourceDimension,
+		ResourceKey<Level> targetDimension, BlockPos destination, long deadline) {
 	}
 
 	private static final class Pearl {
