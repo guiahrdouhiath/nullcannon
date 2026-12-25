@@ -63,7 +63,7 @@ final class PortalTransit {
 	final BlockPos destination;
 	final BlockPos sourceAnchor;
 	final Direction approachDirection;
-	final BlockPos routeTarget;
+	final Vec3 routeTarget;
 	final long deadline;
 	final Vec3 initialPosition;
 	double lastProgressRouteDistance;
@@ -73,7 +73,7 @@ final class PortalTransit {
 
 	PortalTransit(Bot bot, PortalOrder order, ResourceKey<Level> sourceDimension,
 		ResourceKey<Level> targetDimension, BlockPos destination, BlockPos sourceAnchor,
-		Direction approachDirection, BlockPos routeTarget, long deadline,
+		Direction approachDirection, Vec3 routeTarget, long deadline,
 		Vec3 initialPosition, long now) {
 		this.bot = bot;
 		this.order = order;
@@ -85,7 +85,7 @@ final class PortalTransit {
 		this.routeTarget = routeTarget;
 		this.deadline = deadline;
 		this.initialPosition = initialPosition;
-		this.lastProgressRouteDistance = initialPosition.distanceTo(Vec3.atCenterOf(routeTarget));
+		this.lastProgressRouteDistance = initialPosition.distanceTo(routeTarget);
 		this.lastProgressTick = now;
 	}
 

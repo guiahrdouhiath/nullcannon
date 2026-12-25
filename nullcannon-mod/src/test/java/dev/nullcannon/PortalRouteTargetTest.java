@@ -4,36 +4,26 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 final class PortalRouteTargetTest {
 	@Test
-	void targetsTheSecondPurplePortalCellAtFloorLevel() {
+	void gotoWaypointIsCenteredAndAtTheStandableFeetHeight() {
 		BlockPos sourceAnchor = new BlockPos(100, 70, 200);
 
-		BlockPos target = PortalRouteTarget.portalInterior(sourceAnchor, Direction.EAST);
-
-		assertEquals(new BlockPos(100, 69, 201), target);
+		assertEquals(new Vec3(103.5, 70.0, 201.5),
+			PortalRouteTarget.portalExit(sourceAnchor, Direction.EAST));
 	}
 
 	@Test
-	void targetsPurpleInteriorAcrossPortalWidthForEachApproachDirection() {
+	void routeWaypointKeepsTheExpectedCrossingSideForAllCardinalDirections() {
 		BlockPos sourceAnchor = new BlockPos(-3, 80, 7);
 
-		assertEquals(new BlockPos(-2, 79, 7), PortalRouteTarget.portalInterior(sourceAnchor, Direction.SOUTH));
-		assertEquals(new BlockPos(-3, 79, 8), PortalRouteTarget.portalInterior(sourceAnchor, Direction.WEST));
-		assertEquals(new BlockPos(-2, 79, 7), PortalRouteTarget.portalInterior(sourceAnchor, Direction.NORTH));
-		assertEquals(new BlockPos(-3, 79, 8), PortalRouteTarget.portalInterior(sourceAnchor, Direction.EAST));
-	}
-
-	@Test
-	void routeTargetRequiresCrossingPortalPlaneBeyondVexBotArrivalRadius() {
-		BlockPos sourceAnchor = new BlockPos(100, 70, 200);
-
-		assertEquals(new BlockPos(103, 69, 201), PortalRouteTarget.portalExit(sourceAnchor, Direction.EAST));
-		assertEquals(new BlockPos(97, 69, 201), PortalRouteTarget.portalExit(sourceAnchor, Direction.WEST));
-		assertEquals(new BlockPos(101, 69, 203), PortalRouteTarget.portalExit(sourceAnchor, Direction.SOUTH));
-		assertEquals(new BlockPos(101, 69, 197), PortalRouteTarget.portalExit(sourceAnchor, Direction.NORTH));
+		assertEquals(new Vec3(0.5, 80.0, 8.5), PortalRouteTarget.portalExit(sourceAnchor, Direction.EAST));
+		assertEquals(new Vec3(-5.5, 80.0, 8.5), PortalRouteTarget.portalExit(sourceAnchor, Direction.WEST));
+		assertEquals(new Vec3(-1.5, 80.0, 10.5), PortalRouteTarget.portalExit(sourceAnchor, Direction.SOUTH));
+		assertEquals(new Vec3(-1.5, 80.0, 4.5), PortalRouteTarget.portalExit(sourceAnchor, Direction.NORTH));
 	}
 
 	@Test

@@ -950,16 +950,16 @@ public final class CannonSession {
 					NullCannon.LOG.info("[NULL Cannon] portal approach for {} yielded to combat", transit.bot.name);
 					continue;
 				}
-				double routeDistance = soldier.position().distanceTo(Vec3.atCenterOf(transit.routeTarget));
+				double routeDistance = soldier.position().distanceTo(transit.routeTarget);
 				if (PortalRouteProgress.distanceImproved(transit.lastProgressRouteDistance, routeDistance)) {
 					transit.lastProgressRouteDistance = routeDistance;
 					transit.lastProgressTick = now;
 				} else if (now - transit.lastProgressTick >= 100L) {
 					Map<String, String> retryVars = baseVars(Config.get(), ownerName, transit.bot.name,
 						(ServerLevel) soldier.level(), soldier.position());
-					retryVars.put("x", Integer.toString(transit.routeTarget.getX()));
-					retryVars.put("y", Integer.toString(transit.routeTarget.getY()));
-					retryVars.put("z", Integer.toString(transit.routeTarget.getZ()));
+					retryVars.put("x", CommandRunner.coord(transit.routeTarget.x));
+					retryVars.put("y", CommandRunner.coord(transit.routeTarget.y));
+					retryVars.put("z", CommandRunner.coord(transit.routeTarget.z));
 					int retryResult = CommandRunner.run(server, (ServerLevel) soldier.level(), soldier.position(),
 						retryVars, Config.get().commands.goToPosition);
 					assistPortalRoute(soldier, transit);
@@ -1032,7 +1032,7 @@ public final class CannonSession {
 			Vec3 currentPosition = soldier.position();
 			Vec3 displacement = currentPosition.subtract(transit.initialPosition);
 			Vec3 velocity = soldier.getDeltaMovement();
-			double distanceToRouteTarget = currentPosition.distanceTo(Vec3.atCenterOf(transit.routeTarget));
+			double distanceToRouteTarget = currentPosition.distanceTo(transit.routeTarget);
 			String result = commandResult == null ? "n/a" : commandResult.toString();
 			String message = "[NULL Cannon] portal transit diagnostic stage={} bot={} dimension={} "
 				+ "start=({}, {}, {}) current=({}, {}, {}) displacement=({}, {}, {}) movedFromStart={} "
@@ -1139,10 +1139,10 @@ public final class CannonSession {
 				destination.getX(), destination.getY(), destination.getZ(),
 				targetLevel.dimension().identifier());
 			Map<String, String> gotoVars = baseVars(Config.get(), ownerName, task.bot.name, sourceLevel, soldier.position());
-			BlockPos routeTarget = PortalRouteTarget.portalExit(sourceAnchor, facing);
-			gotoVars.put("x", Integer.toString(routeTarget.getX()));
-			gotoVars.put("y", Integer.toString(routeTarget.getY()));
-			gotoVars.put("z", Integer.toString(routeTarget.getZ()));
+			Vec3 routeTarget = PortalRouteTarget.portalExit(sourceAnchor, facing);
+			gotoVars.put("x", CommandRunner.coord(routeTarget.x));
+			gotoVars.put("y", CommandRunner.coord(routeTarget.y));
+			gotoVars.put("z", CommandRunner.coord(routeTarget.z));
 			int gotoResult = CommandRunner.run(server, sourceLevel, soldier.position(), gotoVars,
 				Config.get().commands.goToPosition);
 			if (gotoResult <= 0) {
