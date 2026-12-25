@@ -956,8 +956,7 @@ public final class CannonSession {
 					retryVars.put("z", Integer.toString(transit.routeTarget.getZ()));
 					int retryResult = CommandRunner.run(server, (ServerLevel) soldier.level(), soldier.position(),
 						retryVars, Config.get().commands.goToPosition);
-					NullCannon.LOG.warn("[NULL Cannon] {} made no portal-approach progress for 5 seconds; reissued goto to {} {} {} (result {})",
-						transit.bot.name, transit.routeTarget.getX(), transit.routeTarget.getY(), transit.routeTarget.getZ(), retryResult);
+					logPortalTransitDiagnostics("no-progress", soldier, transit, retryResult);
 					transit.lastProgressPosition = soldier.position();
 					transit.lastProgressTick = now;
 				}
@@ -965,9 +964,35 @@ public final class CannonSession {
 					portalTransits.remove(transit.bot.name);
 					stopBotOrders(server, transit.bot, soldier);
 					completePortalOrder(server, transit.order, false);
-					NullCannon.LOG.warn("[NULL Cannon] {} did not enter its portal within {} seconds; goto stopped",
-						transit.bot.name, PORTAL_TRANSIT_TIMEOUT_TICKS / 20);
+					logPortalTransitDiagnostics("timeout", soldier, transit, null);
 				}
+			}
+		}
+
+		private void logPortalTransitDiagnostics(String event, ServerPlayer soldier, PortalTransit transit,
+			Integer commandResult) {
+			Vec3 currentPosition = soldier.position();
+			Vec3 displacement = currentPosition.subtract(transit.initialPosition);
+			Vec3 velocity = soldier.getDeltaMovement();
+			double distanceToRouteTarget = currentPosition.distanceTo(Vec3.atCenterOf(transit.routeTarget));
+			String result = commandResult == null ? "n/a" : commandResult.toString();
+			String message = "[NULL Cannon] portal transit diagnostic stage={} bot={} dimension={} "
+				+ "start=({}, {}, {}) current=({}, {}, {}) displacement=({}, {}, {}) movedFromStart={} "
+				+ "velocity=({}, {}, {}) onGround={} routeTarget={} distanceToRouteTarget={} gotoResult={}";
+			if ("sent".equals(event)) {
+				NullCannon.LOG.info(message, event, transit.bot.name, soldier.level().dimension().identifier(),
+					transit.initialPosition.x, transit.initialPosition.y, transit.initialPosition.z,
+					currentPosition.x, currentPosition.y, currentPosition.z,
+					displacement.x, displacement.y, displacement.z, displacement.length(),
+					velocity.x, velocity.y, velocity.z, soldier.onGround(), transit.routeTarget,
+					distanceToRouteTarget, result);
+			} else {
+				NullCannon.LOG.warn(message, event, transit.bot.name, soldier.level().dimension().identifier(),
+					transit.initialPosition.x, transit.initialPosition.y, transit.initialPosition.z,
+					currentPosition.x, currentPosition.y, currentPosition.z,
+					displacement.x, displacement.y, displacement.z, displacement.length(),
+					velocity.x, velocity.y, velocity.z, soldier.onGround(), transit.routeTarget,
+					distanceToRouteTarget, result);
 			}
 		}
 
@@ -1068,12 +1093,11 @@ public final class CannonSession {
 				completePortalOrder(server, task, false);
 				return;
 			}
-			portalTransits.put(task.bot.name, new PortalTransit(task.bot, task,
+			PortalTransit transit = new PortalTransit(task.bot, task,
 				sourceLevel.dimension(), targetLevel.dimension(), destination, routeTarget,
-				now + PORTAL_TRANSIT_TIMEOUT_TICKS, soldier.position(), now));
-			NullCannon.LOG.info("[NULL Cannon] sent {} through its source portal at {} {} {} toward {} {} {} (timeout {} seconds)",
-				task.bot.name, sourceAnchor.getX(), sourceAnchor.getY(), sourceAnchor.getZ(),
-				routeTarget.getX(), routeTarget.getY(), routeTarget.getZ(), PORTAL_TRANSIT_TIMEOUT_TICKS / 20);
+				now + PORTAL_TRANSIT_TIMEOUT_TICKS, soldier.position(), now);
+			portalTransits.put(task.bot.name, transit);
+			logPortalTransitDiagnostics("sent", soldier, transit, gotoResult);
 		}
 
 		private BlockPos findRandomPortalDestination(ServerLevel level, ServerPlayer target, PortalOrder task, Direction direction) {
