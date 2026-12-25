@@ -51,6 +51,7 @@ import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
@@ -960,6 +961,7 @@ public final class CannonSession {
 					retryVars.put("x", CommandRunner.coord(transit.routeTarget.x));
 					retryVars.put("y", CommandRunner.coord(transit.routeTarget.y));
 					retryVars.put("z", CommandRunner.coord(transit.routeTarget.z));
+					buildPortalDeck((ServerLevel) soldier.level(), soldier, soldier.position(), PortalRouteTarget.portalInterior(transit.sourceAnchor, transit.approachDirection), transit.sourceAnchor.getY());
 					int retryResult = CommandRunner.run(server, (ServerLevel) soldier.level(), soldier.position(),
 						retryVars, Config.get().commands.goToPosition);
 					assistPortalRoute(soldier, transit);
@@ -976,12 +978,37 @@ public final class CannonSession {
 			}
 		}
 
+		private void buildPortalDeck(ServerLevel level, ServerPlayer soldier, Vec3 lineup, Vec3 interior, int floorY) {
+			int x0 = (int) Math.floor(Math.min(lineup.x, interior.x));
+			int x1 = (int) Math.floor(Math.max(lineup.x, interior.x));
+			int z0 = (int) Math.floor(Math.min(lineup.z, interior.z));
+			int z1 = (int) Math.floor(Math.max(lineup.z, interior.z));
+			for (int x = x0; x <= x1; x++) {
+				for (int z = z0; z <= z1; z++) {
+					BlockPos floor = new BlockPos(x, floorY - 1, z);
+					if (!level.hasChunkAt(floor)) continue;
+					BlockState current = level.getBlockState(floor);
+					if (!current.isAir()) continue;
+					for (int y = floorY; y <= floorY + 1; y++) {
+						BlockPos cell = new BlockPos(x, y, z);
+						if (!level.hasChunkAt(cell)) continue;
+						BlockState cellState = level.getBlockState(cell);
+						if (cellState.isAir() || cellState.hasBlockEntity() || cellState.is(BlockTags.PORTALS)
+							|| cellState.getDestroySpeed(level, cell) < 0.0F) continue;
+						level.destroyBlock(cell, true, soldier);
+					}
+					level.setBlock(floor, Blocks.COBBLESTONE.defaultBlockState(), 3);
+				}
+			}
+		}
+
 		private void assistPortalRoute(ServerPlayer soldier, PortalTransit transit) {
 			ServerLevel level = (ServerLevel) soldier.level();
 			BlockPos feet = soldier.blockPosition();
 			Direction forward = transit.approachDirection;
+			BlockPos deckFeet = new BlockPos(feet.getX(), transit.sourceAnchor.getY(), feet.getZ());
 			for (int step = 0; step <= 2 && transit.blocksBroken < PORTAL_MAX_ASSIST_BREAKS; step++) {
-				BlockPos column = feet.relative(forward, step);
+				BlockPos column = deckFeet.relative(forward, step);
 				for (int y = 0; y <= 1 && transit.blocksBroken < PORTAL_MAX_ASSIST_BREAKS; y++) {
 					BlockPos pos = column.above(y);
 					if (pos.closerToCenterThan(Vec3.atCenterOf(transit.sourceAnchor), 1.5)
@@ -998,7 +1025,7 @@ public final class CannonSession {
 				}
 			}
 			if (transit.blocksPlaced >= PORTAL_MAX_ASSIST_PLACES) return;
-			BlockPos footing = feet.relative(forward).below();
+			BlockPos footing = new BlockPos(feet.getX(), transit.sourceAnchor.getY() - 1, feet.getZ()).relative(forward);
 			if (!level.hasChunkAt(footing) || !level.getBlockState(footing).isAir()) return;
 			BlockPos support = footing.below();
 			if (!level.hasChunkAt(support) || level.getBlockState(support).isAir()
@@ -1111,6 +1138,7 @@ public final class CannonSession {
 			String moveToPortalLineup = "tp {name} " + CommandRunner.coord(temporary.x) + " " + CommandRunner.coord(temporary.y)
 				+ " " + CommandRunner.coord(temporary.z) + " " + CommandRunner.coord(soldier.getYRot())
 				+ " " + CommandRunner.coord(soldier.getXRot());
+			buildPortalDeck(sourceLevel, soldier, temporary, PortalRouteTarget.portalInterior(sourceAnchor, facing), sourceAnchor.getY());
 			int moved = CommandRunner.run(server, sourceLevel, original, vars, moveToPortalLineup);
 			if (moved <= 0) {
 				completePortalOrder(server, task, false);
