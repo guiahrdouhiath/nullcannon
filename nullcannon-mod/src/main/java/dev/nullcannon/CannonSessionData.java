@@ -66,7 +66,7 @@ final class PortalTransit {
 	final BlockPos routeTarget;
 	final long deadline;
 	final Vec3 initialPosition;
-	Vec3 lastProgressPosition;
+	double lastProgressRouteDistance;
 	long lastProgressTick;
 	int blocksBroken;
 	int blocksPlaced;
@@ -85,7 +85,7 @@ final class PortalTransit {
 		this.routeTarget = routeTarget;
 		this.deadline = deadline;
 		this.initialPosition = initialPosition;
-		this.lastProgressPosition = initialPosition;
+		this.lastProgressRouteDistance = initialPosition.distanceTo(Vec3.atCenterOf(routeTarget));
 		this.lastProgressTick = now;
 	}
 

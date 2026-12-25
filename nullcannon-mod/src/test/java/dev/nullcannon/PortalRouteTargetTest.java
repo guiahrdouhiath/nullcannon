@@ -23,4 +23,15 @@ final class PortalRouteTargetTest {
 		assertEquals(new BlockPos(-3, 79, 11), PortalRouteTarget.beyondSource(sourceAnchor, Direction.SOUTH));
 		assertEquals(new BlockPos(-7, 79, 7), PortalRouteTarget.beyondSource(sourceAnchor, Direction.WEST));
 	}
+
+	@Test
+	void movementAwayFromWaypointDoesNotCountAsProgress() {
+		assertEquals(false, PortalRouteProgress.distanceImproved(5.0, 15.0));
+	}
+
+	@Test
+	void onlyMeaningfulDistanceReductionCountsAsProgress() {
+		assertEquals(true, PortalRouteProgress.distanceImproved(5.0, 4.4));
+		assertEquals(false, PortalRouteProgress.distanceImproved(5.0, 4.8));
+	}
 }

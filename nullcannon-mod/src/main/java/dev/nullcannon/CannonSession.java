@@ -950,8 +950,9 @@ public final class CannonSession {
 					NullCannon.LOG.info("[NULL Cannon] portal approach for {} yielded to combat", transit.bot.name);
 					continue;
 				}
-				if (soldier.position().distanceToSqr(transit.lastProgressPosition) >= 0.25) {
-					transit.lastProgressPosition = soldier.position();
+				double routeDistance = soldier.position().distanceTo(Vec3.atCenterOf(transit.routeTarget));
+				if (PortalRouteProgress.distanceImproved(transit.lastProgressRouteDistance, routeDistance)) {
+					transit.lastProgressRouteDistance = routeDistance;
 					transit.lastProgressTick = now;
 				} else if (now - transit.lastProgressTick >= 100L) {
 					Map<String, String> retryVars = baseVars(Config.get(), ownerName, transit.bot.name,
@@ -963,7 +964,7 @@ public final class CannonSession {
 						retryVars, Config.get().commands.goToPosition);
 					assistPortalRoute(soldier, transit);
 					logPortalTransitDiagnostics("no-progress", soldier, transit, retryResult);
-					transit.lastProgressPosition = soldier.position();
+					transit.lastProgressRouteDistance = routeDistance;
 					transit.lastProgressTick = now;
 				}
 				if (now >= transit.deadline) {
