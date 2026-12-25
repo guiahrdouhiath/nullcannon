@@ -897,7 +897,7 @@ public final class CannonSession {
 				portalQueue.addLast(new PortalOrder(available.get(i), batch, i));
 			}
 			commanderMessage(server, "Приказ принят: " + available.size() + " NULL по очереди создадут отдельные порталы к «"
-				+ target.getName().getString() + "». Их сторона цели — в свободном воздухе на Y≈80 и в пределах 5–64 блоков; бой имеет приоритет.");
+				+ target.getName().getString() + "». Сторона цели распределяется по высотам Y≥70 (до трёх порталов на диапазон 5 блоков), в пределах 5–64 блоков; бой имеет приоритет.");
 		}
 
 		private void tickPortalQueue(MinecraftServer server, long now) {
@@ -921,7 +921,7 @@ public final class CannonSession {
 			Direction facing = soldier.getDirection();
 			BlockPos sourceAnchor = soldier.blockPosition().relative(facing, 1).above();
 			PortalTargetLayout.Offset offset = PortalTargetLayout.offset(task.index, task.batch.total);
-			int targetY = 80;
+			int targetY = PortalTargetLayout.targetY(task.index, target.blockPosition().getY());
 			BlockPos destination = new BlockPos((int) Math.floor(target.getX()) + offset.x(), targetY,
 				(int) Math.floor(target.getZ()) + offset.z());
 			double dx = destination.getX() + 0.5 - target.getX();
@@ -931,16 +931,6 @@ public final class CannonSession {
 			boolean destinationInRange = targetDistance >= 5.0 && targetDistance <= 64.0;
 			boolean targetSiteAvailable = destinationInRange
 				&& portalSiteAtExactAnchor(targetLevel, destination, facing.getOpposite());
-			if (!targetSiteAvailable && destination.getY() != target.blockPosition().getY()) {
-				destination = new BlockPos(destination.getX(), target.blockPosition().getY(), destination.getZ());
-				dx = destination.getX() + 0.5 - target.getX();
-				dy = destination.getY() + 0.5 - target.getY();
-				dz = destination.getZ() + 0.5 - target.getZ();
-				targetDistance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-				destinationInRange = targetDistance >= 5.0 && targetDistance <= 64.0;
-				targetSiteAvailable = destinationInRange
-					&& portalSiteAtExactAnchor(targetLevel, destination, facing.getOpposite());
-			}
 			if (!destinationInRange || !targetSiteAvailable
 				|| !portalSiteAtExactAnchor(sourceLevel, sourceAnchor, facing.getOpposite())) {
 				completePortalOrder(server, task, false);
