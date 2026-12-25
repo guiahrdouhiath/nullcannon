@@ -966,9 +966,9 @@ public final class CannonSession {
 					buildPortalDeck((ServerLevel) soldier.level(), soldier, retryLineup, retryInterior, transit.sourceAnchor.getY());
 					Map<String, String> retryTpVars = baseVars(Config.get(), ownerName, transit.bot.name,
 						(ServerLevel) soldier.level(), soldier.position());
-					retryTpVars.put("x", CommandRunner.coord(retryInterior.x));
-					retryTpVars.put("y", CommandRunner.coord(retryInterior.y));
-					retryTpVars.put("z", CommandRunner.coord(retryInterior.z));
+					retryTpVars.put("x", CommandRunner.coord(retryLineup.x));
+					retryTpVars.put("y", CommandRunner.coord(retryLineup.y));
+					retryTpVars.put("z", CommandRunner.coord(retryLineup.z));
 					CommandRunner.run(server, (ServerLevel) soldier.level(), soldier.position(), retryTpVars,
 						Config.get().commands.teleport);
 					int retryResult = CommandRunner.run(server, (ServerLevel) soldier.level(), soldier.position(),
