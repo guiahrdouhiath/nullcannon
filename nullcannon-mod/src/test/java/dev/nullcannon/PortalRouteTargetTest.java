@@ -27,6 +27,16 @@ final class PortalRouteTargetTest {
 	}
 
 	@Test
+	void routeTargetRequiresCrossingPortalPlaneBeyondVexBotArrivalRadius() {
+		BlockPos sourceAnchor = new BlockPos(100, 70, 200);
+
+		assertEquals(new BlockPos(103, 69, 201), PortalRouteTarget.portalExit(sourceAnchor, Direction.EAST));
+		assertEquals(new BlockPos(97, 69, 201), PortalRouteTarget.portalExit(sourceAnchor, Direction.WEST));
+		assertEquals(new BlockPos(101, 69, 203), PortalRouteTarget.portalExit(sourceAnchor, Direction.SOUTH));
+		assertEquals(new BlockPos(101, 69, 197), PortalRouteTarget.portalExit(sourceAnchor, Direction.NORTH));
+	}
+
+	@Test
 	void movementAwayFromWaypointDoesNotCountAsProgress() {
 		assertEquals(false, PortalRouteProgress.distanceImproved(5.0, 15.0));
 	}

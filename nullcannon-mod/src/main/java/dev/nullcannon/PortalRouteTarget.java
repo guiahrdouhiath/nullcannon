@@ -3,8 +3,10 @@ package dev.nullcannon;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 
-/** Calculates a VexBot waypoint inside the purple portal blocks of one source portal. */
+/** Calculates VexBot waypoints for entering one source portal. */
 final class PortalRouteTarget {
+	private static final int EXIT_OFFSET_BLOCKS = 3;
+
 	private PortalRouteTarget() {
 	}
 
@@ -15,5 +17,12 @@ final class PortalRouteTarget {
 		Direction widthDirection = movementDirection.getAxis() == Direction.Axis.X
 			? Direction.SOUTH : Direction.EAST;
 		return sourceAnchor.relative(widthDirection).below();
+	}
+
+	static BlockPos portalExit(BlockPos sourceAnchor, Direction movementDirection) {
+		// VexBot 3.3.35 and 3.3.59 solo goto consider a target reached within 1.6
+		// horizontal blocks. Put its goal beyond the portal plane so the arrival
+		// radius overlaps the portal only after the bot has crossed it.
+		return portalInterior(sourceAnchor, movementDirection).relative(movementDirection, EXIT_OFFSET_BLOCKS);
 	}
 }
