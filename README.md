@@ -6,7 +6,7 @@ Because everything happens on the server with plain vanilla items, sounds and pa
 
 * Minecraft 26.3, Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3, Java 25
 * Requires **VexBot 3.3.35+mc26.3 or newer** for native shield/axe combat; current compatibility review used **3.3.59+mc26.3** (server-side bots are managed through VexBot commands).
-* Optional: **SkinsRestorer**. When its `skin` command is registered, NULL Cannon requests the skin of account `289uqwa98syhfi` for each bot as it joins; SkinsRestorer is not a required dependency.
+* Optional add-ons: **SkinsRestorer** — when its `skin` command is registered, NULL Cannon requests the skin of account `289uqwa98syhfi` for each bot as it joins; it is not required. **Null Portals Fabric for Minecraft 26.3** — optional server-side add-on for `null portal to "nick"` / `нулл портал к «нику»`; install [CurseForge file 9634289](https://www.curseforge.com/minecraft/mc-mods/null-portals/files/9634289) in the server's `mods/` folder. Clients do not need it.
 * Server environment only (`"environment": "server"`), MIT license. Copyright (c) 2026 `al_cull`; everyone may use, modify, copy, publish and distribute the code under the MIT terms in `LICENSE`.
 
 ---
@@ -110,7 +110,7 @@ No chat command is needed. During an active session the mod captures fresh drops
 
 ### Installation
 
-1. Download `nullcannon-2.0.30.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
+1. Download `nullcannon-2.0.31.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
 2. The server needs Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 and VexBot 3.3.35+mc26.3 or newer in `mods/` as well (3.3.59+mc26.3 is the current reviewed release). Portal commands are optional; for them, add the server-side [Null Portals Fabric 26.3 file 9634289](https://www.curseforge.com/minecraft/mc-mods/null-portals/files/9634289) (`null-portals-fabric-26.3-0.2.jar`) to `mods/`. Do not install it on clients.
 3. Set `pause-when-empty-seconds=0` in `server.properties` (a paused server never places bots). NULL Cannon also turns VexBot `leavewhenempty` off when it starts a session; this keeps the fake players connected but does not convert them to real authenticated accounts.
 4. Start the server once. `config/nullcannon.json` is created next to the other mods' configs; edit it, then `/nullcannon reload`.
@@ -185,14 +185,14 @@ Requirements: JDK 25. Minecraft 26.3 is shipped unobfuscated, so the build uses 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# result: nullcannon-mod/build/libs/nullcannon-2.0.30.jar
+# result: nullcannon-mod/build/libs/nullcannon-2.0.31.jar
 ```
 
 (Windows: `gradlew.bat build`. The Gradle wrapper downloads Gradle 9.9.4, Minecraft 26.3 and Fabric API from the Fabric/Mojang Maven repositories.)
 
 ### Test checklist
 
-1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 2.0.30`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces; session timeout defaults are `0`.
+1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 2.0.31`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces; session timeout defaults are `0`.
 2. **`/nullcannon test`.** As an OP run `/nullcannon test` and cast/reel the rod. Expect the Commander `___________` wearing the Silence/Quartz trimmed chestplate, with enchanted elytra in inventory plus its mace/wind charges/spear and tools. The test army remains until `/nullcannon stop` or actual activation of the session-marked control totem unless an explicit test timeout is configured.
 3. **Full drop.** `/nullcannon` and fire once: 25 pearls, 25 soldiers. `vexbot team <team> targets list` shows `mode = specific`; a nearby loaded player is added, while the owner is excluded by default (the owner's explicit `null attack me` order opts in), and soldiers or distant/unloaded players are not. The radius-35 / diameter-70 trajectory and this new target filter still need a fresh live-server run; the previous live test covered the Bedrock connection and the earlier radius-75 build.
 4. **Control totem persistence and activation.** During a session run `clear <owner>` or throw the marked totem away: the army must remain active. Then cause that marked totem to trigger vanilla death protection: only then should the session start full cleanup and send `done`. An unmarked totem must not end the session.
@@ -232,7 +232,7 @@ cd nullcannon-mod
 
 * Minecraft 26.3, Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3, Java 25
 * Нужен **VexBot 3.3.35+mc26.3 или новее** для штатной тактики щита/топора; совместимость статически проверена на **3.3.59+mc26.3**. Ботами управляет VexBot, NULL Cannon сам фейк-игроков не создаёт.
-* Необязательно: **SkinsRestorer**. Если его команда `skin` зарегистрирована, NULL Cannon запрашивает скин аккаунта `289uqwa98syhfi` для каждого вошедшего бота; SkinsRestorer не является обязательной зависимостью.
+* Необязательные дополнения: **SkinsRestorer** — если зарегистрирована его команда `skin`, NULL Cannon запрашивает скин аккаунта `289uqwa98syhfi` для каждого вошедшего бота; он не обязателен. **Null Portals Fabric для Minecraft 26.3** — необязательное серверное дополнение для приказа `нулл портал к «нику»`; установите [файл CurseForge 9634289](https://www.curseforge.com/minecraft/mc-mods/null-portals/files/9634289) в серверную папку `mods/`. Клиентам он не нужен.
 * Только сервер (`"environment": "server"`), лицензия MIT. Copyright (c) 2026 `al_cull`; любой человек может использовать, изменять, копировать, публиковать и распространять код на условиях MIT из файла `LICENSE`.
 
 Офлайн-проверка почвенных профилей и sparse-пакетов цивилизаций описана в [tools/README.md](tools/README.md); она работает с файлами manifest/package и не меняет мир или runtime executor.
@@ -328,7 +328,7 @@ NULL никогда не выбирает и не атакует игроков 
 
 ### Установка
 
-1. Возьмите `nullcannon-2.0.30.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
+1. Возьмите `nullcannon-2.0.31.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
 2. На сервере должны быть Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 и VexBot 3.3.35+mc26.3 или новее (сейчас проверен 3.3.59+mc26.3). Порталы необязательны; для них добавьте в серверную папку `mods/` [Null Portals Fabric 26.3, файл 9634289](https://www.curseforge.com/minecraft/mc-mods/null-portals/files/9634289) (`null-portals-fabric-26.3-0.2.jar`). На клиент его устанавливать не нужно.
 3. В `server.properties` поставьте `pause-when-empty-seconds=0` (на сервере в паузе боты не ставятся).
 4. Запустите сервер один раз. Создастся `config/nullcannon.json`; отредактируйте его и выполните `/nullcannon reload`.
@@ -397,14 +397,14 @@ NULL никогда не выбирает и не атакует игроков 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# результат: nullcannon-mod/build/libs/nullcannon-2.0.30.jar
+# результат: nullcannon-mod/build/libs/nullcannon-2.0.31.jar
 ```
 
 (На Windows: `gradlew.bat build`. Gradle wrapper сам скачает Gradle 9.9.4, Minecraft 26.3 и Fabric API с Maven-репозиториев Fabric/Mojang.)
 
 ### Чек-лист проверки
 
-1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 2.0.30`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет; тайм-ауты по умолчанию равны `0`.
+1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 2.0.31`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет; тайм-ауты по умолчанию равны `0`.
 2. **`/nullcannon test`.** Забросьте и смотайте удочку. Ожидайте Commander `___________` в нагруднике с Trim Silence и кварцевым материалом; элитры находятся в его инвентаре вместе с булавой, зарядами ветра, копьём и инструментами. Тестовая армия остаётся до `/nullcannon stop` или фактического срабатывания помеченного контрольного тотема, если тайм-аут явно не включён в конфиге.
 3. **Полный залп.** `/nullcannon` и один выстрел: 25 жемчужин, 25 солдат. `vexbot team <team> targets list` показывает `mode = specific`: ближайший загруженный игрок добавляется; владелец исключён по умолчанию, но может включить себя приказом `нулл убейте меня`; солдаты и дальние/незагруженные игроки не добавляются. Траекторию радиуса 35 (диаметра 70) и новый фильтр видимости ещё нужно отдельно прогнать на живом сервере; предыдущий live-тест покрывал подключение Bedrock и сборку с радиусом 75.
 4. **Сохранение и срабатывание тотема.** Во время сессии выполните `clear <owner>` или выбросьте помеченный тотем: армия должна остаться. Затем добейтесь срабатывания именно этого предмета при смертельном уроне: только тогда начинается полная очистка и приходит `done`. Обычный непомеченный тотем не должен завершать сессию.
