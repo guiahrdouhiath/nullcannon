@@ -70,6 +70,10 @@ final class PortalTransit {
 	long lastProgressTick;
 	int blocksBroken;
 	int blocksPlaced;
+	/** Consecutive ticks the bot has been under immediate combat pressure. */
+	int combatPressureTicks;
+	/** True once the bot has spent at least one tick inside the portal cell. */
+	boolean portalContactStarted;
 
 	PortalTransit(Bot bot, PortalOrder order, ResourceKey<Level> sourceDimension,
 		ResourceKey<Level> targetDimension, BlockPos destination, BlockPos sourceAnchor,

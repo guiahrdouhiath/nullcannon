@@ -943,12 +943,41 @@ public final class CannonSession {
 					completePortalOrder(server, transit.order, arrivedAtDestination);
 					continue;
 				}
-				if (transit.bot.emergencyCombat || botAttackTargets.containsKey(transit.bot.name)
-					|| hasNearbyHostileMob(transit.bot, soldier, now)) {
+				// Combat must not cancel a transit on the very first tick it is
+				// noticed. On a live server (log 2a6f96b, 2.0.54) three bots that
+				// had their portal pair opened and were sent through the portal
+				// were cancelled 0-5 seconds later because a hostile mob stood
+				// within 12 blocks of the lineup (hasNearbyHostileMob) or the
+				// generic target sync had already assigned them an attack
+				// target — even though the transit needs only ~80 ticks of
+				// portal contact and the bot is teleported into the portal cell
+				// and held there. Count sustained pressure instead: once the
+				// bot has touched the portal, let the transit finish (the
+				// 600-tick deadline still bounds it); only a bot that never
+				// reached the portal and stays under pressure for 100 ticks
+				// yields, and then it is re-queued for a fresh attempt rather
+				// than dropped from the batch.
+				boolean combatPressure = transit.bot.emergencyCombat
+					|| botAttackTargets.containsKey(transit.bot.name)
+					|| hasNearbyHostileMob(transit.bot, soldier, now);
+				if (combatPressure) {
+					transit.combatPressureTicks++;
+				} else {
+					transit.combatPressureTicks = 0;
+				}
+				boolean insidePortalCell = soldier.blockPosition().equals(
+					BlockPos.containing(PortalRouteTarget.portalInterior(transit.sourceAnchor, transit.approachDirection)));
+				if (insidePortalCell) {
+					transit.portalContactStarted = true;
+				}
+				if (combatPressure && !transit.portalContactStarted
+					&& transit.combatPressureTicks >= 100) {
 					portalTransits.remove(transit.bot.name);
 					stopBotOrders(server, transit.bot, soldier);
-					completePortalOrder(server, transit.order, false);
-					NullCannon.LOG.info("[NULL Cannon] portal approach for {} yielded to combat", transit.bot.name);
+					transit.order.siteAttempts = 0;
+					portalQueue.addLast(transit.order);
+					NullCannon.LOG.info("[NULL Cannon] portal approach for {} yielded to combat after {} ticks without portal contact; re-queued",
+						transit.bot.name, transit.combatPressureTicks);
 					continue;
 				}
 					double routeDistance = soldier.position().distanceTo(transit.routeTarget);
