@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -52,6 +53,7 @@ import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.NetherPortalBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
@@ -124,6 +126,13 @@ public final class CannonSession {
 		private final List<Bot> bots = new ArrayList<>();
 		private final ArrayDeque<PortalOrder> portalQueue = new ArrayDeque<>();
 		private final Map<String, PortalTransit> portalTransits = new HashMap<>();
+		// Every portal end this session has opened (key: bot name, value:
+		// source anchor). Portal ends are permanent, so when a bot's own pair
+		// is broken it can still enter through another NULL's pair: Null
+		// Portals links are bidirectional and usable by any player.
+		private final Map<String, BlockPos> openedPortalSources = new LinkedHashMap<>();
+		private final Map<String, BlockPos> openedPortalDestinations = new LinkedHashMap<>();
+		private int sharedPortalCursor;
 		private final Set<UUID> portalTargetsOrdered = new HashSet<>();
 	private final Set<MineBlockKey> claimedMineBlocks = new HashSet<>();
 	private final Map<UUID, DeathLootRecord> deathLootByPlayer = new HashMap<>();
@@ -965,13 +974,54 @@ public final class CannonSession {
 				} else {
 					transit.combatPressureTicks = 0;
 				}
-				boolean insidePortalCell = soldier.blockPosition().equals(
-					BlockPos.containing(PortalRouteTarget.portalInterior(transit.sourceAnchor, transit.approachDirection)));
-				if (insidePortalCell) {
-					transit.portalContactStarted = true;
-				}
-				if (combatPressure && !transit.portalContactStarted
-					&& transit.combatPressureTicks >= 100) {
+					boolean insidePortalCell = soldier.blockPosition().equals(
+						BlockPos.containing(PortalRouteTarget.portalInterior(transit.sourceAnchor, transit.approachDirection)));
+					if (insidePortalCell) {
+						transit.portalContactStarted = true;
+					}
+					// A portal can still be destroyed under a bot that is
+					// already standing in it (a neighbour's route assist, a
+					// mob, terrain). Null Portals then deletes the link and
+					// no amount of standing in the empty cell will transit.
+					// Detect that within the first seconds and switch this
+					// bot to another NULL's intact pair instead of waiting
+					// out the full 600-tick deadline.
+					// "No portal contact" alone is the wrong trigger: the bot
+					// is teleported into the cell almost immediately, so by
+					// the time the break is noticed portalContactStarted is
+					// already true (live test, 2.0.56 candidate: own link
+					// removed, bot stood in the empty cell, never rerouted).
+					// The reliable signal is the cell itself being empty:
+					// while the bot stands in it, the block at its feet must
+					// be nether_portal; if it is air, the end is gone.
+					// Do not also require insidePortalCell: the hold logic
+					// parks the bot on the cell boundary (blockPosition can
+					// be the neighbouring block while the bot still counts
+					// as inside), so that equality misses real breaks
+					// (live test, 2.0.56 candidate 2: bot at 303.5 stood in
+					// the broken end while portalInterior block was 304).
+					// Gate on a dedicated 40-tick timer, NOT lastProgressTick:
+					// the no-progress retry below resets lastProgressTick
+					// every 40 ticks, so a "100 ticks since progress" gate
+					// never fires (live test, 2.0.56 candidate 3: bot stood
+					// in the broken end until the 600-tick deadline).
+					boolean portalCellEmpty = !((ServerLevel) soldier.level()).getBlockState(
+						soldier.blockPosition()).is(Blocks.NETHER_PORTAL);
+					if (!transit.sharedPortal && portalCellEmpty
+						&& now - transit.lastBrokenCheckTick >= 40L
+						&& !isPortalEndIntact((ServerLevel) soldier.level(), transit.sourceAnchor,
+							transit.approachDirection)) {
+						transit.lastBrokenCheckTick = now;
+						PortalTransit shared = tryStartSharedPortalTransit(server, transit, soldier, now);
+						if (shared != null) {
+							portalTransits.put(transit.bot.name, shared);
+							continue;
+						}
+						NullCannon.LOG.warn("[NULL Cannon] portal pair for {} is broken and no intact shared portal is available yet; will retry",
+							transit.bot.name);
+					}
+					if (combatPressure && !transit.portalContactStarted
+						&& transit.combatPressureTicks >= 100) {
 					portalTransits.remove(transit.bot.name);
 					stopBotOrders(server, transit.bot, soldier);
 					transit.order.siteAttempts = 0;
@@ -1067,6 +1117,141 @@ public final class CannonSession {
 			}
 		}
 
+/**
+ * True when every interior cell of the 2x3 end at {@code anchor} still
+ * holds a nether_portal block with the axis matching the movement
+ * direction — the same condition Null Portals' LinkManager.isIntact
+ * uses to keep (or delete) the link. An unloaded chunk counts as
+ * intact, mirroring isIntact's leniency.
+ */
+private boolean isPortalEndIntact(ServerLevel level, BlockPos anchor, Direction movementDirection) {
+Direction width = PortalRouteTarget.portalWidthDirection(movementDirection);
+Direction.Axis axis = movementDirection.getAxis() == Direction.Axis.Z
+? Direction.Axis.X : Direction.Axis.Z;
+if (!level.hasChunkAt(anchor)
+|| !level.hasChunkAt(anchor.offset(width.getStepX(), 2, width.getStepZ()))) {
+return true;
+}
+for (int w = 0; w < 2; w++) {
+for (int h = 0; h < 3; h++) {
+BlockPos cell = anchor.offset(width.getStepX() * w, h, width.getStepZ() * w);
+BlockState state = level.getBlockState(cell);
+if (!state.is(Blocks.NETHER_PORTAL)
+|| state.getValue(NetherPortalBlock.AXIS) != axis) {
+return false;
+}
+}
+}
+return true;
+}
+
+/**
+ * True when {@code pos} lies inside the full 4x5 frame box (width
+ * indices -1..2, height indices -1..3) of any portal end this session
+ * has opened, source or destination side. Route assist and deck
+ * building must never destroy blocks there: breaking even one frame
+ * or interior block makes Null Portals delete the whole link.
+ */
+private boolean isProtectedPortalCell(ServerLevel level, BlockPos pos) {
+for (Map.Entry<String, BlockPos> entry : openedPortalSources.entrySet()) {
+if (isInPortalBox(entry.getValue(), pos)) return true;
+}
+for (Map.Entry<String, BlockPos> entry : openedPortalDestinations.entrySet()) {
+if (isInPortalBox(entry.getValue(), pos)) return true;
+}
+return false;
+}
+
+private boolean isInPortalBox(BlockPos anchor, BlockPos pos) {
+int dx = pos.getX() - anchor.getX();
+int dz = pos.getZ() - anchor.getZ();
+int dy = pos.getY() - anchor.getY();
+if (dy < -1 || dy > 3) return false;
+// The end extends +X or +Z from its anchor; cover both axes with
+// a 4x4 horizontal box so protection never depends on guessing
+// which axis a particular end was built with.
+return dx >= -1 && dx <= 2 && dz >= -1 && dz <= 2;
+}
+
+/**
+ * Starts a replacement transit for {@code failed} through another
+ * NULL's already-open pair. The destination end of that pair is
+ * near the same portal target, which is exactly where this bot was
+ * supposed to arrive. Returns null when no intact shared pair (or
+ * no buildable approach) is available right now.
+ */
+private PortalTransit tryStartSharedPortalTransit(MinecraftServer server, PortalTransit failed,
+ServerPlayer soldier, long now) {
+ServerLevel sourceLevel = (ServerLevel) soldier.level();
+List<Map.Entry<String, BlockPos>> candidates = new ArrayList<>(openedPortalSources.entrySet());
+if (candidates.isEmpty()) return null;
+int start = Math.floorMod(sharedPortalCursor++, candidates.size());
+for (int i = 0; i < candidates.size(); i++) {
+Map.Entry<String, BlockPos> candidate = candidates.get((start + i) % candidates.size());
+String ownerName = candidate.getKey();
+if (ownerName.equals(failed.bot.name)) continue;
+BlockPos sharedAnchor = candidate.getValue();
+Direction sharedDirection = null;
+PortalTransit ownerTransit = portalTransits.get(ownerName);
+if (ownerTransit != null && ownerTransit.sourceAnchor.equals(sharedAnchor)) {
+sharedDirection = ownerTransit.approachDirection;
+} else {
+sharedDirection = inferSharedPortalDirection(sourceLevel, sharedAnchor);
+}
+if (sharedDirection == null) continue;
+if (!isPortalEndIntact(sourceLevel, sharedAnchor, sharedDirection)) continue;
+BlockPos sharedDestination = openedPortalDestinations.get(ownerName);
+if (sharedDestination == null) continue;
+Vec3 lineup = PortalRouteTarget.portalLineup(sharedAnchor, sharedDirection);
+Vec3 interior = PortalRouteTarget.portalInterior(sharedAnchor, sharedDirection);
+buildPortalDeck(sourceLevel, soldier, lineup, interior, sharedAnchor.getY());
+Map<String, String> vars = baseVars(Config.get(), ownerName, failed.bot.name,
+sourceLevel, soldier.position());
+String moveToLineup = "tp {name} " + CommandRunner.coord(lineup.x) + " "
++ CommandRunner.coord(lineup.y) + " " + CommandRunner.coord(lineup.z) + " "
++ CommandRunner.coord(soldier.getYRot()) + " " + CommandRunner.coord(soldier.getXRot());
+if (CommandRunner.run(server, sourceLevel, soldier.position(), vars, moveToLineup) <= 0) {
+continue;
+}
+Vec3 routeTarget = PortalRouteTarget.portalExit(sharedAnchor, sharedDirection);
+Map<String, String> gotoVars = baseVars(Config.get(), ownerName, failed.bot.name,
+sourceLevel, soldier.position());
+gotoVars.put("x", CommandRunner.coord(routeTarget.x));
+gotoVars.put("y", CommandRunner.coord(routeTarget.y));
+gotoVars.put("z", CommandRunner.coord(routeTarget.z));
+int gotoResult = CommandRunner.run(server, sourceLevel, soldier.position(), gotoVars,
+Config.get().commands.goToPosition);
+if (gotoResult <= 0) continue;
+PortalTransit shared = new PortalTransit(failed.bot, failed.order,
+failed.sourceDimension, failed.targetDimension, sharedDestination,
+sharedAnchor, sharedDirection, routeTarget,
+now + PORTAL_TRANSIT_TIMEOUT_TICKS, soldier.position(), now);
+shared.sharedPortal = true;
+shared.sharedSourceAnchor = sharedAnchor;
+shared.sharedApproachDirection = sharedDirection;
+NullCannon.LOG.info("[NULL Cannon] {} rerouted through shared portal of {} at {} {} {} -> {} {} {}",
+failed.bot.name, ownerName, sharedAnchor.getX(), sharedAnchor.getY(), sharedAnchor.getZ(),
+sharedDestination.getX(), sharedDestination.getY(), sharedDestination.getZ());
+logPortalTransitDiagnostics("sent", soldier, shared, gotoResult);
+return shared;
+}
+return null;
+}
+
+/**
+ * Movement direction for a shared source end whose owner is no
+ * longer in transit: the end's portal blocks carry their axis, and
+ * the movement axis is perpendicular to it. The sign is chosen so
+ * the lineup sits on the side the stranded bot can be teleported
+ * to (both sides are equivalent for a linked pair).
+ */
+private Direction inferSharedPortalDirection(ServerLevel level, BlockPos anchor) {
+BlockState state = level.getBlockState(anchor);
+if (!state.is(Blocks.NETHER_PORTAL)) return null;
+Direction.Axis portalAxis = state.getValue(NetherPortalBlock.AXIS);
+return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
+}
+
 		private void buildPortalDeck(ServerLevel level, ServerPlayer soldier, Vec3 lineup, Vec3 interior, int floorY) {
 			int x0 = (int) Math.floor(Math.min(lineup.x, interior.x));
 			int x1 = (int) Math.floor(Math.max(lineup.x, interior.x));
@@ -1085,7 +1270,8 @@ public final class CannonSession {
 						// Never demolish the portal we just placed (or its obsidian
 						// frame): Null Portals deletes the link as soon as any cell
 						// of an end is no longer intact.
-						if (cellState.isAir() || cellState.hasBlockEntity() || cellState.is(BlockTags.PORTALS)
+						if (isProtectedPortalCell(level, cell)
+							|| cellState.isAir() || cellState.hasBlockEntity() || cellState.is(BlockTags.PORTALS)
 							|| cellState.is(Blocks.OBSIDIAN)
 							|| cellState.getDestroySpeed(level, cell) < 0.0F) continue;
 						level.destroyBlock(cell, true, soldier);
@@ -1107,7 +1293,14 @@ public final class CannonSession {
 					if (pos.closerToCenterThan(Vec3.atCenterOf(transit.sourceAnchor), 1.5)
 						|| !level.hasChunkAt(pos)) continue;
 					BlockState state = level.getBlockState(pos);
-					if (state.isAir() || state.hasBlockEntity() || state.is(BlockTags.PORTALS)
+					// On a crowded lineup a bot's approach column can overlap a
+					// neighbour's portal frame/interior (log d236606: the only
+					// three failures were exactly this — another bot's assist
+					// broke blocks inside their portal cells, Null Portals
+					// dropped the link, and the owner stood in an empty cell
+					// until timeout). Never break inside any opened portal end.
+					if (isProtectedPortalCell(level, pos)
+						|| state.isAir() || state.hasBlockEntity() || state.is(BlockTags.PORTALS)
 						|| state.getDestroySpeed(level, pos) < 0.0F) continue;
 					if (level.destroyBlock(pos, true, soldier)) {
 						transit.blocksBroken++;
@@ -1272,6 +1465,8 @@ public final class CannonSession {
 				task.bot.name, target.getName().getString(), sourceAnchor.getX(), sourceAnchor.getY(), sourceAnchor.getZ(),
 				destination.getX(), destination.getY(), destination.getZ(),
 				targetLevel.dimension().identifier());
+			openedPortalSources.put(task.bot.name, sourceAnchor);
+			openedPortalDestinations.put(task.bot.name, destination);
 			Map<String, String> gotoVars = baseVars(Config.get(), ownerName, task.bot.name, sourceLevel, soldier.position());
 			Vec3 routeTarget = PortalRouteTarget.portalExit(sourceAnchor, facing);
 			gotoVars.put("x", CommandRunner.coord(routeTarget.x));

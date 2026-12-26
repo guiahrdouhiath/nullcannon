@@ -74,6 +74,14 @@ final class PortalTransit {
 	int combatPressureTicks;
 	/** True once the bot has spent at least one tick inside the portal cell. */
 	boolean portalContactStarted;
+	/** True when this transit reuses another bot's already-open portal pair. */
+	boolean sharedPortal;
+	/** Anchor of the shared source end when {@link #sharedPortal} is set. */
+	BlockPos sharedSourceAnchor;
+	/** Movement direction of the shared source end when {@link #sharedPortal} is set. */
+	Direction sharedApproachDirection;
+	/** Last tick the own-portal integrity check ran (progress resets must not starve it). */
+	long lastBrokenCheckTick;
 
 	PortalTransit(Bot bot, PortalOrder order, ResourceKey<Level> sourceDimension,
 		ResourceKey<Level> targetDimension, BlockPos destination, BlockPos sourceAnchor,
@@ -91,6 +99,7 @@ final class PortalTransit {
 		this.initialPosition = initialPosition;
 		this.lastProgressRouteDistance = initialPosition.distanceTo(routeTarget);
 		this.lastProgressTick = now;
+		this.lastBrokenCheckTick = now;
 	}
 
 	Bot bot() { return bot; }
