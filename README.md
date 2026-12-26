@@ -65,8 +65,11 @@ The OP who owns the active session may issue these commands without `/`, using `
 * `null from "nick"` / `нулл от «ник»` — retreats to a fixed point 16 blocks away instead of continually moving its destination
 * `null follow "nick"` / `нулл следуйте «ник»` — all modes arrange available followers around the target in a complete 360° circle, including while the target moves; bots retain their normal combat response to hostile targets. Movement, not look jitter, controls the heading
 * `null ranks N` / `нулл шеренга по N` — follows the commander in stable rows of N soldiers; the maximum is the active roster size (25 in the usual regular/super modes, 50 by default in civilization mode)
-* `null portal to "nick"` / `нулл портал к «ник»` — requires the optional Null Portals mod; queues one separate linked coordinate pair per available NULL and routes each NULL into its own source portal
-* `null mine/dig/excavate/harvest/chop down <item> [amount]` / `нулл вскопай/накопай/наруби «предмет» [количество]` — accepts natural verb variants and multi-word item names; amount is optional. Without it each miner works until its tool breaks or `null stop` is issued. `wood`, `logs`, and `дерево` mean all vanilla log/stem types.
+* `null formation wedge/circle/column/rows` / `нулл строй клин/круг/колонна/шеренга` — formation presets around the commander (2.0.58): wedge ahead of the commander, a full circle, a single-file column, or the default rows. Presets are live-tested; bots settle into place and hold without circling.
+* `null status` / `нулл статус` (also `состояние`, `доклад`, `report`) — per-bot status report to the owner (2.0.58): readiness, current order and stuck state for every NULL, with a short cooldown between reports.
+* `null recall through portal` / `нулл все в портал ко мне` (also `все к мне через портал`, `отзови всех через портал`, `all portal to me`, `portal recall`) — recalls the whole army to the commander through portals (2.0.58): each NULL gets its own portal pair exiting right next to the commander.
+* `null portal to "nick"` / `нулл портал к «нику»` — requires the optional Null Portals mod; queues one separate linked coordinate pair per available NULL and routes each NULL into its own source portal
+* `null mine/dig/excavate/harvest/chop down <item> [amount]` / `нулл вскопай/накопай/выкопай/наруби/сруби «предмет» [количество]` — accepts natural verb variants and multi-word item names; amount is optional. Without it each miner works until its tool breaks or `null stop` is issued. `wood`, `logs`, and `дерево` mean all vanilla log/stem types.
 * `null build house` / `нулл здесь строим дом` — available in every active session mode after NULL have joined. Builds the built-in compact 11×5×9 starter house (304 full-block targets) from the leader's current block position; leave an 11×9 footprint clear. Its entrance is open and its front faces world −Z.
 * `null stop` / `нулл стоп` — cancels movement, attacks and personal orders, then holds position without removing the army
 * `null charge` / `нулл заряжай` — in a `notview` session, equips every available NULL bot and refreshes invisibility for 5 minutes
@@ -98,6 +101,8 @@ NULL never targets or retaliates against creative-mode players, including throug
 
 Idle patrol checks that a waypoint is dry and that the sampled ground corridor beyond its starting point does not cross water or lava. If a bot is already in liquid, it may attempt to leave from that starting cell, but subsequent samples must be dry. If no dry route is found, NULL cancels the stale idle `goto` and retries later instead of choosing a wet waypoint. The periodic scaffold window may help around ordinary terrain, but this is not a guarantee that a bot can bridge every body of water; unsafe routes are skipped.
 
+Stuck recovery (2.0.58): a bot that has a fresh `goto` destination but makes no net progress toward it for about 10 seconds (e.g. wedged against a wall or inside a box) is nudged sideways and the goto is reissued, alternating sides on repeated attempts; each nudge is logged as `stuck (no progress Nx, moved M); nudging aside`. Bots merely holding position near a stationary commander are exempt, and combat, portal transit, personal tasks and deliveries are never interrupted. Verified live on a bedrock-box test: only the wedged bot triggered recovery.
+
 After a target dies or the owner disconnects, the soldiers remain in the world; session and test timeouts are disabled by default. Each active NULL session runs `vexbot settings leavewhenempty off`, so VexBot does not kick all soldiers after 30 seconds without a human player. The bots remain VexBot fake players (`ServerPlayer` entities): the multiplayer server-list count includes them, but this does not turn them into authenticated Mojang/Microsoft accounts or human players for third-party host/accounting systems. The army leaves through `/nullcannon stop`, actual activation of the session-marked control totem, or `null "thanks"` / `нулл «спасибо»`; bot departure and dismissal notices go only to the session owner, not global chat. When VexBot fake players join or leave, NULL Cannon invalidates the cached server status so the vanilla multiplayer server-list player count refreshes and includes them.
 
 ### Addressed soldier requests (`/nullsay`)
@@ -110,7 +115,7 @@ No chat command is needed. During an active session the mod captures fresh drops
 
 ### Installation
 
-1. Download `nullcannon-2.0.57.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
+1. Download `nullcannon-2.0.58.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
 2. The server needs Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 and VexBot 3.3.35+mc26.3 or newer in `mods/` as well (3.3.59+mc26.3 is the current reviewed release). Portal commands are optional; for them, add the server-side [Null Portals Fabric 26.3 file 9634289](https://www.curseforge.com/minecraft/mc-mods/null-portals/files/9634289) (`null-portals-fabric-26.3-0.2.jar`) to `mods/`. Do not install it on clients.
 3. Set `pause-when-empty-seconds=0` in `server.properties` (a paused server never places bots). NULL Cannon also turns VexBot `leavewhenempty` off when it starts a session; this keeps the fake players connected but does not convert them to real authenticated accounts.
 4. Start the server once. `config/nullcannon.json` is created next to the other mods' configs; edit it, then `/nullcannon reload`.
@@ -185,7 +190,7 @@ Requirements: JDK 25. Minecraft 26.3 is shipped unobfuscated, so the build uses 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# result: nullcannon-mod/build/libs/nullcannon-2.0.57.jar
+# result: nullcannon-mod/build/libs/nullcannon-2.0.58.jar
 ```
 
 (Windows: `gradlew.bat build`. The Gradle wrapper downloads Gradle 9.9.4, Minecraft 26.3 and Fabric API from the Fabric/Mojang Maven repositories.)
@@ -292,6 +297,9 @@ cd nullcannon-mod
 * `null from "nick"` / `нулл от «ник»` — отходит в фиксированную точку в 16 блоках от цели, а не уводит её дальше каждый тик
 * `null follow "nick"` / `нулл следуйте «ник»` — в обычном режиме, пока цель стоит, NULL располагаются кругом, а при движении следуют колонной по одному; в цивилизации весь отряд держится расширенным кругом и при движении (примерно 20 блоков радиуса при 50 NULL). Направление берётся из перемещения, не из поворотов головы
 * `null ranks N` / `нулл шеренга по N` — следует за командиром устойчивыми рядами; предел равен размеру активного ростера (обычно 25, в цивилизации по умолчанию 50)
+* `null formation wedge/circle/column/rows` / `нулл строй клин/круг/колонна/шеренга` — пресеты строя вокруг командира (2.0.58): клин впереди командира, полный круг, колонна по одному или штатная шеренга. Проверено на живом сервере: боты встают в строй и держат его без кружения.
+* `null status` / `нулл статус` (также `состояние`, `доклад`, `report`) — отчёт о состоянии каждого NULL владельцу (2.0.58): готовность, текущий приказ и признак застревания по каждому боту, с коротким кулдауном между отчётами.
+* `null recall through portal` / `нулл все в портал ко мне` (также `все к мне через портал`, `отзови всех через портал`, `all portal to me`, `portal recall`) — отзыв всей армии к командиру через порталы (2.0.58): каждый NULL получает свою пару порталов с выходом прямо рядом с командиром.
 * `null portal to "nick"` / `нулл портал к «нику»` — требует необязательный мод Null Portals; ставит в очередь отдельную связанную пару координатных порталов для каждого доступного NULL
 * `null mine/dig/excavate/harvest/chop down <item> [amount]` / `нулл вскопай/накопай/выкопай/наруби/сруби «предмет» [количество]` — синонимы и многословные названия; количество необязательно. Без числа каждый копает до поломки инструмента или команды `нулл стоп`. `дерево`/`logs` означает все ванильные типы брёвен и стеблей; `дубовые брёвна`/`oak logs` выбирает дуб. Например: `нулл накопай «колотый глубинный сланец» 16` ищет именно `cobbled_deepslate`.
 * `null build house` / `нулл здесь строим дом` — доступно во всех активных режимах после входа ботов. Строится встроенный компактный дом 11×5×9 (304 целевых блока) от текущей позиции лидера; оставьте свободную площадку 11×9. Вход намеренно открыт, фасад направлен на север (−Z).
@@ -320,6 +328,8 @@ NULL никогда не выбирает и не атакует игроков 
 
 Перед выдачей idle `goto` мод проверяет сухую точку назначения и дискретно проверяет участок земли по маршруту: после стартовой позиции путь, пересекающий воду или лаву, пропускается. Если бот уже находится в жидкости, он может попытаться выйти из стартовой клетки, но все следующие точки должны быть сухими. Если безопасного маршрута нет, NULL останавливает старый idle `goto` и пробует снова позднее. Периодическое строительство может помочь обойти обычный рельеф, но не гарантирует переправу через любой водоём; опасный маршрут пропускается.
 
+Восстановление после застревания (2.0.58): если у бота есть свежий `goto`, но за ~10 секунд нет чистого сближения с целью (бот упёрся в стену или сидит в коробке), он получает боковой толчок и повторный `goto`, стороны чередуются при повторах; каждый толчок пишется в лог как `stuck (no progress Nx, moved M); nudging aside`. Боты, просто удерживающие позицию у неподвижного командира, исключены, а бой, портальный транзит, личные задания и доставка не прерываются. Проверено на живом тесте с bedrock-коробкой: восстановление сработало только для запертого бота.
+
 После смерти цели или выхода владельца солдаты остаются в мире; штатные тайм-ауты сессии и теста отключены. Армия уходит по `/nullcannon stop`, при фактическом срабатывании помеченного контрольного тотема либо по `null "thanks"` / `нулл «спасибо»`; выбрасывание, потеря, очистка или замена предмета не завершает сессию. Уведомления об уходе ботов и роспуске армии видит только лидер, не весь чат. При входе и выходе VexBot fake-player’ов мод сбрасывает кэш статуса сервера, чтобы обновлялся счётчик игроков в меню списка серверов и учитывал NULL.
 
 ### Передача дропа после смерти
@@ -328,7 +338,7 @@ NULL никогда не выбирает и не атакует игроков 
 
 ### Установка
 
-1. Возьмите `nullcannon-2.0.57.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
+1. Возьмите `nullcannon-2.0.58.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
 2. На сервере должны быть Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 и VexBot 3.3.35+mc26.3 или новее (сейчас проверен 3.3.59+mc26.3). Порталы необязательны; для них добавьте в серверную папку `mods/` [Null Portals Fabric 26.3, файл 9634289](https://www.curseforge.com/minecraft/mc-mods/null-portals/files/9634289) (`null-portals-fabric-26.3-0.2.jar`). На клиент его устанавливать не нужно.
 3. В `server.properties` поставьте `pause-when-empty-seconds=0` (на сервере в паузе боты не ставятся).
 4. Запустите сервер один раз. Создастся `config/nullcannon.json`; отредактируйте его и выполните `/nullcannon reload`.
@@ -397,14 +407,14 @@ NULL никогда не выбирает и не атакует игроков 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# результат: nullcannon-mod/build/libs/nullcannon-2.0.57.jar
+# результат: nullcannon-mod/build/libs/nullcannon-2.0.58.jar
 ```
 
 (На Windows: `gradlew.bat build`. Gradle wrapper сам скачает Gradle 9.9.4, Minecraft 26.3 и Fabric API с Maven-репозиториев Fabric/Mojang.)
 
 ### Чек-лист проверки
 
-1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 2.0.57`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет; тайм-ауты по умолчанию равны `0`.
+1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 2.0.58`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет; тайм-ауты по умолчанию равны `0`.
 2. **`/nullcannon test`.** Забросьте и смотайте удочку. Ожидайте Commander `___________` в нагруднике с Trim Silence и кварцевым материалом; элитры находятся в его инвентаре вместе с булавой, зарядами ветра, копьём и инструментами. Тестовая армия остаётся до `/nullcannon stop` или фактического срабатывания помеченного контрольного тотема, если тайм-аут явно не включён в конфиге.
 3. **Полный залп.** `/nullcannon` и один выстрел: 25 жемчужин, 25 солдат. `vexbot team <team> targets list` показывает `mode = specific`: ближайший загруженный игрок добавляется; владелец исключён по умолчанию, но может включить себя приказом `нулл убейте меня`; солдаты и дальние/незагруженные игроки не добавляются. Траекторию радиуса 35 (диаметра 70) и новый фильтр видимости ещё нужно отдельно прогнать на живом сервере; предыдущий live-тест покрывал подключение Bedrock и сборку с радиусом 75.
 4. **Сохранение и срабатывание тотема.** Во время сессии выполните `clear <owner>` или выбросьте помеченный тотем: армия должна остаться. Затем добейтесь срабатывания именно этого предмета при смертельном уроне: только тогда начинается полная очистка и приходит `done`. Обычный непомеченный тотем не должен завершать сессию.

@@ -39,15 +39,22 @@ final class PortalOrder {
 	final Bot bot;
 	final PortalBatch batch;
 	final int index;
+	/** True for portal recall: exit end must land right at the target player. */
+	final boolean exactAtTarget;
 	int siteAttempts;
 	int noSiteCandidates;
 	int outsideRangeCandidates;
 	int tooCloseCandidates;
 
 	PortalOrder(Bot bot, PortalBatch batch, int index) {
+		this(bot, batch, index, false);
+	}
+
+	PortalOrder(Bot bot, PortalBatch batch, int index, boolean exactAtTarget) {
 		this.bot = bot;
 		this.batch = batch;
 		this.index = index;
+		this.exactAtTarget = exactAtTarget;
 	}
 
 	Bot bot() { return bot; }

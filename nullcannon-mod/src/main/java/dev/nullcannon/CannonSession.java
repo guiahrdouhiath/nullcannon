@@ -182,6 +182,30 @@ public final class CannonSession {
 			GUARD, KILL, FOLLOW, FORMATION, APPROACH, RETREAT, HOLD
 	}
 
+	/** Formation presets selectable with one chat order (idea 6). */
+	private enum FormationPreset {
+		/** Centered rows behind the commander (the classic "ranks" behaviour). */
+		ROWS,
+		/** Wedge: commander bot at the tip, soldiers spread behind in widening rows. */
+		WEDGE,
+		/** Ring around the commander at a fixed radius. */
+		CIRCLE,
+		/** Single file behind the commander (same slots as FOLLOW trail). */
+		COLUMN
+	}
+
+	private FormationPreset formationPreset = FormationPreset.ROWS;
+	/** Per-bot stuck detection (idea 2): last sampled position + tick, no-progress counter. */
+	private final Map<String, Vec3> stuckLastPosition = new HashMap<>();
+	private final Map<String, Long> stuckLastTick = new HashMap<>();
+	private final Map<String, Integer> stuckNoProgress = new HashMap<>();
+	private final Map<String, Long> stuckCooldownUntil = new HashMap<>();
+	/** Last sampled distance-to-destination for progress-based stuck detection. */
+	private final Map<String, Double> stuckLastDistance = new HashMap<>();
+	/** Per-bot last acknowledged order text, for the status report (idea 7). */
+	private final Map<String, String> botLastOrder = new HashMap<>();
+	private long lastStatusTick = Long.MIN_VALUE;
+
 	// FINISHING
 	private int finishStep;
 	private long finishNextAt;
@@ -285,11 +309,12 @@ public final class CannonSession {
 							tickPortalTransits(server, now);
 							tickPortalQueue(server, now);
 						}
-						tickPersonalTasks(server, now);
-							tickTargeting(server, now);
-							tickDestroyEveryone(server);
-							tickFoodForaging(server, now);
-						tickIdleWander(server, now);
+							tickPersonalTasks(server, now);
+								tickTargeting(server, now);
+								tickStuckRecovery(server, now);
+								tickDestroyEveryone(server);
+								tickFoodForaging(server, now);
+							tickIdleWander(server, now);
 							tickCourierTasks(server, now);
 								if (civilizationMode) {
 								}
@@ -890,6 +915,10 @@ public final class CannonSession {
 	}
 
 		private void orderPortals(MinecraftServer server, String requestedTarget) {
+			orderPortals(server, requestedTarget, false);
+		}
+
+		private void orderPortals(MinecraftServer server, String requestedTarget, boolean exactAtTarget) {
 			if (phase != Phase.ACTIVE) {
 				commanderMessage(server, "Сначала дождитесь полной высадки и экипировки NULL.");
 				return;
@@ -918,7 +947,7 @@ public final class CannonSession {
 			PortalBatch batch = new PortalBatch(target.getUUID(), target.getName().getString(), available.size());
 			portalTargetsOrdered.add(target.getUUID());
 			for (int i = 0; i < available.size(); i++) {
-				portalQueue.addLast(new PortalOrder(available.get(i), batch, i));
+				portalQueue.addLast(new PortalOrder(available.get(i), batch, i, exactAtTarget));
 			}
 				commanderMessage(server, "Приказ принят: все " + available.size() + " экипированных NULL (включая несущих вещи) получат отдельные случайные порталы в 1–4 чанках от «"
 					+ target.getName().getString() + "» и пойдут через них. Пары запускаются быстро, по одной за тик; при срочном бое NULL временно ждёт.");
@@ -1396,7 +1425,9 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 				return;
 			}
 			BlockPos sourceAnchor = sourceSite.get();
-			BlockPos destination = findRandomPortalDestination(targetLevel, target, task, facing.getOpposite());
+			BlockPos destination = task.exactAtTarget
+				? findExactPortalDestination(targetLevel, target, task, facing.getOpposite())
+				: findRandomPortalDestination(targetLevel, target, task, facing.getOpposite());
 			if (destination == null) {
 				if (task.siteAttempts < PORTAL_SITE_CANDIDATE_LIMIT) {
 					portalQueue.addLast(task);
@@ -1496,7 +1527,7 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			while (task.siteAttempts < PORTAL_SITE_CANDIDATE_LIMIT
 				&& candidatesThisTick++ < PORTAL_SITE_CANDIDATES_PER_TICK) {
 				task.siteAttempts++;
-				PortalTargetLayout.Offset offset = PortalTargetLayout.randomOffset(PortalTargetLayout.MAX_TARGET_DISTANCE);
+			PortalTargetLayout.Offset offset = PortalTargetLayout.randomOffset(PortalTargetLayout.MAX_TARGET_DISTANCE);
 				int candidateX = (int) Math.floor(target.getX()) + offset.x();
 				int candidateZ = (int) Math.floor(target.getZ()) + offset.z();
 				BlockPos column = new BlockPos(candidateX, target.blockPosition().getY(), candidateZ);
@@ -1548,6 +1579,57 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			}
 			return null;
 		}
+
+	/**
+	 * Exact-exit search for portal recall (idea 8): the exit end must land right
+	 * at the target player instead of 1-4 chunks away, so recalled NULL arrive
+	 * next to the commander. Tries ring slots around the target, nearest first,
+	 * reusing the same site validation as the random search.
+	 */
+	private BlockPos findExactPortalDestination(ServerLevel level, ServerPlayer target, PortalOrder task, Direction direction) {
+		int baseX = (int) Math.floor(target.getX());
+		int baseY = target.blockPosition().getY();
+		int baseZ = (int) Math.floor(target.getZ());
+		Direction.Axis axis = direction.getAxis() == Direction.Axis.Z ? Direction.Axis.X : Direction.Axis.Z;
+		java.util.List<BlockPos> candidates = new java.util.ArrayList<>();
+		for (int radius = 2; radius <= 10; radius++) {
+			for (int dx = -radius; dx <= radius; dx++) {
+				for (int dz = -radius; dz <= radius; dz++) {
+					if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
+					for (int dy = -2; dy <= 2; dy++) {
+						candidates.add(new BlockPos(baseX + dx, baseY + dy, baseZ + dz));
+					}
+				}
+			}
+		}
+		candidates.sort(java.util.Comparator.comparingDouble(pos -> pos.distSqr(new BlockPos(baseX, baseY, baseZ))));
+		int checked = 0;
+		for (BlockPos column : candidates) {
+			if (checked >= PORTAL_SITE_CANDIDATES_PER_TICK) break;
+			checked++;
+			task.siteAttempts++;
+			if (!ensurePortalChunkLoaded(level, column)) {
+				task.noSiteCandidates++;
+				continue;
+			}
+			int surfaceBlockY = portalSurfaceBlockY(level, column.getX(), column.getZ());
+			if (surfaceBlockY == Integer.MIN_VALUE) {
+				task.noSiteCandidates++;
+				continue;
+			}
+			// Try every plausible anchor height at this column: surface+1 first,
+			// then the target's own height and neighbours. portalEndFits demands
+			// fully air cells, so a wrong height is simply rejected.
+			for (int anchorY : new int[]{surfaceBlockY + 1, column.getY(), surfaceBlockY + 2, surfaceBlockY}) {
+				BlockPos anchor = new BlockPos(column.getX(), anchorY, column.getZ());
+				if (portalEndFits(level, anchor, axis)) {
+					return anchor;
+				}
+			}
+			task.noSiteCandidates++;
+		}
+		return null;
+	}
 
 		private int portalSurfaceBlockY(ServerLevel level, int x, int z) {
 			return level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
@@ -1889,6 +1971,47 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			finish(server, "commander thanks", server.getTickCount());
 			return true;
 		}
+		// Formation presets (idea 6): "строй клин/круг/колонна/шеренга", one word each.
+		if (tokens.size() == 2 && (verb.equals("строй") || verb.equals("стройся") || verb.equals("formation")
+			|| verb.equals("preset"))) {
+			FormationPreset preset = switch (tokens.get(1).toLowerCase(java.util.Locale.ROOT)) {
+				case "клин", "wedge" -> FormationPreset.WEDGE;
+				case "круг", "circle", "кольцо", "ring" -> FormationPreset.CIRCLE;
+				case "колонна", "column", "цепочка" -> FormationPreset.COLUMN;
+				case "шеренга", "ряды", "rows", "line" -> FormationPreset.ROWS;
+				default -> null;
+			};
+			if (preset != null) {
+				ServerPlayer commander = owner(server);
+				if (commander == null) return false;
+				formationPreset = preset;
+				switchTo(server, Order.FORMATION, commander);
+				String label = switch (preset) {
+					case WEDGE -> "wedge";
+					case CIRCLE -> "circle";
+					case COLUMN -> "column";
+					case ROWS -> "rows";
+				};
+				commanderMessage(server, "Order accepted: formation preset '" + label + "'. NULL will hold the " + label
+					+ " around/behind you. Use 'null stop' to cancel.");
+				return true;
+			}
+		}
+		// Status report (idea 7): per-bot acknowledgement + army summary.
+		if (joined.equals("статус") || joined.equals("status") || joined.equals("состояние")
+			|| joined.equals("доклад") || joined.equals("report")) {
+			sendStatusReport(server);
+			return true;
+		}
+		// Portal recall (idea 8): every NULL goes through a portal pair to the commander.
+		if (joined.equals("все в портал ко мне") || joined.equals("все к мне через портал")
+			|| joined.equals("отзови всех через портал") || joined.equals("recall through portal")
+			|| joined.equals("all portal to me") || joined.equals("portal recall")) {
+			ServerPlayer commander = owner(server);
+			if (commander == null) return false;
+			orderPortals(server, commander.getName().getString(), true);
+			return true;
+		}
 		if (verb.equals("строй") || verb.equals("стройся") || verb.equals("шеренга") || verb.equals("шеренгой")
 			|| verb.equals("ряд") || verb.equals("ряды") || verb.equals("formation") || verb.equals("ranks") || verb.equals("line")) {
 			int maxWidth = maxFormationWidth();
@@ -2190,7 +2313,59 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 		}
 		setTeamAmbientBehavior(server, next != Order.HOLD);
 		lastTargetSyncTick = Long.MIN_VALUE;
+		for (Bot bot : bots) {
+			botLastOrder.put(bot.name, orderName(next) + (target == null ? "" : " " + target.getName().getString()));
+		}
 		NullCannon.LOG.info("[NULL Cannon] {} : order {} (target {})", ownerName, next, orderTarget);
+	}
+
+	/** Status report (idea 7): army summary + one acknowledgement line per soldier. */
+	private void sendStatusReport(MinecraftServer server) {
+		long now = server.getTickCount();
+		if (lastStatusTick != Long.MIN_VALUE && now - lastStatusTick < 100L) {
+			commanderMessage(server, "Статус запрашивался только что; подождите несколько секунд.");
+			return;
+		}
+		lastStatusTick = now;
+		int alive = 0;
+		int ready = 0;
+		StringBuilder lines = new StringBuilder();
+		for (Bot bot : bots) {
+			ServerPlayer soldier = onlineBot(server, bot);
+			String state;
+			if (bot.failed) {
+				state = "выбыл";
+			} else if (soldier == null || !bot.joined) {
+				state = "нет в сети";
+			} else if (!bot.equipped) {
+				state = "экипируется";
+			} else {
+				alive++;
+				ready++;
+				String last = botLastOrder.getOrDefault(bot.name, orderName(order));
+				String target = botAttackTargets.get(bot.name);
+				if (target != null) {
+					state = "приказ: " + last + " → атака " + target;
+				} else if (botFollowTargets.containsKey(bot.name)) {
+					state = "приказ: " + last + " → цель " + botFollowTargets.get(bot.name);
+				} else if (portalTransits.containsKey(bot.name)) {
+					state = "идёт в портал";
+				} else {
+					state = "приказ: " + last;
+				}
+				double dist = soldier.distanceToSqr(owner(server) == null ? soldier : owner(server));
+				state += String.format(java.util.Locale.ROOT, " (%d м от вас)", (int) Math.sqrt(dist));
+			}
+			lines.append(bot.name).append(" [").append(bot.role).append("]: ").append(state).append('\n');
+		}
+		commanderMessage(server, "Армия: " + alive + "/" + bots.size() + " в строю, приказ — " + orderName(order)
+			+ (orderTarget != null ? " (" + orderTarget + ")" : "") + ", пресет строя — " + formationPreset
+			+ ".");
+		for (String line : lines.toString().split("\n")) {
+			if (!line.isBlank()) commanderMessage(server, line);
+		}
+		NullCannon.LOG.info("[NULL Cannon] status report sent to {}: {}/{} ready, order {}",
+			ownerName, ready, bots.size(), order);
 	}
 
 	private void unknownCommand(MinecraftServer server, String command) {
@@ -2206,7 +2381,10 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			"  null guard \"nick\" / нулл охраняйте «ник»",
 			"  null follow \"nick\" / нулл следуйте «ник» - single-file trail behind the target while moving; holds position while still",
 				"  null ranks <1-" + maxFormationWidth() + "> / нулл шеренга <число> - stable rows behind you; null stop cancels",
-				"  null portal to \"nick\" / нулл портал к «ник» - one linked coordinate portal pair per available NULL",
+				"  null formation wedge/circle/column/rows / нулл строй клин/круг/колонна/шеренга - formation preset; null stop cancels",
+				"  null status / нулл статус - per-soldier report: who is ready and executing which order",
+				"  null all portal to me / нулл все в портал ко мне - recall every NULL through portals to you",
+					"  null portal to \"nick\" / нулл портал к «ник» - one linked coordinate portal pair per available NULL",
 					"  null mine/dig/harvest/chop down <item> [amount] / нулл вскопай/накопай/наруби <предмет> [количество] - amount optional",
 				"  null to \"nick\" / нулл к «ник», null from \"nick\" / нулл от «ник»",
 			"  null stop / нулл стоп - stop following and hold position",
@@ -2584,6 +2762,28 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 		Map<String, ServerPlayer> desiredByBot = order == Order.HUNT
 			? assignBalancedHuntTargets(candidatesByBot)
 			: assignNearestTargets(server, candidatesByBot);
+		// FORMATION/FOLLOW fallback: a bot that lost sight of the commander (chunk
+		// unloaded, out of visibility range) has no candidate at all, so nothing
+		// re-issues its goto and it just stands where it was. If the order target
+		// is online and in the bot's dimension, target it directly anyway.
+		if ((order == Order.FOLLOW || order == Order.FORMATION) && orderTargetUuid != null) {
+			ServerPlayer orderTarget = server.getPlayerList().getPlayer(orderTargetUuid);
+			if (orderTarget != null) {
+				for (Bot bot : bots) {
+					if (desiredByBot.containsKey(bot.name)) continue;
+					ServerPlayer botPlayer = onlineBot(server, bot);
+					if (botPlayer == null || bot.failed || !bot.equipped
+						|| portalTransits.containsKey(bot.name)
+						|| (bot.personalTask != null && !bot.emergencyCombat)
+						|| bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty()) {
+						continue;
+					}
+					if (orderTarget.level() == botPlayer.level()) {
+						desiredByBot.put(bot.name, orderTarget);
+					}
+				}
+			}
+		}
 		if (order == Order.FOLLOW && orderTargetUuid != null) {
 			ServerPlayer followTarget = server.getPlayerList().getPlayer(orderTargetUuid);
 			if (followTarget != null) {
@@ -2687,13 +2887,13 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 									// FOLLOW with a stationary target: the destination is the bot's own
 									// position, so any goto would only make it shuffle in place. Skip the
 									// move entirely while the bot is already near the target.
-									if (order == Order.FOLLOW && !trackedMoveIsMoving && !attack
-										&& selectedTarget.getUUID().equals(orderTargetUuid)) {
-										ServerPlayer self = onlineBot(server, bot);
-										if (self != null && self.distanceToSqr(selectedTarget) <= 256.0) {
-											sendMove = false;
+										if (order == Order.FOLLOW && !trackedMoveIsMoving && !attack
+											&& selectedTarget.getUUID().equals(orderTargetUuid)) {
+											ServerPlayer self = onlineBot(server, bot);
+											if (self != null && self.distanceToSqr(selectedTarget) <= 9.0) {
+												sendMove = false;
+											}
 										}
-									}
 										if (sendMove && bot.superDivision != SuperDivision.FLYER) {
 											moveResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.goToPosition);
 									if (moveResult > 0) {
@@ -3767,9 +3967,27 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 		private Vec3 followingPosition(ServerPlayer target, Bot bot, List<Bot> group) {
 			ServerPlayer botPlayer = onlineBot(target.level().getServer(), bot);
 			if (!trackedMoveIsMoving) {
-				// Commander is standing still: hold current position instead of
-				// sending the bot to a fixed circle slot (that was the circling).
-				return botPlayer != null ? botPlayer.position() : target.position();
+				// Commander is standing still: bots already near him hold position
+				// (no circling), but a distant bot must still walk to its trail
+				// slot — otherwise a bot teleported/scattered away never rejoins
+				// and stuck detection sees a destination equal to its own feet.
+				// Hold only when truly close (within 3 blocks). A wider hold
+				// radius left bots parked up to 16 blocks away with no goto at
+				// all, and stuck detection then mistook them for wedged bots.
+				if (botPlayer != null && botPlayer.distanceToSqr(target) <= 9.0) {
+					return botPlayer.position();
+				}
+				Vec3 stillForward = trackedMoveDirection;
+				Vec3 stillRight = new Vec3(stillForward.z, 0.0, -stillForward.x);
+				int stillSlot = Math.max(0, group.indexOf(bot));
+				int stillColumns = group.size() > 6 ? 2 : 1;
+				int stillRow = stillSlot / stillColumns;
+				int stillColumn = stillSlot % stillColumns;
+				double stillLateral = stillColumns == 1 ? 0.0 : (stillColumn == 0 ? -1.4 : 1.4);
+				double stillBehind = 3.0 + stillRow * 2.5;
+				return target.position()
+					.add(stillForward.scale(-stillBehind))
+					.add(stillRight.scale(stillLateral));
 			}
 			Vec3 forward = trackedMoveDirection;
 			Vec3 right = new Vec3(forward.z, 0.0, -forward.x);
@@ -3792,6 +4010,132 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 		return WorldUtil.standable(level, destination.x, destination.y, destination.z);
 	}
 
+	/**
+	 * Stuck detection/recovery (idea 2). A bot that has an active goto destination
+	 * far away but barely moves for ~5 seconds is wedged against terrain or a
+	 * doorway. Nudge it sideways and re-issue the goto; combat, portal transit,
+	 * personal tasks and delivery jobs are left alone.
+	 */
+		private void tickStuckRecovery(MinecraftServer server, long now) {
+			if (phase != Phase.ACTIVE) return;
+			Config cfg = Config.get();
+			for (Bot bot : bots) {
+				if (bot.failed || !bot.equipped || bot.superDivision == SuperDivision.FLYER) continue;
+				// A bot wedged in a box under FOLLOW/FORMATION/GUARD/APPROACH has an
+				// attack entry for the order target (attacksTarget is true for the
+				// guarded/followed player in those orders), which used to exempt it
+				// from stuck recovery forever. Only a real fight counts as combat:
+				// KILL/HUNT orders, or an attack target that is not the order target
+				// under a positional order.
+				boolean positionalOrder = order == Order.FOLLOW || order == Order.FORMATION
+					|| order == Order.GUARD || order == Order.APPROACH;
+				String attackTarget = botAttackTargets.get(bot.name);
+				boolean realCombat = attackTarget != null
+					&& (!positionalOrder || orderTarget == null
+						|| !attackTarget.equalsIgnoreCase(orderTarget));
+				if (portalTransits.containsKey(bot.name) || bot.personalTask != null
+					|| bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty()
+					|| realCombat) {
+					stuckNoProgress.remove(bot.name);
+					stuckLastDistance.remove(bot.name);
+					continue;
+				}
+			// Goal for progress purposes: the recorded goto destination when one
+			// exists, otherwise the order target's position. FOLLOW with a
+			// stationary commander deliberately sends no goto to bots already
+			// near him, so a missing goto must not blind stuck detection for a
+			// bot that is far away and wedged.
+			Vec3 destination = botGotoPositions.get(bot.name);
+			// A goto older than the sampling window is stale: a bot holding
+			// position near a stationary commander has an old goto somewhere
+			// else and must not be treated as wedged. Only a goto sent within
+			// the current window counts as an active travel goal.
+			long gotoSentAt = botGotoLastSentTicks.getOrDefault(bot.name, Long.MIN_VALUE);
+			boolean gotoFresh = gotoSentAt != Long.MIN_VALUE && now - gotoSentAt <= 200L;
+			if (destination == null || !gotoFresh) {
+				stuckNoProgress.remove(bot.name);
+				stuckLastDistance.remove(bot.name);
+				stuckLastPosition.remove(bot.name);
+				continue;
+			}
+			if (destination == null && orderTargetUuid != null) {
+				ServerPlayer orderPlayer = server.getPlayerList().getPlayer(orderTargetUuid);
+				if (orderPlayer != null && orderPlayer.isAlive()) {
+					destination = orderPlayer.position();
+				}
+			}
+			if (destination == null || !botFollowTargets.containsKey(bot.name)) {
+				stuckNoProgress.remove(bot.name);
+				stuckLastDistance.remove(bot.name);
+				stuckLastPosition.remove(bot.name);
+				continue;
+			}
+			ServerPlayer soldier = onlineBot(server, bot);
+			if (soldier == null || !(soldier.level() instanceof ServerLevel level)) continue;
+			if (soldier.position().distanceToSqr(destination) <= 9.0) {
+				stuckNoProgress.remove(bot.name);
+				stuckLastPosition.put(bot.name, soldier.position());
+				stuckLastTick.put(bot.name, now);
+				continue;
+			}
+			Vec3 last = stuckLastPosition.get(bot.name);
+			Long lastTick = stuckLastTick.get(bot.name);
+			// Sample once per 200-tick window. The window start must NOT be
+			// refreshed while waiting, otherwise the window never elapses and
+			// the progress check below is never reached.
+			if (last == null || lastTick == null) {
+				stuckLastPosition.put(bot.name, soldier.position());
+				stuckLastTick.put(bot.name, now);
+				stuckLastDistance.put(bot.name, Math.sqrt(soldier.position().distanceToSqr(destination)));
+				continue;
+			}
+			if (now - lastTick < 200L) {
+				continue;
+			}
+			double moved = soldier.position().distanceToSqr(last);
+			stuckLastPosition.put(bot.name, soldier.position());
+			stuckLastTick.put(bot.name, now);
+			// Net progress over a 200-tick window matters, not raw movement: a
+			// wedged bot paces/jumps inside its trap and its distance to the
+			// destination oscillates, so per-sample "got closer" checks flap.
+			// Only a real net approach (at least 2 blocks over the window) or a
+			// large displacement counts as progress.
+			double distNow = Math.sqrt(soldier.position().distanceToSqr(destination));
+			Double prevDist = stuckLastDistance.get(bot.name);
+			stuckLastDistance.put(bot.name, distNow);
+			boolean noProgress = moved < 25.0 || prevDist == null || distNow > prevDist - 2.0;
+			if (!noProgress) {
+				stuckNoProgress.remove(bot.name);
+				stuckLastDistance.remove(bot.name);
+				continue;
+			}
+			int streak = stuckNoProgress.merge(bot.name, 1, Integer::sum);
+			if (now < stuckCooldownUntil.getOrDefault(bot.name, Long.MIN_VALUE)) continue;
+			// Wedged: step sideways (alternating side per streak) and re-issue goto.
+			Vec3 toDest = new Vec3(destination.x - soldier.getX(), 0.0, destination.z - soldier.getZ());
+			Vec3 side = toDest.lengthSqr() < 1.0E-4
+				? new Vec3(1.0, 0.0, 0.0)
+				: new Vec3(-toDest.z, 0.0, toDest.x).normalize();
+			double sign = (streak % 2 == 0) ? 1.0 : -1.0;
+			Vec3 nudge = soldier.position().add(side.scale(3.0 * sign)).add(0.0, 1.0, 0.0);
+			nudge = standableFormationDestination(soldier, nudge);
+			Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, soldier.position());
+			vars.put("x", CommandRunner.coord(nudge.x));
+			vars.put("y", CommandRunner.coord(nudge.y));
+			vars.put("z", CommandRunner.coord(nudge.z));
+			int result = CommandRunner.run(server, level, soldier.position(), vars, cfg.commands.goToPosition);
+			stuckCooldownUntil.put(bot.name, now + 200L);
+			NullCannon.LOG.info("[NULL Cannon] {} stuck (no progress {}x, moved {}); nudging aside, goto={}",
+				bot.name, streak, Math.sqrt(moved), result);
+			if (result > 0) {
+				// The bot must actually travel to the nudge point; afterwards the
+				// targeting tick re-issues the real destination once it moved.
+				botGotoPositions.put(bot.name, nudge);
+				botGotoLastSentTicks.put(bot.name, now);
+			}
+		}
+	}
+
 	private boolean hasNearbyHostileMob(Bot bot, ServerPlayer soldier, long now) {
 		if (now >= bot.hostileMobScanAt) {
 			// Only hand over movement when a hostile is close enough to be an immediate fight.
@@ -3804,15 +4148,45 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 		return bot.hostileMobNearby;
 	}
 
-	/** Maintains centered rows; heading follows actual travel and stays fixed while the commander is stopped. */
+	/** Formation slots for the active preset; heading follows actual travel and stays fixed while the commander is stopped. */
 	private Vec3 formationPosition(ServerPlayer commander, Bot bot, List<Bot> group) {
 		Vec3 forward = trackedMoveDirection;
 		Vec3 right = new Vec3(forward.z, 0.0, -forward.x);
+		if (formationPreset == FormationPreset.CIRCLE) {
+			double radius = Math.max(4.0, group.size() * 2.5 / (2.0 * Math.PI));
+			return nearestCirclePosition(commander, bot, group, radius);
+		}
+		if (formationPreset == FormationPreset.COLUMN) {
+			int slot = Math.max(0, group.indexOf(bot));
+			int columns = group.size() > 6 ? 2 : 1;
+			int row = slot / columns;
+			int column = slot % columns;
+			double lateral = columns == 1 ? 0.0 : (column == 0 ? -1.4 : 1.4);
+			return commander.position()
+				.add(forward.scale(-(3.0 + row * 2.5)))
+				.add(right.scale(lateral));
+		}
 		if (bot.role == BotRole.COMMANDER) return commander.position().add(forward.scale(-2.75));
 		if (bot.role == BotRole.COLONEL) return commander.position().add(forward.scale(-5.0));
 		List<Bot> soldiers = group.stream().filter(candidate -> candidate.role == BotRole.SOLDIER).toList();
 		int soldierIndex = Math.max(0, soldiers.indexOf(bot));
 		int soldierCount = Math.max(1, soldiers.size());
+		if (formationPreset == FormationPreset.WEDGE) {
+			// Rows of 1, 3, 5, ... behind the commander bot: a widening wedge.
+			int remaining = soldierIndex;
+			int row = 0;
+			int widthInRow = 1;
+			while (remaining >= widthInRow) {
+				remaining -= widthInRow;
+				row++;
+				widthInRow += 2;
+			}
+			int soldiersInRow = Math.min(widthInRow, Math.max(1, soldierCount - (widthInRow * widthInRow - 1) / 4));
+			double lateralOffset = (remaining - (soldiersInRow - 1) / 2.0) * 2.25;
+			return commander.position()
+				.add(forward.scale(-(7.25 + row * 2.25)))
+				.add(right.scale(lateralOffset));
+		}
 		int row = soldierIndex / formationWidth;
 		int column = soldierIndex % formationWidth;
 		int soldiersInRow = Math.min(formationWidth, Math.max(1, soldierCount - row * formationWidth));
