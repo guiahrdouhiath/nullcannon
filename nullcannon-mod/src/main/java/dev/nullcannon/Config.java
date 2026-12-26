@@ -53,9 +53,21 @@ public final class Config {
 		public double targetVisibilityRange = 70.0;
 		/** true: soldiers ignore players until one attacks the commander or a soldier (default). */
 		public boolean neutralUntilAttacked = true;
+		/** Auto-retreat (idea): a bot at or below this health breaks off and falls back to the commander. 0 disables. */
+		public float autoRetreatHealth = 6.0F;
+		/** Auto-retreat: bot is safe again at or above this health (hysteresis above autoRetreatHealth). */
+		public float autoRetreatRecoverHealth = 12.0F;
+		/** Auto-retreat: preferred fallback distance from the commander, in blocks. */
+		public double autoRetreatDistance = 8.0;
+		/** Bridge assist (idea): bots bridge gaps on their route with inventory blocks. 0 disables. */
+		public boolean bridgeAssistEnabled = true;
+		/** Bridge assist: max gap length (blocks) a single bot will bridge. */
+		public int bridgeMaxGap = 8;
+		/** Bridge assist: max blocks one bot may place per session bridge run. */
+		public int bridgeMaxBlocksPerBot = 32;
 
-	public String namePrefix = "NULL_";
-	public int nameHexDigits = 8;
+		public String namePrefix = "NULL_";
+		public int nameHexDigits = 8;
 
 	public boolean testUseTeamTargeting = false;
 	public int testAutoFinishTicks = 0;
@@ -476,6 +488,16 @@ public final class Config {
 			if (lootSweepRadius < 1) lootSweepRadius = 1;
 			if (targetVisibilityRange < 1.0) targetVisibilityRange = 1.0;
 			if (targetVisibilityRange > 256.0) targetVisibilityRange = 256.0;
+			if (autoRetreatHealth < 0.0F) autoRetreatHealth = 0.0F;
+			if (autoRetreatHealth > 20.0F) autoRetreatHealth = 20.0F;
+			if (autoRetreatRecoverHealth < autoRetreatHealth) autoRetreatRecoverHealth = autoRetreatHealth;
+			if (autoRetreatRecoverHealth > 20.0F) autoRetreatRecoverHealth = 20.0F;
+			if (autoRetreatDistance < 2.0) autoRetreatDistance = 2.0;
+			if (autoRetreatDistance > 64.0) autoRetreatDistance = 64.0;
+			if (bridgeMaxGap < 1) bridgeMaxGap = 1;
+			if (bridgeMaxGap > 16) bridgeMaxGap = 16;
+			if (bridgeMaxBlocksPerBot < 0) bridgeMaxBlocksPerBot = 0;
+			if (bridgeMaxBlocksPerBot > 256) bridgeMaxBlocksPerBot = 256;
 			if (retreat == null) retreat = new Retreat();
 			if (retreat.dimension == null || retreat.dimension.isBlank()) retreat.dimension = "minecraft:overworld";
 			if (civilization == null) civilization = new Civilization();

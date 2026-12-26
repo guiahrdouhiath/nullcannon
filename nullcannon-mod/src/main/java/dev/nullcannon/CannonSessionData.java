@@ -243,6 +243,14 @@ final class Bot {
 	String returnTeamNotice;
 	boolean foodForaging;
 	long foodForageNextAt;
+	/** Auto-retreat (idea): bot broke off combat at low health and falls back to the commander. */
+	boolean autoRetreating;
+	/** Tick the current auto-retreat episode started (for timeout/logging). */
+	long autoRetreatStartedAt;
+	/** Bridge assist (idea): blocks this bot has placed while bridging this session. */
+	int bridgeBlocksPlaced;
+	/** Bridge assist: next tick this bot may place another bridge block. */
+	long bridgeNextTick;
 	final List<ItemStack> deliveryCargo = new ArrayList<>();
 	String deliverySource;
 	long deliveryNextTick;

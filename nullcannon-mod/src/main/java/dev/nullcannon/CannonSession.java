@@ -57,6 +57,7 @@ import net.minecraft.world.level.block.NetherPortalBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -205,6 +206,10 @@ public final class CannonSession {
 	/** Per-bot last acknowledged order text, for the status report (idea 7). */
 	private final Map<String, String> botLastOrder = new HashMap<>();
 	private long lastStatusTick = Long.MIN_VALUE;
+	/** Auto-retreat (idea): last tick each bot was checked for low health. */
+	private final Map<String, Long> autoRetreatLastCheck = new HashMap<>();
+	/** Bridge assist (idea): cells already bridged this session, so bots do not re-place the same block. */
+	private final Set<MineBlockKey> bridgedCells = new HashSet<>();
 
 	// FINISHING
 	private int finishStep;
@@ -312,6 +317,12 @@ public final class CannonSession {
 							tickPersonalTasks(server, now);
 								tickTargeting(server, now);
 								tickStuckRecovery(server, now);
+								// Auto-retreat runs after targeting so a bot that just
+								// dropped to critical health immediately stops fighting
+								// and falls back; bridge assist then lays deck blocks
+								// under bots travelling their goto routes.
+								tickAutoRetreat(server, now);
+								tickBridgeAssist(server, now);
 								tickDestroyEveryone(server);
 								tickFoodForaging(server, now);
 							tickIdleWander(server, now);
@@ -1603,33 +1614,41 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			}
 		}
 		candidates.sort(java.util.Comparator.comparingDouble(pos -> pos.distSqr(new BlockPos(baseX, baseY, baseZ))));
-		int checked = 0;
-		for (BlockPos column : candidates) {
-			if (checked >= PORTAL_SITE_CANDIDATES_PER_TICK) break;
-			checked++;
-			task.siteAttempts++;
-			if (!ensurePortalChunkLoaded(level, column)) {
-				task.noSiteCandidates++;
-				continue;
-			}
-			int surfaceBlockY = portalSurfaceBlockY(level, column.getX(), column.getZ());
-			if (surfaceBlockY == Integer.MIN_VALUE) {
-				task.noSiteCandidates++;
-				continue;
-			}
-			// Try every plausible anchor height at this column: surface+1 first,
-			// then the target's own height and neighbours. portalEndFits demands
-			// fully air cells, so a wrong height is simply rejected.
-			for (int anchorY : new int[]{surfaceBlockY + 1, column.getY(), surfaceBlockY + 2, surfaceBlockY}) {
-				BlockPos anchor = new BlockPos(column.getX(), anchorY, column.getZ());
-				if (portalEndFits(level, anchor, axis)) {
-					return anchor;
+			int checked = 0;
+			for (BlockPos column : candidates) {
+				if (checked >= PORTAL_SITE_CANDIDATES_PER_TICK) break;
+				checked++;
+				task.siteAttempts++;
+				if (!ensurePortalChunkLoaded(level, column)) {
+					task.noSiteCandidates++;
+					continue;
 				}
+				// Recall exits must land at the COMMANDER's height, not at the
+				// world surface: in layered test worlds (and caves) the surface
+				// can be dozens of blocks above/below the commander, which put
+				// exits 30+ blocks away vertically. Try the target's own level
+				// first (column.getY() already encodes baseY+dy), and only fall
+				// back to a surface anchor that is close to the commander.
+				java.util.List<Integer> heights = new java.util.ArrayList<>();
+				heights.add(column.getY());
+				heights.add(column.getY() + 1);
+				heights.add(column.getY() - 1);
+				int surfaceBlockY = portalSurfaceBlockY(level, column.getX(), column.getZ());
+				if (surfaceBlockY != Integer.MIN_VALUE
+					&& Math.abs(surfaceBlockY + 1 - baseY) <= 4) {
+					heights.add(surfaceBlockY + 1);
+					heights.add(surfaceBlockY + 2);
+				}
+				for (int anchorY : heights) {
+					BlockPos anchor = new BlockPos(column.getX(), anchorY, column.getZ());
+					if (portalEndFits(level, anchor, axis)) {
+						return anchor;
+					}
+				}
+				task.noSiteCandidates++;
 			}
-			task.noSiteCandidates++;
+			return null;
 		}
-		return null;
-	}
 
 		private int portalSurfaceBlockY(ServerLevel level, int x, int z) {
 			return level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
@@ -2344,7 +2363,9 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 				ready++;
 				String last = botLastOrder.getOrDefault(bot.name, orderName(order));
 				String target = botAttackTargets.get(bot.name);
-				if (target != null) {
+				if (bot.autoRetreating) {
+					state = "автоотход (низкое здоровье) → к командиру";
+				} else if (target != null) {
 					state = "приказ: " + last + " → атака " + target;
 				} else if (botFollowTargets.containsKey(bot.name)) {
 					state = "приказ: " + last + " → цель " + botFollowTargets.get(bot.name);
@@ -2353,8 +2374,11 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 				} else {
 					state = "приказ: " + last;
 				}
+				if (bot.bridgeBlocksPlaced > 0) {
+					state += ", мост: " + bot.bridgeBlocksPlaced;
+				}
 				double dist = soldier.distanceToSqr(owner(server) == null ? soldier : owner(server));
-				state += String.format(java.util.Locale.ROOT, " (%d м от вас)", (int) Math.sqrt(dist));
+				state += String.format(java.util.Locale.ROOT, " (HP %.0f, %d м от вас)", soldier.getHealth(), (int) Math.sqrt(dist));
 			}
 			lines.append(bot.name).append(" [").append(bot.role).append("]: ").append(state).append('\n');
 		}
@@ -2721,6 +2745,7 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			for (Bot bot : bots) {
 				ServerPlayer botPlayer = onlineBot(server, bot);
 				if (botPlayer == null || bot.failed || !bot.equipped || portalTransits.containsKey(bot.name)
+					|| bot.autoRetreating
 					|| (bot.personalTask != null && !bot.emergencyCombat) || bot.returnToMainTeamPending
 					|| !bot.deliveryCargo.isEmpty()) {
 					continue;
@@ -2774,6 +2799,7 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 					ServerPlayer botPlayer = onlineBot(server, bot);
 					if (botPlayer == null || bot.failed || !bot.equipped
 						|| portalTransits.containsKey(bot.name)
+						|| bot.autoRetreating
 						|| (bot.personalTask != null && !bot.emergencyCombat)
 						|| bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty()) {
 						continue;
@@ -2806,6 +2832,7 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 					}
 						for (Bot bot : bots) {
 							if (portalTransits.containsKey(bot.name) || (bot.personalTask != null && !bot.emergencyCombat)
+								|| bot.autoRetreating
 								|| bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty()) {
 								continue;
 						}
@@ -4132,6 +4159,203 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 				// targeting tick re-issues the real destination once it moved.
 				botGotoPositions.put(bot.name, nudge);
 				botGotoLastSentTicks.put(bot.name, now);
+			}
+		}
+	}
+
+	/**
+	 * Auto-retreat (idea): a bot whose health drops to {@code autoRetreatHealth}
+	 * or below breaks off combat, stops attacking, and falls back to a point
+	 * near the commander. It stays in retreat until healed to
+	 * {@code autoRetreatRecoverHealth} (hysteresis), then resumes its order.
+	 * Bots in portal transit, on personal tasks, delivering cargo, or returning
+	 * to the main team are left alone; flyers cannot fall back on foot.
+	 */
+	private void tickAutoRetreat(MinecraftServer server, long now) {
+		if (phase != Phase.ACTIVE) return;
+		Config cfg = Config.get();
+		if (cfg.autoRetreatHealth <= 0.0F) return;
+		ServerPlayer commander = owner(server);
+		if (commander == null || !commander.isAlive()) return;
+		for (Bot bot : bots) {
+			if (bot.failed || !bot.equipped || bot.superDivision == SuperDivision.FLYER) continue;
+			long lastCheck = autoRetreatLastCheck.getOrDefault(bot.name, Long.MIN_VALUE);
+			if (lastCheck != Long.MIN_VALUE && now - lastCheck < 10L) continue;
+			autoRetreatLastCheck.put(bot.name, now);
+			ServerPlayer soldier = onlineBot(server, bot);
+			if (soldier == null || !soldier.isAlive()) continue;
+			if (portalTransits.containsKey(bot.name) || bot.personalTask != null
+				|| bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty()) {
+				continue;
+			}
+			float health = soldier.getHealth();
+			if (!bot.autoRetreating) {
+				if (health > cfg.autoRetreatHealth) continue;
+				// Only a bot actually fighting (or ordered to fight) breaks off;
+				// a healthy idle bot with low HP from a fall simply holds.
+			boolean fighting = botAttackTargets.containsKey(bot.name) || bot.emergencyCombat
+				|| order == Order.KILL || order == Order.HUNT;
+			if (!fighting && soldier.distanceToSqr(commander) > 64.0) continue;
+			bot.autoRetreating = true;
+			bot.autoRetreatStartedAt = now;
+			botLastOrder.put(bot.name, "автоотход");
+			// Drop stale combat/goto bookkeeping so targeting (which runs
+			// before this method) cannot immediately re-acquire the enemy
+			// and drag the bot back into the fight.
+			botAttackTargets.remove(bot.name);
+			botFollowTargets.remove(bot.name);
+			botGotoPositions.remove(bot.name);
+			botGotoLastSentTicks.remove(bot.name);
+			NullCannon.LOG.info("[NULL Cannon] {} auto-retreat (HP {} <= {}); falling back to commander",
+				bot.name, health, cfg.autoRetreatHealth);
+		} else if (health >= cfg.autoRetreatRecoverHealth
+			&& (soldier.distanceToSqr(commander) <= 36.0
+				|| now - bot.autoRetreatStartedAt >= 600L)) {
+			// Recovered only once back near the commander (or after 30s
+			// regardless): healing mid-fight must not bounce the bot
+			// straight back into combat.
+			bot.autoRetreating = false;
+			botLastOrder.put(bot.name, orderName(order));
+			NullCannon.LOG.info("[NULL Cannon] {} auto-retreat recovered (HP {}); resuming order {}",
+				bot.name, health, order);
+			lastTargetSyncTick = Long.MIN_VALUE;
+			continue;
+		}
+			// Falling back: stop any attack, then goto a point at the preferred
+			// distance from the commander on the bot's own side.
+			if (botAttackTargets.containsKey(bot.name)) {
+				ServerLevel level = (ServerLevel) soldier.level();
+				Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, soldier.position());
+				CommandRunner.run(server, level, soldier.position(), vars, cfg.commands.stopAttack);
+				botAttackTargets.remove(bot.name);
+			}
+			if (soldier.level() != commander.level()) continue;
+			Vec3 away = new Vec3(soldier.getX() - commander.getX(), 0.0, soldier.getZ() - commander.getZ());
+			if (away.lengthSqr() < 1.0E-4) {
+				away = new Vec3(0.0, 0.0, 1.0);
+			}
+			away = away.normalize();
+			Vec3 fallback = commander.position().add(away.scale(cfg.autoRetreatDistance));
+			fallback = standableFormationDestination(commander, fallback);
+			if (soldier.position().distanceToSqr(fallback) <= 4.0) continue;
+			long lastGoto = botGotoLastSentTicks.getOrDefault(bot.name, Long.MIN_VALUE);
+			if (lastGoto != Long.MIN_VALUE && now - lastGoto < 40L) continue;
+			Vec3 prev = botGotoPositions.get(bot.name);
+			if (prev != null && prev.distanceToSqr(fallback) < 4.0 && now - lastGoto < 200L) continue;
+			ServerLevel level = (ServerLevel) soldier.level();
+			Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, soldier.position());
+			vars.put("x", CommandRunner.coord(fallback.x));
+			vars.put("y", CommandRunner.coord(fallback.y));
+			vars.put("z", CommandRunner.coord(fallback.z));
+			int result = CommandRunner.run(server, level, soldier.position(), vars, cfg.commands.goToPosition);
+			if (result > 0) {
+				botGotoPositions.put(bot.name, fallback);
+				botGotoLastSentTicks.put(bot.name, now);
+				botFollowTargets.put(bot.name, commander.getName().getString());
+			}
+		}
+	}
+
+	/**
+	 * Bridge assist (idea): when a bot's active goto route crosses a gap (air
+	 * or liquid below the deck level ahead of it), lay inventory blocks as a
+	 * deck so VexBot can walk across. Protected portal cells, block entities,
+	 * fluids and unbreakable blocks are never touched; placement uses the same
+	 * server-side player interaction as portal route assist. Bots in combat,
+	 * portal transit, personal tasks or delivery are skipped.
+	 */
+	private void tickBridgeAssist(MinecraftServer server, long now) {
+		if (phase != Phase.ACTIVE) return;
+		Config cfg = Config.get();
+		if (!cfg.bridgeAssistEnabled || cfg.bridgeMaxBlocksPerBot <= 0) return;
+		for (Bot bot : bots) {
+			if (bot.failed || !bot.equipped || bot.superDivision == SuperDivision.FLYER) continue;
+			if (bot.autoRetreating || bot.personalTask != null || bot.returnToMainTeamPending
+				|| !bot.deliveryCargo.isEmpty() || portalTransits.containsKey(bot.name)
+				|| botAttackTargets.containsKey(bot.name) || bot.emergencyCombat) {
+				continue;
+			}
+			if (now < bot.bridgeNextTick) continue;
+			Vec3 destination = botGotoPositions.get(bot.name);
+			if (destination == null) continue;
+			ServerPlayer soldier = onlineBot(server, bot);
+			if (soldier == null || !(soldier.level() instanceof ServerLevel level)) continue;
+			if (!level.hasChunkAt(soldier.blockPosition())) continue;
+			Vec3 toDest = new Vec3(destination.x - soldier.getX(), 0.0, destination.z - soldier.getZ());
+			if (toDest.lengthSqr() < 4.0) continue;
+			Direction forward = Direction.fromYRot((float) Math.toDegrees(Math.atan2(-toDest.x, toDest.z)));
+			if (forward == null) continue;
+			BlockPos feet = soldier.blockPosition();
+			// Scan the next few columns ahead at deck level: a gap is air or
+			// liquid where the footing block should be.
+			for (int step = 1; step <= 3; step++) {
+				BlockPos column = feet.relative(forward, step);
+				if (!level.hasChunkAt(column)) break;
+				BlockPos footing = column.below();
+				if (!level.hasChunkAt(footing)) break;
+				BlockState footingState = level.getBlockState(footing);
+				boolean gap = footingState.isAir() || footingState.getFluidState().isEmpty() == false;
+				if (!gap) {
+					// Solid ground ahead at deck level: no bridge needed here.
+					if (step == 1 && footingState.isSolid()) break;
+					continue;
+				}
+				// Measure the gap ahead so we never bridge a chasm.
+				int gapLength = 0;
+				BlockPos probe = column;
+				while (gapLength < cfg.bridgeMaxGap + 1) {
+					BlockPos p = probe.below();
+					if (!level.hasChunkAt(p)) { gapLength = cfg.bridgeMaxGap + 1; break; }
+					BlockState s = level.getBlockState(p);
+					if (!(s.isAir() || s.getFluidState().isEmpty() == false)) break;
+					gapLength++;
+					probe = probe.relative(forward);
+				}
+				if (gapLength > cfg.bridgeMaxGap) break;
+				if (bot.bridgeBlocksPlaced >= cfg.bridgeMaxBlocksPerBot) break;
+				MineBlockKey key = new MineBlockKey(level.dimension(), new BlockPos(footing.getX(), footing.getY(), footing.getZ()).asLong());
+				if (bridgedCells.contains(key)) continue;
+				BlockPos support = footing.below();
+				if (!level.hasChunkAt(support)) break;
+				BlockState supportState = level.getBlockState(support);
+				boolean supportGap = supportState.isAir() || supportState.getFluidState().isEmpty() == false;
+				// Bridging over liquid/air: place on the side face of the last
+				// solid block behind the gap when there is no support below.
+				BlockPos facePos = supportGap ? feet.relative(forward, step - 1) : support;
+				Direction faceDir = supportGap ? forward.getOpposite() : Direction.UP;
+				if (supportGap && !level.hasChunkAt(facePos)) break;
+				if (level.getBlockState(facePos).isAir() && !supportGap) break;
+				Inventory inventory = soldier.getInventory();
+				boolean placed = false;
+				for (int slot = 0; slot < inventory.getContainerSize() && !placed; slot++) {
+					ItemStack stack = inventory.getItem(slot);
+					if (stack.isEmpty() || !(stack.getItem() instanceof BlockItem blockItem)
+						|| !blockItem.getBlock().defaultBlockState().isSolid()) continue;
+					ItemStack previous = soldier.getMainHandItem().copy();
+					soldier.setItemInHand(InteractionHand.MAIN_HAND, stack);
+					try {
+						Vec3 hitPos = Vec3.atCenterOf(facePos);
+						if (faceDir == Direction.UP) hitPos = hitPos.add(0.0, 0.5, 0.0);
+						else if (faceDir == Direction.NORTH) hitPos = hitPos.add(0.0, 0.0, -0.5);
+						else if (faceDir == Direction.SOUTH) hitPos = hitPos.add(0.0, 0.0, 0.5);
+						else if (faceDir == Direction.WEST) hitPos = hitPos.add(-0.5, 0.0, 0.0);
+						else if (faceDir == Direction.EAST) hitPos = hitPos.add(0.5, 0.0, 0.0);
+						BlockHitResult hit = new BlockHitResult(hitPos, faceDir, facePos, false);
+						var result = soldier.gameMode.useItemOn(soldier, level, stack, InteractionHand.MAIN_HAND, hit);
+						if (!(result instanceof net.minecraft.world.InteractionResult.Fail)
+							&& !level.getBlockState(footing).isAir()) {
+							bridgedCells.add(key);
+							bot.bridgeBlocksPlaced++;
+							bot.bridgeNextTick = now + 10L;
+							placed = true;
+							NullCannon.LOG.info("[NULL Cannon] {} bridged gap at {} ({} of {})",
+								bot.name, footing, bot.bridgeBlocksPlaced, cfg.bridgeMaxBlocksPerBot);
+						}
+					} finally {
+						soldier.setItemInHand(InteractionHand.MAIN_HAND, previous);
+					}
+				}
+				break;
 			}
 		}
 	}
