@@ -2104,7 +2104,7 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 				ServerPlayer commander = owner(server);
 				if (commander == null) return false;
 				switchTo(server, Order.FOLLOW, commander);
-				commanderMessage(server, "Order accepted: NULL forms a circle around you and follows as a ring while you move. Use 'null stop' to cancel.");
+				commanderMessage(server, "Order accepted: NULL follows in rows behind you while you move and forms a circle around you when you stop. Use 'null stop' to cancel.");
 			return true;
 		}
 		if (joined.equals("помощь") || joined.equals("команды") || joined.equals("help") || joined.equals("commands")) {
@@ -2185,7 +2185,7 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 		if (target.getUUID().equals(ownerUuid)) {
 			if (next == Order.FOLLOW) {
 				switchTo(server, Order.FOLLOW, target);
-				commanderMessage(server, "Order accepted: NULL forms a circle around the target and follows as a ring while the target moves.");
+				commanderMessage(server, "Order accepted: NULL follows in rows behind the target while moving and forms a circle around the target when it stops.");
 			} else {
 				commanderMessage(server, "NULL never targets its own commander.");
 			}
@@ -2413,7 +2413,7 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			"  null kill \"nick\" / нулл убейте «ник»",
 			"  null attack me / нулл убейте меня - explicitly target yourself; null stop cancels",
 			"  null guard \"nick\" / нулл охраняйте «ник»",
-			"  null follow \"nick\" / нулл следуйте «ник» - circle around the target, follows as a ring while moving",
+			"  null follow \"nick\" / нулл следуйте «ник» - rows behind the target while moving, circle around the target when stopped",
 				"  null ranks <1-" + maxFormationWidth() + "> / нулл шеренга <число> - stable rows behind you; null stop cancels",
 				"  null formation wedge/circle/column/rows / нулл строй клин/круг/колонна/шеренга - formation preset; null stop cancels",
 				"  null status / нулл статус - per-soldier report: who is ready and executing which order",
@@ -4004,26 +4004,56 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 				return Math.atan2(candidatePlayer.getZ() - c.z, candidatePlayer.getX() - c.x);
 			}));
 			int rank = Math.max(0, byAngle.indexOf(bot));
-			// Rotate the slot set so this bot's rank lands on the slot nearest its
-			// own angle: rank order is preserved, slots stay evenly spaced.
-			double botAngle = Math.atan2(botPlayer.getZ() - c.z, botPlayer.getX() - c.x);
+			// One shared rotation for the whole slot set: take the bot whose
+			// current angle is closest to its own evenly spaced slot and rotate
+			// the set so that bot lands exactly on its slot. Every bot must use
+			// the SAME rotation; shifting each bot to its own angle instead
+			// collapses the whole group onto a single point of the circle.
 			double baseAngle = -Math.PI / 2.0;
-			double ownSlot = baseAngle + 2.0 * Math.PI * rank / count;
-			double shift = Math.atan2(Math.sin(botAngle - ownSlot), Math.cos(botAngle - ownSlot));
-			double angle = ownSlot + shift;
+			double shift = 0.0;
+			double bestError = Double.MAX_VALUE;
+			for (int i = 0; i < byAngle.size(); i++) {
+				ServerPlayer candidatePlayer = onlineBot(center.level().getServer(), byAngle.get(i));
+				if (candidatePlayer == null) continue;
+				double candidateAngle = Math.atan2(candidatePlayer.getZ() - c.z, candidatePlayer.getX() - c.x);
+				double slot = baseAngle + 2.0 * Math.PI * i / count;
+				double error = Math.abs(Math.atan2(Math.sin(candidateAngle - slot), Math.cos(candidateAngle - slot)));
+				if (error < bestError) {
+					bestError = error;
+					shift = Math.atan2(Math.sin(candidateAngle - slot), Math.cos(candidateAngle - slot));
+				}
+			}
+			double angle = baseAngle + 2.0 * Math.PI * rank / count + shift;
 			return c.add(Math.cos(angle) * radius, 0.0, Math.sin(angle) * radius);
 		}
 
 		/**
-		 * FOLLOW destination: a full circle around the followed player, leader in
-		 * the center. The ring is kept both while the leader stands and while
-		 * moving, so the squad surrounds him instead of trailing behind in a
-		 * column or rows. Nearest-free-slot assignment keeps bots from crossing
-		 * the whole circle when the group changes.
+		 * FOLLOW destination: hybrid formation around the followed player.
+		 * While the leader moves, bots trail behind him in centered rows (like
+		 * ranks) so the squad streams along without circling; once he stops,
+		 * they settle into a full circle around him with the leader in the
+		 * center. Circle slots are dealt evenly by current angle, so the ring
+		 * fills uniformly without bots crossing the whole circle.
 		 */
 		private Vec3 followingPosition(ServerPlayer target, Bot bot, List<Bot> group) {
-			double radius = Math.max(4.0, group.size() * 2.5 / (2.0 * Math.PI));
-			return nearestCirclePosition(target, bot, group, radius);
+			if (!trackedMoveIsMoving) {
+				double radius = Math.max(4.0, group.size() * 2.5 / (2.0 * Math.PI));
+				return nearestCirclePosition(target, bot, group, radius);
+			}
+			Vec3 forward = trackedMoveDirection;
+			Vec3 right = new Vec3(forward.z, 0.0, -forward.x);
+			List<Bot> soldiers = group.stream().filter(candidate -> candidate.role == BotRole.SOLDIER).toList();
+			if (bot.role == BotRole.COMMANDER) return target.position().add(forward.scale(-2.75));
+			if (bot.role == BotRole.COLONEL) return target.position().add(forward.scale(-5.0));
+			int soldierIndex = Math.max(0, soldiers.indexOf(bot));
+			int soldierCount = Math.max(1, soldiers.size());
+			int row = soldierIndex / formationWidth;
+			int column = soldierIndex % formationWidth;
+			int soldiersInRow = Math.min(formationWidth, Math.max(1, soldierCount - row * formationWidth));
+			double lateralOffset = (column - (soldiersInRow - 1) / 2.0) * 2.25;
+			return target.position()
+				.add(forward.scale(-(7.25 + row * 2.25)))
+				.add(right.scale(lateralOffset));
 		}
 
 	private static Vec3 standableFormationDestination(ServerPlayer target, Vec3 destination) {
