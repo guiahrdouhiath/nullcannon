@@ -3677,7 +3677,14 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			task.scanVolume = task.scanWidth * task.scanDepth * task.scanHeight;
 			task.scanInitialized = true;
 		}
-		for (int checked = 0; checked < MINE_SCAN_BUDGET_PER_TICK && task.scanCursor < task.scanVolume; checked++) {
+			// Pick the matching block NEAREST to the soldier, not the first one the linear
+			// scan happens to reach: the old scan walked the volume corner-first, so a bot
+			// standing in stone would be sent to a far corner of the radius-16 box and then
+			// mine a 12-block job box around that far corner. Collect this tick's budget of
+			// candidates, try them nearest-first, and keep scanning if every candidate is
+			// already claimed by another miner.
+			List<BlockPos> candidates = new ArrayList<>();
+			for (int checked = 0; checked < MINE_SCAN_BUDGET_PER_TICK && task.scanCursor < task.scanVolume; checked++) {
 			int cursor = task.scanCursor++;
 			int x = task.scanMinX + cursor % task.scanWidth;
 			int z = task.scanMinZ + (cursor / task.scanWidth) % task.scanDepth;
@@ -3686,10 +3693,17 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			if (!level.hasChunkAt(pos) || task.attemptedBlocks.contains(pos.asLong())) continue;
 			if (!task.mineSpec.blocks.contains(level.getBlockState(pos).getBlock())) continue;
 			task.attemptedBlocks.add(pos.asLong());
+			candidates.add(pos);
+		}
+		if (!candidates.isEmpty()) {
+			BlockPos origin = soldier.blockPosition();
+			candidates.sort((a, b) -> Double.compare(a.distSqr(origin), b.distSqr(origin)));
+			for (BlockPos pos : candidates) {
 			MineBlockKey claim = new MineBlockKey(level.dimension(), pos.asLong());
 			if (!claimedMineBlocks.add(claim)) continue;
 			if (startTeamMine(task, level, pos, now)) return;
 			claimedMineBlocks.remove(claim);
+			}
 		}
 			if (task.scanCursor >= task.scanVolume) {
 				if (task.scanPasses++ == 0) {
