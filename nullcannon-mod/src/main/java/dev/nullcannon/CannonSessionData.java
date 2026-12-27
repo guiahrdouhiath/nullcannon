@@ -215,6 +215,9 @@ final class PersonalTask {
 	int scanCursor;
 	int scanPasses;
 	boolean scanInitialized;
+	/** Globally nearest matching block found by the current mining scan pass. */
+	BlockPos scanBestBlock;
+	double scanBestDistanceSq = Double.MAX_VALUE;
 	final Set<Long> attemptedBlocks = new HashSet<>();
 	BlockPos currentBlock;
 	ResourceKey<Level> currentBlockDimension;

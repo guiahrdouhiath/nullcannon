@@ -92,9 +92,15 @@ public final class CannonSession {
 	private static final int MINE_SCAN_BUDGET_PER_TICK = 1024;
 	private static final int MINE_HORIZONTAL_RADIUS = 16;
 	private static final int MINE_VERTICAL_RADIUS = 32;
-	/** TeamMine needs room to approach multiple matching blocks instead of receiving a 1x1x1 job. */
-	private static final int MINE_JOB_HORIZONTAL_RADIUS = 12;
-	private static final int MINE_JOB_VERTICAL_RADIUS = 8;
+	/**
+	 * TeamMine job box around the chosen nearest block. VexBot 3.3.59 claimNext picks the
+	 * nearest matching block only within the current top layer (Y descending), so a wide
+	 * 25x25x17 box still sends a bot to a far matching block in the top layer. Keep the
+	 * box tight (9x5x9) so every candidate is genuinely near the soldier; the outer scan
+	 * re-centers on the next nearest block once this box is exhausted.
+	 */
+	private static final int MINE_JOB_HORIZONTAL_RADIUS = 4;
+	private static final int MINE_JOB_VERTICAL_RADIUS = 2;
 	private static final int DEATH_LOOT_TTL_TICKS = 6000;
 		private static final int MAX_DEATH_LOOT_RECORDS = 32;
 		private static final int IDLE_WANDER_CHECK_TICKS = 10;
@@ -314,8 +320,12 @@ public final class CannonSession {
 							tickPortalTransits(server, now);
 							tickPortalQueue(server, now);
 						}
-							tickPersonalTasks(server, now);
+								tickPersonalTasks(server, now);
 								tickTargeting(server, now);
+								// Super divisions: artillery crossbow shots at 16-34 blocks and
+								// flyer elytra-mace attacks. This was defined but never called,
+								// so artillery kept its travel bow and flyers never attacked.
+								tickSpecializedCombat(server, now);
 								tickStuckRecovery(server, now);
 								// Auto-retreat runs after targeting so a bot that just
 								// dropped to critical health immediately stops fighting
@@ -3194,7 +3204,7 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 				long lastGoto = botGotoLastSentTicks.getOrDefault(bot.name, Long.MIN_VALUE);
 				boolean changed = oldTarget == null || !oldTarget.equals(target.getUUID());
 				boolean moved = previous == null || destination.subtract(previous).lengthSqr() >= 1.0;
-				if (changed || (moved && server.getTickCount() - lastGoto >= 10L)) {
+				if (changed || (moved && (lastGoto == Long.MIN_VALUE || server.getTickCount() - lastGoto >= 10L))) {
 					int result = CommandRunner.run(server, level, soldier.position(), vars, cfg.commands.goToPosition);
 					if (result > 0) {
 						botGotoPositions.put(bot.name, destination);
@@ -3218,11 +3228,14 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 				if (bot.superDivision == SuperDivision.ARTILLERY) {
 					double distance = soldier.distanceTo(target);
 					if (distance >= 16.0 && distance <= 34.0
-						&& now - lastArtilleryShotTicks.getOrDefault(bot.name, Long.MIN_VALUE) >= 20L) {
+						&& (!lastArtilleryShotTicks.containsKey(bot.name) || now - lastArtilleryShotTicks.get(bot.name) >= 20L)) {
 						ServerLevel level = (ServerLevel) soldier.level();
 						Map<String, String> vars = baseVars(Config.get(), ownerName, bot.name, level, soldier.position());
 						syncArtilleryWeapon(server, level, soldier, bot, true, vars);
 						if (fireArtilleryShot(soldier, target)) {
+							NullCannon.LOG.info("[NULL Cannon] artillery {} fired {} at {} (dist {})",
+								bot.name, soldier.getMainHandItem().getItem(), target.getName().getString(),
+								String.format(java.util.Locale.ROOT, "%.1f", distance));
 							lastArtilleryShotTicks.put(bot.name, now);
 						}
 					}
@@ -3251,8 +3264,13 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			shooter.lookAt(EntityAnchorArgument.Anchor.EYES, target.getEyePosition());
 			ItemStack stack = shooter.getMainHandItem();
 			if (stack.getItem() instanceof BowItem bow) {
+				// releaseUsing with 0 charge ticks never fires: a bow needs a near-full
+				// draw. Drive the use ticks like a player holding the draw, then release.
 				shooter.startUsingItem(InteractionHand.MAIN_HAND);
-				boolean fired = bow.releaseUsing(stack, shooter.level(), shooter, 0);
+				for (int i = 0; i < 20; i++) {
+					bow.onUseTick(shooter.level(), shooter, stack, i);
+				}
+				boolean fired = bow.releaseUsing(stack, shooter.level(), shooter, 20);
 				shooter.stopUsingItem();
 				return fired;
 			}
@@ -3260,8 +3278,9 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 				if (!CrossbowItem.isCharged(stack)) {
 					shooter.startUsingItem(InteractionHand.MAIN_HAND);
 					int chargeTicks = CrossbowItem.getChargeDuration(stack, shooter);
-					crossbow.onUseTick(shooter.level(), shooter, stack,
-						crossbow.getUseDuration(stack, shooter) - chargeTicks);
+					for (int i = 0; i < chargeTicks; i++) {
+						crossbow.onUseTick(shooter.level(), shooter, stack, i);
+					}
 					shooter.stopUsingItem();
 				}
 				if (CrossbowItem.isCharged(stack)) {
@@ -3279,7 +3298,7 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			if (distance > 5.0) {
 				flyer.startFallFlying();
 				flyer.setDeltaMovement(direction.scale(0.65).add(0.0, 0.08, 0.0));
-				if (distance <= 30.0 && now - lastFlyerActionTicks.getOrDefault(bot.name, Long.MIN_VALUE) >= 30L) {
+				if (distance <= 30.0 && (!lastFlyerActionTicks.containsKey(bot.name) || now - lastFlyerActionTicks.get(bot.name) >= 30L)) {
 					Inventory inventory = flyer.getInventory();
 					for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
 						ItemStack stack = inventory.getItem(slot);
@@ -3294,7 +3313,7 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 						}
 					}
 				}
-			} else if (now - lastFlyerActionTicks.getOrDefault(bot.name, Long.MIN_VALUE) >= 10L) {
+			} else if ((!lastFlyerActionTicks.containsKey(bot.name) || now - lastFlyerActionTicks.get(bot.name) >= 10L)) {
 				flyer.attack(target);
 				lastFlyerActionTicks.put(bot.name, now);
 			}
@@ -3680,35 +3699,44 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			// Pick the matching block NEAREST to the soldier, not the first one the linear
 			// scan happens to reach: the old scan walked the volume corner-first, so a bot
 			// standing in stone would be sent to a far corner of the radius-16 box and then
-			// mine a 12-block job box around that far corner. Collect this tick's budget of
-			// candidates, try them nearest-first, and keep scanning if every candidate is
-			// already claimed by another miner.
-			List<BlockPos> candidates = new ArrayList<>();
-			for (int checked = 0; checked < MINE_SCAN_BUDGET_PER_TICK && task.scanCursor < task.scanVolume; checked++) {
-			int cursor = task.scanCursor++;
-			int x = task.scanMinX + cursor % task.scanWidth;
-			int z = task.scanMinZ + (cursor / task.scanWidth) % task.scanDepth;
-			int y = task.scanMinY + cursor / (task.scanWidth * task.scanDepth);
-			BlockPos pos = new BlockPos(x, y, z);
-			if (!level.hasChunkAt(pos) || task.attemptedBlocks.contains(pos.asLong())) continue;
-			if (!task.mineSpec.blocks.contains(level.getBlockState(pos).getBlock())) continue;
-			task.attemptedBlocks.add(pos.asLong());
-			candidates.add(pos);
-		}
-		if (!candidates.isEmpty()) {
+			// mine a 12-block job box around that far corner. Sorting only one tick's
+			// budget was not enough: the 33x33x65 volume holds ~71k cells while the budget
+			// is 1024, so the first slice is always the far corner layer. Scan the whole
+			// volume (spread over ticks via the cursor), keep the globally nearest
+			// matching block, and start TeamMine around it once the pass completes.
 			BlockPos origin = soldier.blockPosition();
-			candidates.sort((a, b) -> Double.compare(a.distSqr(origin), b.distSqr(origin)));
-			for (BlockPos pos : candidates) {
-			MineBlockKey claim = new MineBlockKey(level.dimension(), pos.asLong());
-			if (!claimedMineBlocks.add(claim)) continue;
-			if (startTeamMine(task, level, pos, now)) return;
-			claimedMineBlocks.remove(claim);
+			for (int checked = 0; checked < MINE_SCAN_BUDGET_PER_TICK && task.scanCursor < task.scanVolume; checked++) {
+				int cursor = task.scanCursor++;
+				int x = task.scanMinX + cursor % task.scanWidth;
+				int z = task.scanMinZ + (cursor / task.scanWidth) % task.scanDepth;
+				int y = task.scanMinY + cursor / (task.scanWidth * task.scanDepth);
+				BlockPos pos = new BlockPos(x, y, z);
+				if (!level.hasChunkAt(pos) || task.attemptedBlocks.contains(pos.asLong())) continue;
+				if (!task.mineSpec.blocks.contains(level.getBlockState(pos).getBlock())) continue;
+				task.attemptedBlocks.add(pos.asLong());
+				double distanceSq = pos.distSqr(origin);
+				if (distanceSq < task.scanBestDistanceSq) {
+					task.scanBestDistanceSq = distanceSq;
+					task.scanBestBlock = pos;
+				}
 			}
-		}
+			if (task.scanBestBlock != null) {
+				MineBlockKey claim = new MineBlockKey(level.dimension(), task.scanBestBlock.asLong());
+				if (claimedMineBlocks.add(claim)) {
+					if (startTeamMine(task, level, task.scanBestBlock, now)) return;
+					claimedMineBlocks.remove(claim);
+				}
+				// The nearest block is already claimed by another miner: keep scanning
+				// this pass for the next-nearest unclaimed one instead of walking away.
+				task.scanBestBlock = null;
+				task.scanBestDistanceSq = Double.MAX_VALUE;
+			}
 			if (task.scanCursor >= task.scanVolume) {
 				if (task.scanPasses++ == 0) {
 					task.scanCursor = 0;
 					task.attemptedBlocks.clear();
+					task.scanBestBlock = null;
+					task.scanBestDistanceSq = Double.MAX_VALUE;
 					return;
 				}
 				if (task.mineUntilToolBreak) {
@@ -3716,6 +3744,8 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 					task.scanPasses = 0;
 					task.scanInitialized = false;
 					task.attemptedBlocks.clear();
+					task.scanBestBlock = null;
+					task.scanBestDistanceSq = Double.MAX_VALUE;
 					task.nextUpdateTick = now + 100L;
 					return;
 				}
@@ -4255,7 +4285,7 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			long lastGoto = botGotoLastSentTicks.getOrDefault(bot.name, Long.MIN_VALUE);
 			if (lastGoto != Long.MIN_VALUE && now - lastGoto < 40L) continue;
 			Vec3 prev = botGotoPositions.get(bot.name);
-			if (prev != null && prev.distanceToSqr(fallback) < 4.0 && now - lastGoto < 200L) continue;
+			if (prev != null && prev.distanceToSqr(fallback) < 4.0 && lastGoto != Long.MIN_VALUE && now - lastGoto < 200L) continue;
 			ServerLevel level = (ServerLevel) soldier.level();
 			Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, soldier.position());
 			vars.put("x", CommandRunner.coord(fallback.x));

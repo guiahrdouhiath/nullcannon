@@ -98,7 +98,7 @@ public final class Config {
 		public String teamTargetMobs = "vexbot team {team} settings targetmobs {value}";
 		public String teamAutoTarget = "vexbot team {team} settings autotarget {value}";
 		public String teamTargetPlayers = "vexbot team {team} settings targetplayers false";
-		public String teamWanderWhenIdle = "vexbot team {team} settings wanderwhenidle {value}";
+		public String teamWanderWhenIdle = "vexbot team {team} settings wander {value}";
 		public String teamPlaceBlocksMoving = "vexbot team {team} settings placeblocksmoving {value}";
 		public String follow = "vexbot follow {name} {target}";
 		public String stopFollow = "vexbot follow {name} stop";
@@ -437,6 +437,20 @@ public final class Config {
 									removed |= removeStringCommand(commands, "superFlyerEquip", unsupportedElytraMace);
 									merged.addProperty("_invalidElytramaceKnobRemovedMigrated", true);
 									if (removed) NullCannon.LOG.warn("[NULL Cannon] removed unsupported VexBot elytramace difficulty command from existing config; team useelytramace remains enabled");
+								}
+								// VexBot 3.3.59 renamed/removed keys that older defaults sent:
+								// wanderwhenidle is now "wander", pickuplot no longer exists, and
+								// attackrange is melee reach 1.0-6.0 (64 is rejected). Drop the
+								// stale lines so sessions stop logging "Unknown setting" errors.
+								if (!merged.has("_vexBot359SettingsMigrated") && commands != null) {
+									boolean removed = removeStringCommand(commands, "setup", "vexbot team {team} settings pickuplot true");
+									removed |= removeStringCommand(commands, "setup", "vexbot team {team} settings wanderwhenidle true");
+									removed |= removeStringCommand(commands, "setup", "vexbot team {team} settings attackrange 64");
+									removed |= removeStringCommand(commands, "setupTest", "vexbot team {team} settings pickuplot true");
+									removed |= removeStringCommand(commands, "setupTest", "vexbot team {team} settings wanderwhenidle true");
+									appendMissingEntries(commands, "setup", "vexbot team {team} settings wander true");
+									merged.addProperty("_vexBot359SettingsMigrated", true);
+									if (removed) NullCannon.LOG.info("[NULL Cannon] migrated VexBot 3.3.59 setting keys (wanderwhenidle->wander, dropped pickuplot and attackrange 64)");
 								}
 								if (!merged.has("_soldierBannerShieldMigrated") && commands != null) {
 									JsonElement equipValue = commands.get("equip");
