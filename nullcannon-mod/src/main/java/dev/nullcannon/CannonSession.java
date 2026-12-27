@@ -93,6 +93,18 @@ public final class CannonSession {
 	private static final int MINE_HORIZONTAL_RADIUS = 16;
 	private static final int MINE_VERTICAL_RADIUS = 32;
 	/**
+	 * Boat log mining only needs reachable lower trunk blocks. Vanilla trees on
+	 * slopes can expose upper logs 40+ blocks above the bot's feet while the
+	 * trunk base is behind the hill; TeamMine then climbs/times out for a
+	 * minute without collecting anything. For log specs, only accept blocks at
+	 * or below eye level (+1) unless no reachable log exists in a later pass.
+	 */
+	private static final int MINE_LOG_REACHABLE_ABOVE_FEET = 1;
+	private static final long MINE_ATTEMPT_TIMEOUT_TICKS = 300L;
+	/** Strict reachable-log box for log orders: supported trunk blocks only. */
+	private static final int MINE_LOG_MAX_ABOVE_FEET = 6;
+	private static final int MINE_LOG_MAX_HORIZONTAL = 12;
+	/**
 	 * TeamMine job box around the chosen nearest block. VexBot 3.3.59 claimNext picks the
 	 * nearest matching block only within the current top layer (Y descending), so a wide
 	 * 25x25x17 box still sends a bot to a far matching block in the top layer. Keep the
@@ -162,9 +174,10 @@ public final class CannonSession {
 				private ResourceKey<Level> trackedMoveTargetDimension;
 				private Vec3 lastTrackedMovePosition;
 				private Vec3 trackedMoveAnchorPosition;
-				private Vec3 trackedMoveDirection = new Vec3(0.0, 0.0, 1.0);
-				private boolean trackedMoveHeadingInitialized;
-				private int trackedMoveStillSamples;
+			private Vec3 trackedMoveDirection = new Vec3(0.0, 0.0, 1.0);
+			private boolean trackedMoveHeadingInitialized;
+			private int trackedMoveStillSamples;
+			private int trackedMoveMovingSamples;
 			private boolean trackedMoveIsMoving;
 			private int spawnFailures;
 		private long lastTargetSyncTick = Long.MIN_VALUE;
@@ -179,14 +192,33 @@ public final class CannonSession {
 	private int formationWidth = 5;
 			private UUID orderTargetUuid;
 			private boolean targetDoneSent;
-		private boolean ownerTargetEnabled;
+			private boolean ownerTargetEnabled;
+		/** Boat follow ("плывите за мной"): bots mine logs, craft a table and a boat themselves, then sail in rows. */
+		private long boatNextPrepTick;
+		private long boatNoticeAt;
+		private boolean boatPrepFailed;
+		/** Boats placed by NULL bots themselves this order (entity UUID -> owning bot name), for cleanup on stop. */
+		private final Map<UUID, String> boatPlacedByBot = new HashMap<>();
+		/** Per-bot last boat-sailing control tick. */
+		private final Map<String, Long> boatControlTicks = new HashMap<>();
+		/** Per-bot tick when its boat placement was last attempted (mount retry cadence). */
+		private final Map<String, Long> boatPlaceTicks = new HashMap<>();
+		/** Per-bot tick when it last had a boat item placed on water and is waiting to mount (place -> mount split). */
+		private final Map<String, Long> boatPlacedAtTicks = new HashMap<>();
+		/** Bots whose rider loss has already been logged (diagnostic, once per mount cycle). */
+		private final Set<String> boatDismountLogged = new HashSet<>();
+		/** Per-bot snapped-to-water row slot (bot name -> slot point, tick). Recomputed when the leader moves >2 blocks. */
+		private final Map<String, Vec3> boatRowSlots = new HashMap<>();
+		private final Map<String, Long> boatRowSlotTicks = new HashMap<>();
 
-	private enum Order {
+		private enum Order {
 		/** Neutral: players are ignored until they attack the commander or a soldier. */
 		NEUTRAL,
 		/** Destroy every eligible loaded living entity (null "destroy everyone"). */
 		HUNT,
-			GUARD, KILL, FOLLOW, FORMATION, APPROACH, RETREAT, HOLD
+			GUARD, KILL, FOLLOW, FORMATION, APPROACH, RETREAT, HOLD,
+			/** Sail behind the commander in boat rows ("нулл плывите за мной"). */
+			BOAT_FOLLOW
 	}
 
 	/** Formation presets selectable with one chat order (idea 6). */
@@ -2107,6 +2139,16 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 				commanderMessage(server, "Order accepted: NULL follows in rows behind you while you move and forms a circle around you when you stop. Use 'null stop' to cancel.");
 			return true;
 		}
+		// Boat follow: NULL put oak boats on the water and sail behind the commander in rows.
+		if (joined.equals("плывите за мной") || joined.equals("плыви за мной") || joined.equals("плывем за мной")
+			|| joined.equals("плывите следом") || joined.equals("sail behind me") || joined.equals("boat follow me")
+			|| joined.equals("sail with me") || joined.equals("boats follow me")) {
+				ServerPlayer commander = owner(server);
+				if (commander == null) return false;
+				switchTo(server, Order.BOAT_FOLLOW, commander);
+				commanderMessage(server, "Приказ принят: NULL садятся в лодки и плывут за вами рядами. Отмена — «нулл стоп».");
+			return true;
+		}
 		if (joined.equals("помощь") || joined.equals("команды") || joined.equals("help") || joined.equals("commands")) {
 			sendHelp(server);
 			return true;
@@ -2310,6 +2352,7 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 		case RETREAT -> "from";
 		case FOLLOW -> "follow";
 		case FORMATION -> "formation";
+		case BOAT_FOLLOW -> "sail behind me";
 		case NEUTRAL -> "neutral";
 		case HUNT -> "destroy everyone";
 		case HOLD -> "hold position";
@@ -2318,6 +2361,20 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 
 	/** Switches the order, drops stale targets and re-synchronises the VexBot target list on the next tick. */
 	private void switchTo(MinecraftServer server, Order next, ServerPlayer target) {
+		// Any new order cancels boat following: riders dismount and self-placed boats are removed.
+		if (next == Order.BOAT_FOLLOW) {
+			boatNextPrepTick = 0L;
+			boatNoticeAt = 0L;
+			boatPrepFailed = false;
+			boatControlTicks.clear();
+			boatPlaceTicks.clear();
+			boatPlacedAtTicks.clear();
+			boatDismountLogged.clear();
+			boatRowSlots.clear();
+			boatRowSlotTicks.clear();
+		} else {
+			stopBoatConvoy(server);
+		}
 		order = next;
 		orderTarget = target == null ? null : target.getName().getString();
 		orderTargetUuid = target == null ? null : target.getUUID();
@@ -2414,6 +2471,7 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			"  null attack me / нулл убейте меня - explicitly target yourself; null stop cancels",
 			"  null guard \"nick\" / нулл охраняйте «ник»",
 			"  null follow \"nick\" / нулл следуйте «ник» - rows behind the target while moving, circle around the target when stopped",
+			"  null sail behind me / нулл плывите за мной - each NULL mines logs, crafts a crafting table and a boat, puts the boat on the water and sails behind you in rows (5 rows: width = ceil(army/5)); null stop cancels",
 				"  null ranks <1-" + maxFormationWidth() + "> / нулл шеренга <число> - stable rows behind you; null stop cancels",
 				"  null formation wedge/circle/column/rows / нулл строй клин/круг/колонна/шеренга - formation preset; null stop cancels",
 				"  null status / нулл статус - per-soldier report: who is ready and executing which order",
@@ -2651,6 +2709,7 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 	}
 
 	private void stopAll(MinecraftServer server) {
+		stopBoatConvoy(server);
 		Config cfg = Config.get();
 		ServerPlayer commandSource = null;
 		for (Bot bot : bots) {
@@ -2740,9 +2799,1180 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 
 	// ------------------------------------------------------------------ control totem / completion
 
+	/**
+	 * Boat follow ("нулл плывите за мной"): every sailor first mines logs,
+	 * crafts planks and a crafting table, crafts a boat of the matching wood
+	 * and only then puts the boat on the water and sails behind the leader.
+	 * No boats are spawned or handed out: the boat item comes from real
+	 * crafting (RecipeManager) after real mining (TeamMine), and the boat
+	 * entity is placed by the bot itself with its own boat item. The army
+	 * sails in 5 rows, so bots per row = ceil(army / 5) (25 -> 5, 50 -> 10);
+	 * one bot per boat (each bot crafts its own boat).
+	 */
+	private void tickBoatFollow(MinecraftServer server, long now) {
+		if (phase != Phase.ACTIVE) return;
+		ServerPlayer leader = orderTargetUuid == null ? null : server.getPlayerList().getPlayer(orderTargetUuid);
+		if (leader == null || !(leader.level() instanceof ServerLevel level)) return;
+		// Preparation (mining/crafting) runs on its own cadence; sailing control below runs every tick.
+		if (now >= boatNextPrepTick) {
+			boatNextPrepTick = now + 20L;
+			tickBoatPreparation(server, leader, level, now);
+		}
+		tickBoatSailing(server, leader, level, now);
+	}
+
+	/**
+	 * Boat preparation stage: a sailor without a boat item either already has
+	 * logs/planks/table (craft now) or is sent to mine logs with the regular
+	 * personal mining machinery. Bots that are already in their own boat are
+	 * left to the sailing stage.
+	 */
+	private void tickBoatPreparation(MinecraftServer server, ServerPlayer leader, ServerLevel level, long now) {
+		if (boatPrepFailed) return;
+		MineSpec logSpec = MiningCatalog.resolveMineSpec("дерево");
+		if (logSpec == null) {
+			boatPrepFailed = true;
+			commanderMessage(server, "NULL не могут добыть дерево для лодок (не найдены бревна). Подведите NULL к деревьям и повторите приказ «нулл плывите за мной».");
+			return;
+		}
+		int sailors = 0;
+		int ready = 0;
+		int mining = 0;
+		for (Bot bot : bots) {
+			ServerPlayer soldier = onlineBot(server, bot);
+			if (soldier == null || bot.failed || !bot.equipped || soldier.level() != leader.level()
+				|| portalTransits.containsKey(bot.name) || bot.returnToMainTeamPending
+				|| !bot.deliveryCargo.isEmpty()) {
+				continue;
+			}
+			sailors++;
+			if (soldier.getVehicle() instanceof net.minecraft.world.entity.vehicle.boat.AbstractBoat) {
+				// A mounted sailor must not keep a personal mining task: VexBot would
+				// keep steering it toward the mine target and fight the boat steering.
+				if (bot.personalTask != null) {
+					clearPersonalTask(server, bot, null);
+				}
+				suppressSailorGroundMovement(server, soldier, bot);
+				ready++;
+				continue;
+			}
+			// Dismounted next to its own placed boat (VexBot sometimes drops the
+			// rider): re-seat before any mining/crafting, otherwise the sailor
+			// walks away and the empty boat is stranded on the water.
+			if (tryMountNearbyBoat(server, soldier, level, bot, now)) {
+				if (bot.personalTask != null) clearPersonalTask(server, bot, null);
+				suppressSailorGroundMovement(server, soldier, bot);
+				ready++;
+				continue;
+			}
+			// Rescue: a sailor without a boat item must never mine from the
+			// water. TeamMine targets are unreachable while swimming, so a bot
+			// that fell/walked into the lake loops forever ("mining logs"
+			// counted, zero logs gained). First send it to dry land near the
+			// leader (or the nearest shore), then mining resumes from there.
+			boolean boatReady = findBoatItemSlot(soldier) >= 0 || hasBoatMaterials(soldier, level);
+			if (!boatReady && soldier.isInWater() && !soldier.onGround()) {
+				if (bot.boatWaterStuckSince == 0L) bot.boatWaterStuckSince = now;
+				if (now - bot.boatWaterStuckSince >= 40L) {
+					if (bot.personalTask != null) clearPersonalTask(server, bot, null);
+					Vec3 shore = bot.boatShoreTarget;
+					if (shore == null || shore.distanceToSqr(soldier.position()) < 4.0) {
+						shore = nearestDryLandPoint(level, soldier.position(), leader.position(), 48.0);
+						bot.boatShoreTarget = shore;
+					}
+					if (shore != null) {
+						sendBoatGoto(server, soldier, bot, shore, now, level);
+					}
+					continue;
+				}
+				// Brief splash only: let the personal task keep working.
+				if (bot.personalTask != null && bot.personalTask.order == PersonalOrder.MINE) mining++;
+				continue;
+			}
+			bot.boatWaterStuckSince = 0L;
+			bot.boatShoreTarget = null;
+			if (bot.personalTask != null) {
+				if (bot.personalTask.order == PersonalOrder.MINE) mining++;
+				continue;
+			}
+			if (findBoatItemSlot(soldier) >= 0) {
+				// Holds a boat item already: never send it back to mine. It only
+				// needs water nearby to place the boat (sailing stage handles that).
+				ready++;
+				continue;
+			}
+			// Craft from what the bot already carries before sending it to the forest.
+			if (craftBoatSupplies(soldier, level)) {
+				ready++;
+				continue;
+			}
+			// Has enough materials (5+ planks of one wood and a table item or a
+			// nearby table) but placement just failed (e.g. standing in shallow
+			// water / leaves): do NOT send it back to mine more logs. The
+			// sailing stage walks it toward water/dry ground and the next prep
+			// tick retries placement from a better spot. Mining again only
+			// refills the inventory with hundreds of planks and never crafts.
+			if (hasBoatMaterials(soldier, level)) {
+				ready++;
+				continue;
+			}
+			// Still short: mine logs. Need 9 planks total (4 table + 5 boat);
+			// a placed/carried table saves 4 planks, so then only 5 planks (2 logs) are needed.
+			int held = MiningCatalog.countItems(soldier, logSpec.items);
+			int planks = countPlanks(soldier);
+			boolean hasTable = MiningCatalog.countItems(soldier, Set.of(Items.CRAFTING_TABLE)) > 0
+				|| nearbyCraftingTable(level, soldier.blockPosition());
+			int planksNeeded = hasTable ? 5 : 9;
+			int planksFromHeldLogs = held * 4;
+			int missingPlanks = Math.max(0, planksNeeded - planks - planksFromHeldLogs);
+			int neededLogs = Math.max(1, (missingPlanks + 3) / 4);
+			assignLogMining(server, bot, soldier, logSpec, held + neededLogs, now);
+		}
+		if (now - boatNoticeAt >= 600L && sailors > 0 && mining > 0) {
+			boatNoticeAt = now;
+			NullCannon.LOG.info("[NULL Cannon] boat preparation for {}: {} sailing/ready, {} mining logs", ownerName, ready, mining);
+		}
+	}
+
+	/** Assigns one sailor a personal log-mining task (same machinery as «нулл добудьте»), without per-bot chat notices. */
+	private void assignLogMining(MinecraftServer server, Bot bot, ServerPlayer soldier, MineSpec logSpec, int targetCount, long now) {
+		clearPersonalTask(server, bot, null);
+		if (bot.returnToMainTeamPending) return;
+		stopBotOrders(server, bot, soldier);
+		PersonalTask task = new PersonalTask(PersonalOrder.MINE, null, "logs");
+		task.mineSpec = logSpec;
+		task.targetItemCount = Math.max(1, targetCount);
+		task.suppressCompletionNotice = true;
+		task.mineTeam = "nc_m_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+		bot.personalTask = task;
+		if (!assignBotTeam(task.mineTeam, bot.name)) {
+			bot.personalTask = null;
+			return;
+		}
+		configureMovementTeam(server, soldier, task.mineTeam);
+		NullCannon.LOG.info("[NULL Cannon] {} mines logs for a boat (target {} logs)", bot.name, task.targetItemCount);
+	}
+
+	/** Counts all plank items (any wood) in a soldier's inventory. */
+	private static int countPlanks(ServerPlayer soldier) {
+		int total = 0;
+		Inventory inventory = soldier.getInventory();
+		for (int i = 0; i < inventory.getContainerSize(); i++) {
+			ItemStack stack = inventory.getItem(i);
+			if (!stack.isEmpty() && BuiltInRegistries.ITEM.getKey(stack.getItem()) != null
+				&& BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().endsWith("_planks")) {
+				total += stack.getCount();
+			}
+		}
+		return total;
+	}
+
+	private static int findBoatItemSlot(ServerPlayer soldier) {
+		Inventory inventory = soldier.getInventory();
+		for (int i = 0; i < inventory.getContainerSize(); i++) {
+			if (inventory.getItem(i).getItem() instanceof net.minecraft.world.item.BoatItem) return i;
+		}
+		return -1;
+	}
+
+	/**
+	 * Real crafting from the bot's own inventory: logs -> planks (2x2), planks
+	 * -> crafting table (2x2), then the bot places its table and crafts a boat
+	 * of the matching wood (3x3). Ingredients are consumed by the vanilla
+	 * recipe system; nothing is created out of thin air. Returns true when the
+	 * bot now holds a boat item.
+	 */
+	private boolean craftBoatSupplies(ServerPlayer soldier, ServerLevel level) {
+		if (findBoatItemSlot(soldier) >= 0) return true;
+		// Logs -> planks of the same wood (shapeless 1 -> 4), as many as needed for table + boat.
+		for (String wood : WOOD_TYPES) {
+			Item logItem = itemOf(wood + "_log");
+			Item plankItem = itemOf(wood + "_planks");
+			if (logItem == null || plankItem == null) continue;
+			while (countItems(soldier, plankItem) < 9 && MiningCatalog.countItems(soldier, Set.of(logItem)) > 0) {
+				if (!craftOnce(soldier, level, List.of(logItem), 1, plankItem)) break;
+			}
+		}
+		int planks = countPlanks(soldier);
+		if (planks < 5) return false;
+		// Planks -> crafting table (2x2) when the bot has none and no table stands next to it.
+		boolean hasTable = MiningCatalog.countItems(soldier, Set.of(Items.CRAFTING_TABLE)) > 0
+			|| nearbyCraftingTable(level, soldier.blockPosition());
+		if (!hasTable && planks >= 4) {
+			Item anyPlanks = firstPlankItem(soldier);
+			if (anyPlanks != null) {
+				craftOnce(soldier, level, List.of(anyPlanks, anyPlanks, anyPlanks, anyPlanks), 2, Items.CRAFTING_TABLE);
+				hasTable = true;
+			}
+		}
+		if (!hasTable) return false;
+		// Boat of a wood the bot has at least 5 planks of (placed table required by the recipe shape).
+		for (String wood : WOOD_TYPES) {
+			Item plankItem = itemOf(wood + "_planks");
+			Item boatItem = itemOf(wood + "_boat");
+			if (plankItem == null || boatItem == null) continue;
+			if (countItems(soldier, plankItem) < 5) continue;
+			if (!placeCraftingTableIfNeeded(soldier, level)) continue;
+			// Boat shape is "# #"/"###": five planks with an empty middle-top cell (null = empty).
+			List<Item> boatGrid = new ArrayList<>();
+			boatGrid.add(plankItem); boatGrid.add(null); boatGrid.add(plankItem);
+			boatGrid.add(plankItem); boatGrid.add(plankItem); boatGrid.add(plankItem);
+			boatGrid.add(null); boatGrid.add(null); boatGrid.add(null);
+			if (craftOnce(soldier, level, boatGrid, 3, boatItem)) {
+				NullCannon.LOG.info("[NULL Cannon] {} crafted a {} boat from its own planks", soldier.getName().getString(), wood);
+				return true;
+			}
+		}
+		return findBoatItemSlot(soldier) >= 0;
+	}
+
+	/** True when the bot already carries everything for a boat except the placed table. */
+	private boolean hasBoatMaterials(ServerPlayer soldier, ServerLevel level) {
+		boolean hasTable = MiningCatalog.countItems(soldier, Set.of(Items.CRAFTING_TABLE)) > 0
+			|| nearbyCraftingTable(level, soldier.blockPosition());
+		if (!hasTable) return false;
+		for (String wood : WOOD_TYPES) {
+			Item plankItem = itemOf(wood + "_planks");
+			if (plankItem != null && countItems(soldier, plankItem) >= 5) return true;
+		}
+		return false;
+	}
+
+	private static final List<String> WOOD_TYPES = List.of(
+		"oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak", "bamboo");
+
+	private static Item itemOf(String path) {
+		return BuiltInRegistries.ITEM.getOptional(Identifier.parse("minecraft:" + path)).orElse(null);
+	}
+
+	private static int countItems(ServerPlayer soldier, Item item) {
+		return MiningCatalog.countItems(soldier, Set.of(item));
+	}
+
+	private static Item firstPlankItem(ServerPlayer soldier) {
+		Inventory inventory = soldier.getInventory();
+		for (int i = 0; i < inventory.getContainerSize(); i++) {
+			ItemStack stack = inventory.getItem(i);
+			if (!stack.isEmpty() && BuiltInRegistries.ITEM.getKey(stack.getItem()) != null
+				&& BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().endsWith("_planks")) {
+				return stack.getItem();
+			}
+		}
+		return null;
+	}
+
+	private static boolean nearbyCraftingTable(ServerLevel level, BlockPos around) {
+		for (int dx = -2; dx <= 2; dx++) {
+			for (int dy = -1; dy <= 1; dy++) {
+				for (int dz = -2; dz <= 2; dz++) {
+					BlockPos pos = around.offset(dx, dy, dz);
+					if (level.hasChunkAt(pos) && level.getBlockState(pos).is(Blocks.CRAFTING_TABLE)) return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Places the bot's own crafting table on a free solid-adjacent cell near
+	 * the bot (bot's own item-on-block interaction, like bridge building).
+	 * The search walks a small dry box around the bot (radius 2 horizontally,
+	 * feet-1..feet+1 vertically): a bot that just mined on the shore often
+	 * stands in shallow water or under leaves, where all four immediate
+	 * neighbours are water/leaves and the old feet-level air-only search
+	 * never placed anything (live test11: 220 planks + table in inventory,
+	 * 0 tables placed). Targets must be air or replaceable (leaves, tall
+	 * grass, water surface cell is rejected via the solid-support check on
+	 * the cell below) with a sturdy support below; the interaction itself
+	 * is still the bot's own item use. Returns true when a table stands
+	 * within the search box afterwards.
+	 */
+	private boolean placeCraftingTableIfNeeded(ServerPlayer soldier, ServerLevel level) {
+		if (nearbyCraftingTable(level, soldier.blockPosition())) return true;
+		Inventory inventory = soldier.getInventory();
+		int slot = -1;
+		for (int i = 0; i < inventory.getContainerSize(); i++) {
+			if (inventory.getItem(i).is(Items.CRAFTING_TABLE)) { slot = i; break; }
+		}
+		if (slot < 0) return false;
+		BlockPos feet = soldier.blockPosition();
+		// Candidate targets sorted by distance from the bot: immediate
+		// neighbours first, then the rest of the radius-2 dry box.
+		List<BlockPos> candidates = new ArrayList<>();
+		for (int dx = -2; dx <= 2; dx++) {
+			for (int dy = -1; dy <= 1; dy++) {
+				for (int dz = -2; dz <= 2; dz++) {
+					if (dx == 0 && dz == 0 && dy == 0) continue;
+					candidates.add(feet.offset(dx, dy, dz));
+				}
+			}
+		}
+		candidates.sort(java.util.Comparator.comparingDouble(
+			p -> Vec3.atCenterOf(p).distanceToSqr(soldier.position())));
+		for (BlockPos target : candidates) {
+			BlockPos support = target.below();
+			if (!level.hasChunkAt(target) || !level.hasChunkAt(support)) continue;
+			BlockState targetState = level.getBlockState(target);
+			// Replaceable targets only: air, leaves, grass-like plants. Water
+			// cells are skipped (the table would float/replace water oddly and
+			// the support below a water surface cell is usually water too).
+			if (!(targetState.isAir() || targetState.canBeReplaced()
+				|| targetState.is(net.minecraft.tags.BlockTags.LEAVES))) continue;
+			if (level.getFluidState(target).is(net.minecraft.world.level.material.Fluids.WATER)) continue;
+			BlockState supportState = level.getBlockState(support);
+			if (!supportState.isSolid() && !supportState.isFaceSturdy(level, support, Direction.UP)) continue;
+			if (level.getFluidState(support).is(net.minecraft.world.level.material.Fluids.WATER)) continue;
+			ItemStack stack = inventory.getItem(slot);
+			if (stack.isEmpty()) return false;
+			ItemStack previous = soldier.getMainHandItem().copy();
+			soldier.setItemInHand(InteractionHand.MAIN_HAND, stack);
+			try {
+				Vec3 hitPos = Vec3.atCenterOf(support).add(0.0, 0.5, 0.0);
+				BlockHitResult hit = new BlockHitResult(hitPos, Direction.UP, support, false);
+				var result = soldier.gameMode.useItemOn(soldier, level, stack, InteractionHand.MAIN_HAND, hit);
+				if (!(result instanceof net.minecraft.world.InteractionResult.Fail)
+					&& level.getBlockState(target).is(Blocks.CRAFTING_TABLE)) {
+					NullCannon.LOG.info("[NULL Cannon] {} placed its crafting table at {}", soldier.getName().getString(), target);
+					return true;
+				}
+			} finally {
+				soldier.setItemInHand(InteractionHand.MAIN_HAND, previous);
+			}
+		}
+		return nearbyCraftingTable(level, soldier.blockPosition());
+	}
+
+	/**
+	 * Crafts one result through the vanilla RecipeManager: builds a
+	 * CraftingInput from the given ingredient items, matches the recipe and
+	 * consumes one of each ingredient from the bot's real inventory. Returns
+	 * true when the result was added to the inventory.
+	 */
+	private boolean craftOnce(ServerPlayer soldier, ServerLevel level, List<Item> grid, int width, Item resultItem) {
+		int height = Math.max(1, (grid.size() + width - 1) / width);
+		// CraftingInput.of expects the full width*height list (empty cells included).
+		// The boat shape "# #"/"###" needs explicit empty cells in a 3x3 grid.
+		List<ItemStack> stacks = new ArrayList<>();
+		for (int i = 0; i < width * height; i++) {
+			Item cell = i < grid.size() ? grid.get(i) : null;
+			stacks.add(cell == null ? ItemStack.EMPTY : new ItemStack(cell));
+		}
+		net.minecraft.world.item.crafting.CraftingInput input =
+			net.minecraft.world.item.crafting.CraftingInput.of(width, height, stacks);
+		var recipe = level.recipeAccess().getRecipeFor(
+			net.minecraft.world.item.crafting.RecipeType.CRAFTING, input, level);
+		if (recipe.isEmpty() || !recipe.get().value().assemble(input).is(resultItem)) return false;
+		for (Item item : new HashSet<>(grid)) {
+			if (item == null) continue;
+			int need = 0;
+			for (Item cell : grid) if (cell == item) need++;
+			if (!consumeItems(soldier, item, need)) return false;
+		}
+		ItemStack result = recipe.get().value().assemble(input);
+		if (!soldier.getInventory().add(result)) {
+			// Inventory full: drop the result at the bot's feet instead of voiding it.
+			net.minecraft.world.entity.item.ItemEntity drop = new net.minecraft.world.entity.item.ItemEntity(
+				level, soldier.getX(), soldier.getY() + 0.5, soldier.getZ(), result);
+			level.addFreshEntity(drop);
+		}
+		return true;
+	}
+
+	private static boolean consumeItems(ServerPlayer soldier, Item item, int count) {
+		Inventory inventory = soldier.getInventory();
+		int remaining = count;
+		for (int i = 0; i < inventory.getContainerSize() && remaining > 0; i++) {
+			ItemStack stack = inventory.getItem(i);
+			if (!stack.isEmpty() && stack.is(item)) {
+				int take = Math.min(remaining, stack.getCount());
+				stack.shrink(take);
+				remaining -= take;
+			}
+		}
+		return remaining <= 0;
+	}
+
+	/**
+	 * Sailing stage: bots that hold a boat item and stand on water (or in the
+	 * shallows) place their own boat, mount it and sail to their row slot
+	 * behind the leader. Steering is done through the bot's own movement
+	 * input (the same channel VexBot's boat driver uses), so the boat turns
+	 * and accelerates like a player-driven boat. Bots without water yet walk
+	 * toward the leader's shore position with a plain goto.
+	 */
+	private void tickBoatSailing(MinecraftServer server, ServerPlayer leader, ServerLevel level, long now) {
+		updateTrackedMovement(leader);
+		List<Bot> sailors = new ArrayList<>();
+		for (Bot bot : bots) {
+			ServerPlayer soldier = onlineBot(server, bot);
+			boolean hasOwnBoat = false;
+			for (String owner : boatPlacedByBot.values()) {
+				if (bot.name.equals(owner)) { hasOwnBoat = true; break; }
+			}
+			if (soldier == null || bot.failed || !bot.equipped || soldier.level() != leader.level()
+				|| portalTransits.containsKey(bot.name)
+				|| (bot.personalTask != null
+					&& !hasOwnBoat
+					&& !(soldier.getVehicle() instanceof net.minecraft.world.entity.vehicle.boat.AbstractBoat))
+				|| bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty()) {
+				continue;
+			}
+			sailors.add(bot);
+		}
+		int botsPerRow = Math.max(1, (Math.max(1, sailors.size()) + 4) / 5);
+		for (Bot bot : sailors) {
+			ServerPlayer soldier = onlineBot(server, bot);
+			if (soldier == null) continue;
+			Vec3 slot = boatRowSlot(leader, bot, sailors, botsPerRow);
+			if (soldier.getVehicle() instanceof net.minecraft.world.entity.vehicle.boat.AbstractBoat boat) {
+				steerBoatToward(server, soldier, boat, slot, now);
+				continue;
+			}
+			// A sailor with its own placed boat but no vehicle was dismounted:
+			// re-seat immediately (before the item branches below) instead of
+			// walking away to mine or place a second boat. tryMountNearbyBoat
+			// only claims boats this bot placed itself.
+			boolean hasOwnBoat = false;
+			for (String owner : boatPlacedByBot.values()) {
+				if (bot.name.equals(owner)) { hasOwnBoat = true; break; }
+			}
+			if (hasOwnBoat && soldier.getVehicle() == null && boatDismountLogged.add(bot.name)) {
+				NullCannon.LOG.info("[NULL Cannon] {} lost its boat seat (vehicle=null shift={})",
+					bot.name, soldier.isShiftKeyDown());
+			}
+			if (hasOwnBoat && tryMountNearbyBoat(server, soldier, level, bot, now)) {
+				continue;
+			}
+			if (findBoatItemSlot(soldier) < 0) {
+				// No boat item: maybe a boat it placed earlier still waits nearby
+				// (placed but not mounted yet) - mount that instead of re-mining.
+				if (tryMountNearbyBoat(server, soldier, level, bot, now)) continue;
+				// Its own boat may have drifted just outside the mount box while
+				// the bot was dismounted: goto the shore cell next to the boat
+				// instead of sending the sailor to mine a second boat. The boat
+				// itself floats on water, so the goto target is the nearest dry
+				// cell to it (VexBot goto cannot path into open water).
+				Vec3 ownBoat = nearestOwnBoatPoint(level, bot, soldier);
+				if (ownBoat != null) {
+					Vec3 shore = nearestDryShorePoint(level, ownBoat, 8.0);
+					sendBoatGoto(server, soldier, bot, shore != null ? shore : ownBoat, now, level);
+					continue;
+				}
+				continue;
+			}
+			// Holds a boat item but also has its own placed boat nearby (it was
+			// dismounted and re-crafted): mount the placed boat, don't place a
+			// second one and lose track of the first.
+			if (tryMountNearbyBoat(server, soldier, level, bot, now)) continue;
+			// Not mounted yet: place the boat only when water is within reach.
+			// Placing on dry land drops the boat item as an entity and the bot
+			// loses it (it then swims/mines forever). So first get to the water.
+			// setMovement alone does NOT move a VexBot bot on land (live test12:
+			// holder stood still for minutes 11 blocks from water) - movement
+			// to the shore must go through VexBot goto to a dry shore cell.
+			// Placement uses useItem (not useItemOn) after verifying by clip
+			// that the eye ray hits open water 2-4 blocks away with a clear
+			// boat spawn box (see tryPlaceBoat / findBoatPlacement).
+			BlockPos waterPos = findBoatPlacement(level, soldier);
+			Vec3 water = waterPos == null ? null : boatSurfacePoint(level, waterPos);
+			if (waterPos != null) {
+				if (tryPlaceBoat(server, soldier, level, bot, waterPos, now)) continue;
+				if (tryMountNearbyBoat(server, soldier, level, bot, now)) continue;
+			}
+			// No water in reach (or placement just failed): goto the nearest
+			// dry shore cell next to water near the leader, not into the
+			// open-water row slot - VexBot goto cannot path into water and
+			// the bot would stall at the shore forever holding its boat.
+			// The shore cell must be one from which the water is actually
+			// within placement reach (8 blocks): a "shore" cell 6 blocks from
+			// the water leaves the holder standing forever (live test16: bot
+			// frozen at (91.6,63,-7.6), water at x85, shore search returned
+			// its own cell because water was within 4 cells of the column
+			// search but placement needs the bot next to the water block).
+			Vec3 shore = nearestDryShorePoint(level, soldier.position(), 24.0);
+			if (shore == null) {
+				shore = nearestDryShorePoint(level, leader.position(), 32.0);
+			}
+			if (shore != null) {
+				// Standing on the shore cell but placement just failed (or
+				// water is beyond reach from here): retry placement next tick
+				// and, importantly, clear the goto throttle so the next
+				// different shore cell is sent immediately instead of being
+				// suppressed for 100 ticks.
+				if (soldier.position().distanceToSqr(shore) < 4.0) {
+					if (water != null) faceToward(soldier, water, 30.0f);
+					botGotoPositions.remove(bot.name);
+					botGotoLastSentTicks.remove(bot.name);
+					continue;
+				}
+				sendBoatGoto(server, soldier, bot, shore, now, level);
+			} else {
+				sendBoatGoto(server, soldier, bot, slot, now, level);
+			}
+		}
+		boatPlacedByBot.keySet().retainAll(java.util.stream.Stream.of(boatPlacedByBot.keySet().toArray(new UUID[0]))
+			.filter(java.util.function.Predicate.not(java.util.function.Predicate.isEqual(null)))
+			.filter(uuid -> {
+				for (Bot b : bots) {
+					ServerPlayer s = onlineBot(server, b);
+					if (s != null && s.level() instanceof ServerLevel l
+						&& l.getEntity(uuid) != null && l.getEntity(uuid).isAlive()) return true;
+				}
+				return false;
+			}).collect(java.util.stream.Collectors.toSet()));
+	}
+
+	/** Row slot behind the leader on the water: 5 rows, ceil(army/5) bots per row, 3.0 spacing. */
+	private Vec3 boatRowSlot(ServerPlayer leader, Bot bot, List<Bot> sailors, int botsPerRow) {
+		int index = Math.max(0, sailors.indexOf(bot));
+		int row = index / botsPerRow;
+		int column = index % botsPerRow;
+		int inRow = Math.min(botsPerRow, Math.max(1, sailors.size() - row * botsPerRow));
+		double lateral = (column - (inRow - 1) / 2.0) * 3.0;
+		Vec3 forward = trackedMoveDirection;
+		Vec3 right = new Vec3(forward.z, 0.0, -forward.x);
+		Vec3 raw = leader.position()
+			.add(forward.scale(-(8.0 + row * 3.0)))
+			.add(right.scale(lateral));
+		// Rows must sit on open water, not on whatever land happens to be
+		// behind the leader (live test27: default heading south put every slot
+		// on a dry hill, boats rammed the shore and never reached a slot).
+		// Snap the slot to the nearest water surface cell within 12 blocks;
+		// cache it per bot and only recompute when the leader moved >2 blocks
+		// or 5 seconds passed, so rows do not jitter cell to cell.
+		Vec3 cached = boatRowSlots.get(bot.name);
+		long cachedAt = boatRowSlotTicks.getOrDefault(bot.name, Long.MIN_VALUE);
+		ServerLevel level = (ServerLevel) leader.level();
+		if (cached != null && cachedAt != Long.MIN_VALUE
+			&& cached.distanceToSqr(raw) < 100.0) {
+			return cached;
+		}
+		Vec3 snapped = snapToWater(level, raw, 12);
+		Vec3 slot = snapped != null ? snapped : raw;
+		boatRowSlots.put(bot.name, slot);
+		boatRowSlotTicks.put(bot.name, leader.level().getServer() != null
+			? leader.level().getServer().getTickCount() : 0L);
+		return slot;
+	}
+
+	/**
+	 * Nearest water surface point (cell centre at the fluid surface) within
+	 * radius cells of the given point, or null when no water is in reach.
+	 * Expanding-ring search so a slot just off the shore snaps cheaply.
+	 */
+	private static Vec3 snapToWater(ServerLevel level, Vec3 around, int radius) {
+		BlockPos center = BlockPos.containing(around.x, around.y, around.z);
+		Vec3 best = null;
+		double bestSq = Double.MAX_VALUE;
+		for (int dx = -radius; dx <= radius; dx++) {
+			for (int dz = -radius; dz <= radius; dz++) {
+				int x = center.getX() + dx;
+				int z = center.getZ() + dz;
+				if (!level.hasChunkAt(x, z)) continue;
+				for (int y = center.getY() + 6; y >= center.getY() - 12; y--) {
+					BlockPos pos = new BlockPos(x, y, z);
+					if (!level.getFluidState(pos).is(net.minecraft.world.level.material.Fluids.WATER)) continue;
+					if (level.getFluidState(pos.above()).is(net.minecraft.world.level.material.Fluids.WATER)) continue;
+					Vec3 point = boatSurfacePoint(level, pos);
+					double distSq = point.distanceToSqr(around);
+					if (distSq < bestSq) { bestSq = distSq; best = point; }
+					break;
+				}
+			}
+		}
+		return best;
+	}
+
+	/**
+	 * Places the bot's own boat item on the given water surface cell: aims
+	 * yaw+pitch straight at the surface point and uses the boat item like a
+	 * player (only when a verified placement cell exists, so the item is not
+	 * wasted on dry land), then mounts the fresh boat. Vanilla BoatItem.use
+	 * (verified by bytecode) raycasts along the view vector with ANY fluid
+	 * up to 5 blocks and spawns the boat at the hit location; it is triggered
+	 * by useItem, NOT by useItemOn (useItemOn with a synthetic BlockHitResult
+	 * on water does nothing for this item - live test17). Aiming at the
+	 * centre of the nearest water cell returned Fail in live tests19/20
+	 * (noCollision: boat AABB at the hit point overlapped shore/bottom/the
+	 * bot column), so the caller now passes a cell chosen by
+	 * findBoatPlacement: 2-4 blocks away, eye ray first-hits that water
+	 * column, and the boat box at the surface point is collision-free.
+	 * Placement attempts are throttled; the mount itself is retried on later
+	 * ticks because the boat entity may not be mountable in the same tick.
+	 */
+	private boolean tryPlaceBoat(MinecraftServer server, ServerPlayer soldier, ServerLevel level, Bot bot, BlockPos waterPos, long now) {
+		int slot = findBoatItemSlot(soldier);
+		if (slot < 0) return false;
+		long last = boatPlaceTicks.getOrDefault(bot.name, Long.MIN_VALUE);
+		if (last != Long.MIN_VALUE && now - last < 10L) return false;
+		boatPlaceTicks.put(bot.name, now);
+		Inventory inventory = soldier.getInventory();
+		ItemStack stack = inventory.getItem(slot);
+		ItemStack previousMain = soldier.getMainHandItem().copy();
+		float previousPitch = soldier.getXRot();
+		float previousYaw = soldier.getYRot();
+		boolean offhand = slot == 40;
+		InteractionHand hand = offhand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+		// Aim slightly below the surface so the 5-block view ray enters the
+		// water cell (a ray ending exactly on the surface can miss the cell);
+		// the boat still spawns at the surface hit location.
+		Vec3 water = boatSurfacePoint(level, waterPos).add(0.0, -0.25, 0.0);
+		java.util.Set<UUID> boatsBefore = new java.util.HashSet<>();
+		for (net.minecraft.world.entity.vehicle.boat.AbstractBoat existing
+			: level.getEntitiesOfClass(net.minecraft.world.entity.vehicle.boat.AbstractBoat.class,
+				soldier.getBoundingBox().inflate(6.0), c -> c.isAlive())) {
+			boatsBefore.add(existing.getUUID());
+		}
+		try {
+			if (!offhand) {
+				soldier.setItemInHand(InteractionHand.MAIN_HAND, stack);
+				inventory.setSelectedSlot(Math.min(8, slot));
+			}
+			aimAt(soldier, water);
+			var result = soldier.gameMode.useItem(soldier, level, stack, hand);
+			boolean placed = !(result instanceof net.minecraft.world.InteractionResult.Fail)
+				&& !(result instanceof net.minecraft.world.InteractionResult.Pass);
+			// Register the fresh boat (diff against pre-use snapshot) so later
+			// re-mounts after a dismount only ever claim this bot's own boat.
+			for (net.minecraft.world.entity.vehicle.boat.AbstractBoat fresh
+				: level.getEntitiesOfClass(net.minecraft.world.entity.vehicle.boat.AbstractBoat.class,
+					soldier.getBoundingBox().inflate(6.0), c -> c.isAlive() && !boatsBefore.contains(c.getUUID()))) {
+				boatPlacedByBot.put(fresh.getUUID(), bot.name);
+				placed = true;
+				NullCannon.LOG.info("[NULL Cannon] {} placed its boat at {} (useItem {})",
+					bot.name, fresh.position(), result);
+			}
+			if (!placed) return false;
+			boatPlacedAtTicks.put(bot.name, now);
+			// Mount right away if possible; otherwise tickBoatSailing retries
+			// via tryMountNearbyBoat while the fresh boat is still nearby.
+			return tryMountNearbyBoat(server, soldier, level, bot, now);
+		} finally {
+			if (!offhand) soldier.setItemInHand(InteractionHand.MAIN_HAND, previousMain);
+			soldier.setYRot(previousYaw);
+			soldier.setXRot(previousPitch);
+		}
+	}
+
+	/**
+	 * Mounts a nearby empty boat this bot placed itself (registered in
+	 * boatPlacedByBot, or freshly placed and not yet registered). Keeps the
+	 * place -> mount split robust: if mounting failed in the placement tick,
+	 * the next ticks retry while the boat is still next to the bot.
+	 */
+	private boolean tryMountNearbyBoat(MinecraftServer server, ServerPlayer soldier, ServerLevel level, Bot bot, long now) {
+		// Wider box than the placement tick: VexBot's idle reset dismounts the
+		// rider and scuttles/leaves the boat a few blocks away (live test23/24),
+		// so a dismounted sailor must re-seat into its OWN registered boat even
+		// after drifting several blocks. Only boats this bot placed itself
+		// (boatPlacedByBot) are claimed here; unregistered boats are accepted
+		// only in the placement tick window, as before.
+		AABB box = soldier.getBoundingBox().inflate(6.0);
+		for (net.minecraft.world.entity.vehicle.boat.AbstractBoat boat
+			: level.getEntitiesOfClass(net.minecraft.world.entity.vehicle.boat.AbstractBoat.class, box,
+				candidate -> candidate.isAlive() && candidate.getPassengers().isEmpty())) {
+			String owner = boatPlacedByBot.get(boat.getUUID());
+			if (owner != null && !owner.equals(bot.name)) continue;
+			// Only mount boats this bot placed itself once the registry knows
+			// boats; an unregistered boat in the box is accepted only in the
+			// placement tick window (boatPlacedAtTicks) to avoid stealing boats.
+			if (owner == null && !boatPlacedByBot.isEmpty() && !boatPlacedAtTicks.containsKey(bot.name)) continue;
+			if (soldier.startRiding(boat, true, true)) {
+				boatPlacedByBot.put(boat.getUUID(), bot.name);
+				boatPlacedAtTicks.remove(bot.name);
+				NullCannon.LOG.info("[NULL Cannon] {} placed its boat and mounted it", bot.name);
+				// A fresh rider must not keep driving its old foot path: VexBot's
+				// path follower keeps ticking for fake players and its edge-crouch
+				// sneak (setShiftKeyDown(true)) ejects riders from boats. Drop the
+				// residual mining task/path and force the sneak key up right away.
+				if (bot.personalTask != null) clearPersonalTask(server, bot, null);
+				// Kill any residual VexBot goto goal even without a personal task:
+				// its per-tick chase otherwise overwrites the boat input below.
+				stopBotOrders(server, bot, soldier);
+				suppressSailorGroundMovement(server, soldier, bot);
+				soldier.setShiftKeyDown(false);
+				boatDismountLogged.remove(bot.name);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Drops any residual on-foot navigation a sailor still carries (VexBot
+	 * BotPathing path follower from a goto or TeamMine chase): clears the path
+	 * follower, zeroes the action-pack movement and forgets the mod-side goto /
+	 * follow state so bridge-assist and stuck recovery cannot fight the boat.
+	 * Called only for mounted (or just-mounted) BOAT_FOLLOW sailors.
+	 */
+	private void suppressSailorGroundMovement(MinecraftServer server, ServerPlayer soldier, Bot bot) {
+		// Reflection only: VexBot is a soft dependency of the mod.
+		try {
+			Class<?> botPlayer = null;
+			for (Class<?> c = soldier.getClass(); c != null; c = c.getSuperclass()) {
+				if ("vexbot.fakeplayer.bot.BotPlayer".equals(c.getName())) { botPlayer = c; break; }
+			}
+			if (botPlayer != null) {
+				Object follower = botPlayer.getMethod("getPathFollower").invoke(soldier);
+				if (follower != null) {
+					botPlayer.getMethod("clearPathFollower").invoke(soldier);
+				}
+			}
+		} catch (ReflectiveOperationException | LinkageError ignored) {
+		}
+		try {
+			Class<?> botCommands = Class.forName("vexbot.util.BotCommands");
+			botCommands.getMethod("stopMoving", MinecraftServer.class, String.class)
+				.invoke(null, server, bot.name);
+		} catch (ReflectiveOperationException | LinkageError ignored) {
+		}
+		botGotoPositions.remove(bot.name);
+		botGotoLastSentTicks.remove(bot.name);
+		botFollowTargets.remove(bot.name);
+	}
+
+	/**
+	 * Nearest boat this bot placed itself (registered), or null. The sailor
+	 * position is the reference so the *nearest* own boat wins; a dismounted
+	 * sailor walks back to it instead of mining a second boat.
+	 */
+	private Vec3 nearestOwnBoatPoint(ServerLevel level, Bot bot, ServerPlayer soldier) {
+		Vec3 best = null;
+		double bestSq = Double.MAX_VALUE;
+		for (Map.Entry<UUID, String> entry : boatPlacedByBot.entrySet()) {
+			if (!bot.name.equals(entry.getValue())) continue;
+			Entity entity = level.getEntity(entry.getKey());
+			if (entity == null || !entity.isAlive()) continue;
+			Vec3 candidate = entity.position();
+			double distSq = soldier == null ? 0.0 : candidate.distanceToSqr(soldier.position());
+			if (best == null || distSq < bestSq) { bestSq = distSq; best = candidate; }
+		}
+		return best;
+	}
+
+	/** Backward-compatible overload (nearest own boat to the bot's last known spot is unknown here). */
+	private Vec3 nearestOwnBoatPoint(ServerLevel level, Bot bot) {
+		return nearestOwnBoatPoint(level, bot, null);
+	}
+
+	private static Vec3 nearestWaterPoint(ServerLevel level, Vec3 around, double radius) {
+		BlockPos center = BlockPos.containing(around.x, around.y, around.z);
+		int r = (int) Math.ceil(radius);
+		Vec3 best = null;
+		double bestSq = Double.MAX_VALUE;
+		for (int dx = -r; dx <= r; dx++) {
+			for (int dy = -2; dy <= 2; dy++) {
+				for (int dz = -r; dz <= r; dz++) {
+					BlockPos pos = center.offset(dx, dy, dz);
+					if (!level.hasChunkAt(pos)) continue;
+					if (!level.getFluidState(pos).is(net.minecraft.world.level.material.Fluids.WATER)) continue;
+					Vec3 candidate = Vec3.atCenterOf(pos);
+					double distSq = candidate.distanceToSqr(around);
+					if (distSq < bestSq) { bestSq = distSq; best = candidate; }
+				}
+			}
+		}
+		return best;
+	}
+
+	/**
+	 * Surface point of a water cell: centre of the cell, at the water
+	 * surface height (top of the fluid, about y+0.875 for a full cell).
+	 * BoatItem spawns the boat at the ray hit location, so aiming at the
+	 * surface (not the cell centre, which can be a deep cell whose centre
+	 * is inside the bottom/shore collision) is what places the boat on
+	 * open water.
+	 */
+	private static Vec3 boatSurfacePoint(ServerLevel level, BlockPos waterPos) {
+		double surfaceY = waterPos.getY() + 1.0;
+		var fluid = level.getFluidState(waterPos);
+		if (!fluid.isEmpty()) {
+			surfaceY = waterPos.getY() + fluid.getHeight(level, waterPos);
+		}
+		return new Vec3(waterPos.getX() + 0.5, surfaceY, waterPos.getZ() + 0.5);
+	}
+
+	/**
+	 * Finds a verified boat placement cell for this bot, or null. Candidates
+	 * are water surface cells 2-4 blocks away horizontally (Manhattan),
+	 * at most 3 below eye level, sorted by distance. A candidate passes
+	 * only when (a) a clip from the bot's eye to its surface point with
+	 * ANY fluid first hits that same water column (so BoatItem's own
+	 * raycast lands there, not on shore/bottom first), and (b) the boat
+	 * AABB at the surface point is collision-free (the exact noCollision
+	 * check BoatItem.use performs, minus the bot itself). The bot's own
+	 * column and 1-block neighbours are excluded: live tests19/20 aimed at
+	 * (90,62,-9) from (91,63,-9) and got Fail every time because the boat
+	 * box overlapped the shore column the bot stands on.
+	 */
+	private static BlockPos findBoatPlacement(ServerLevel level, ServerPlayer soldier) {
+		BlockPos center = soldier.blockPosition();
+		Vec3 eye = soldier.getEyePosition();
+		List<BlockPos> candidates = new ArrayList<>();
+		for (int dx = -4; dx <= 4; dx++) {
+			for (int dz = -4; dz <= 4; dz++) {
+				int manhattan = Math.abs(dx) + Math.abs(dz);
+				if (manhattan < 2 || manhattan > 4) continue;
+				int x = center.getX() + dx;
+				int z = center.getZ() + dz;
+				if (!level.hasChunkAt(x, z)) continue;
+				// Topmost water cell of this column (scan down from eye+4).
+				for (int y = center.getY() + 4; y >= center.getY() - 12; y--) {
+					BlockPos pos = new BlockPos(x, y, z);
+					if (!level.getFluidState(pos).is(net.minecraft.world.level.material.Fluids.WATER)) continue;
+					if (level.getFluidState(pos.above()).is(net.minecraft.world.level.material.Fluids.WATER)) continue;
+					candidates.add(pos);
+					break;
+				}
+			}
+		}
+		candidates.sort(Comparator.comparingDouble(p -> Vec3.atCenterOf(p).distanceToSqr(soldier.position())));
+		StringBuilder why = new StringBuilder();
+		for (BlockPos pos : candidates) {
+			Vec3 target = boatSurfacePoint(level, pos);
+			if (target.y < eye.y - 4.0) { why.append(" low:").append(pos); continue; }
+			// Extend the probe 1 block past the surface along the eye->target
+			// direction: a clip ending exactly ON the surface reports MISS
+			// (live test22: every candidate "miss"), while BoatItem's own
+			// 5-block raycast passes through the surface into the cell.
+			Vec3 dir = target.subtract(eye).normalize();
+			Vec3 probe = target.add(dir.scale(1.0));
+			ClipContext clip = new ClipContext(eye, probe,
+				ClipContext.Block.COLLIDER, ClipContext.Fluid.ANY, soldier);
+			BlockHitResult hit = level.clip(clip);
+			if (hit.getType() != HitResult.Type.BLOCK) { why.append(" miss:").append(pos); continue; }
+			if (!hit.getBlockPos().equals(pos)) { why.append(" hitOther:").append(hit.getBlockPos()).append(" want:").append(pos); continue; }
+			// Boat box at the hit location must be collision-free, exactly
+			// like BoatItem.use checks (boat is 1.375 wide, 0.5625 high).
+			// BoatItem spawns at the hit location on the surface, so the box
+			// bottom sits at the surface height, not at the cell centre.
+			AABB boatBox = new AABB(
+				target.x - 0.6875, target.y, target.z - 0.6875,
+				target.x + 0.6875, target.y + 0.5625, target.z + 0.6875);
+			if (boatBox.intersects(soldier.getBoundingBox())) { why.append(" botBox:").append(pos); continue; }
+			if (!level.noCollision(boatBox)) { why.append(" collide:").append(pos); continue; }
+			return pos;
+		}
+		NullCannon.LOG.info("[NULL Cannon] boat placement search bot={} at {} eye={} cand={} why={}",
+			soldier.getName().getString(), soldier.position(), eye, candidates, why);
+		return null;
+	}
+
+	/**
+	 * Nearest water block cell (as BlockPos) within radius, or null. Kept
+	 * for shore/goto helpers; placement itself uses findBoatPlacement.
+	 * The cell directly under the bot's feet is excluded (live test19: bot
+	 * at (91,63,-9), nearest water (90,62,-9) - BoatItem raycast hit the
+	 * cell under/next to the bot and use() returned Fail on the
+	 * noCollision check for the boat spawning inside the bot's own
+	 * bounding box / shore blocks). Prefer a neighbour water cell 1-3
+	 * blocks away horizontally whose surface cell has no solid block
+	 * above it, so the boat spawns beside the bot in open water. Falls
+	 * back to any water cell in radius.
+	 */
+	private static BlockPos nearestWaterBlock(ServerLevel level, Vec3 around, double radius) {
+		BlockPos center = BlockPos.containing(around.x, around.y, around.z);
+		int r = (int) Math.ceil(radius);
+		BlockPos best = null;
+		double bestSq = Double.MAX_VALUE;
+		BlockPos fallback = null;
+		double fallbackSq = Double.MAX_VALUE;
+		for (int dx = -r; dx <= r; dx++) {
+			for (int dy = -2; dy <= 2; dy++) {
+				for (int dz = -r; dz <= r; dz++) {
+					BlockPos pos = center.offset(dx, dy, dz);
+					if (!level.hasChunkAt(pos)) continue;
+					if (!level.getFluidState(pos).is(net.minecraft.world.level.material.Fluids.WATER)) continue;
+					double distSq = Vec3.atCenterOf(pos).distanceToSqr(around);
+					if (distSq < fallbackSq) { fallbackSq = distSq; fallback = pos; }
+					// Placement cell: not the bot's own column, 1-3 away
+					// horizontally, and clear above the water surface so the
+					// boat AABB does not collide with shore blocks.
+					if (dx == 0 && dz == 0) continue;
+					if (Math.abs(dx) + Math.abs(dz) > 3) continue;
+					BlockPos above = pos.above();
+					if (level.hasChunkAt(above) && level.getBlockState(above).isSolid()) continue;
+					if (distSq < bestSq) { bestSq = distSq; best = pos; }
+				}
+			}
+		}
+		return best != null ? best : fallback;
+	}
+
+	/**
+	 * Nearest dry shore point: the standing cell (air above a solid top) of
+	 * a land column from which a water block is within placement reach
+	 * (horizontal distance <= 3 cells to a water cell whose top is at most
+	 * 6 below the land top). The search is column-based (top solid cell of
+	 * each XZ column), not same-height adjacency: on a slope the water next
+	 * to the shore sits several blocks below the land top (live test13 map:
+	 * dry strip y66-70 at x90, water y62 at x84-88), and a same-height side
+	 * check never matches there. VexBot goto can path to dry land but not
+	 * into open water, so boat holders walk to this cell and place the boat
+	 * from the shore. Returns feet position or null.
+	 */
+	private static Vec3 nearestDryShorePoint(ServerLevel level, Vec3 around, double radius) {
+		BlockPos center = BlockPos.containing(around.x, around.y, around.z);
+		int r = (int) Math.ceil(radius);
+		Vec3 best = null;
+		double bestSq = Double.MAX_VALUE;
+		for (int dx = -r; dx <= r; dx++) {
+			for (int dz = -r; dz <= r; dz++) {
+				int x = center.getX() + dx;
+				int z = center.getZ() + dz;
+				if (!level.hasChunkAt(x, z)) continue;
+				// Top solid cell of this column (scan down from around.y+8).
+				int topY = Integer.MIN_VALUE;
+				for (int y = center.getY() + 8; y >= center.getY() - 16; y--) {
+					BlockPos pos = new BlockPos(x, y, z);
+					BlockState state = level.getBlockState(pos);
+					if (level.getFluidState(pos).is(net.minecraft.world.level.material.Fluids.WATER)) continue;
+					if (!state.isSolid() && !state.isFaceSturdy(level, pos, Direction.UP)) continue;
+					BlockPos above = pos.above();
+					if (!level.getBlockState(above).isAir()) continue;
+					if (level.getFluidState(above).is(net.minecraft.world.level.material.Fluids.WATER)) continue;
+					topY = y;
+					break;
+				}
+				if (topY == Integer.MIN_VALUE) continue;
+				// Water within 3 horizontal cells and not above the land top,
+				// so a bot standing here can actually place the boat.
+				boolean nearWater = false;
+				for (int wx = x - 3; wx <= x + 3 && !nearWater; wx++) {
+					for (int wz = z - 3; wz <= z + 3; wz++) {
+						if (Math.abs(wx - x) + Math.abs(wz - z) > 3) continue;
+						if (!level.hasChunkAt(wx, wz)) continue;
+						for (int wy = topY - 1; wy >= topY - 6; wy--) {
+							BlockPos wpos = new BlockPos(wx, wy, wz);
+							if (level.getFluidState(wpos).is(net.minecraft.world.level.material.Fluids.WATER)) {
+								nearWater = true; break;
+							}
+						}
+						if (nearWater) break;
+					}
+				}
+				if (!nearWater) continue;
+				Vec3 candidate = new Vec3(x + 0.5, topY + 1.0, z + 0.5);
+				double distSq = candidate.distanceToSqr(around);
+				if (distSq < bestSq) { bestSq = distSq; best = candidate; }
+			}
+		}
+		return best;
+	}
+
+	/**
+	 * Dry (non-submerged) stand point for a swimmer that must get back to
+	 * land before it can mine. Prefers solid ground close to the leader
+	 * (the bots were summoned there, so trees are reachable), falling back
+	 * to the closest shore column to the swimmer itself.
+	 */
+	private static Vec3 nearestDryLandPoint(ServerLevel level, Vec3 swimmer, Vec3 leaderPos, double radius) {
+		Vec3 nearLeader = nearestSolidPoint(level, leaderPos, radius);
+		if (nearLeader != null) return nearLeader;
+		return nearestSolidPoint(level, swimmer, radius);
+	}
+
+	/** Closest column whose top is solid, air above and no water at feet level. */
+	private static Vec3 nearestSolidPoint(ServerLevel level, Vec3 around, double radius) {
+		BlockPos center = BlockPos.containing(around.x, around.y, around.z);
+		int r = (int) Math.ceil(radius);
+		Vec3 best = null;
+		double bestSq = Double.MAX_VALUE;
+		for (int dx = -r; dx <= r; dx++) {
+			for (int dz = -r; dz <= r; dz++) {
+				int x = center.getX() + dx;
+				int z = center.getZ() + dz;
+				if (!level.hasChunkAt(x, z)) continue;
+				for (int y = center.getY() + 8; y >= center.getY() - 16; y--) {
+					BlockPos pos = new BlockPos(x, y, z);
+					BlockState state = level.getBlockState(pos);
+					if (level.getFluidState(pos).is(net.minecraft.world.level.material.Fluids.WATER)) continue;
+					if (!state.isSolid() && !state.isFaceSturdy(level, pos, Direction.UP)) continue;
+					BlockPos above = pos.above();
+					if (!level.getBlockState(above).isAir()) continue;
+					if (level.getFluidState(above).is(net.minecraft.world.level.material.Fluids.WATER)) continue;
+					Vec3 candidate = new Vec3(x + 0.5, y + 1.0, z + 0.5);
+					double distSq = candidate.distanceToSqr(around);
+					if (distSq < bestSq) { bestSq = distSq; best = candidate; }
+					break;
+				}
+			}
+		}
+		return best;
+	}
+
+	private static void faceToward(ServerPlayer soldier, Vec3 target, float maxStep) {
+		double dx = target.x - soldier.getX();
+		double dz = target.z - soldier.getZ();
+		float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+		float current = soldier.getYRot();
+		float delta = net.minecraft.util.Mth.wrapDegrees(yaw - current);
+		float step = Math.max(-maxStep, Math.min(maxStep, delta));
+		soldier.setYRot(current + step);
+	}
+
+	/** Aims yaw and pitch directly at a point (BoatItem raycasts along the view vector). */
+	private static void aimAt(ServerPlayer soldier, Vec3 target) {
+		double dx = target.x - soldier.getX();
+		double dy = target.y - soldier.getEyeY();
+		double dz = target.z - soldier.getZ();
+		double horiz = Math.hypot(dx, dz);
+		soldier.setYRot((float) Math.toDegrees(Math.atan2(-dx, dz)));
+		soldier.setXRot((float) Math.toDegrees(Math.atan2(-dy, Math.max(0.1, horiz))));
+	}
+
+	/**
+	 * Steers a mounted bot toward its row slot through its own movement input:
+	 * forward input plus strafe from the heading error, exactly the channel
+	 * VexBot's AbstractBoatMixin reads for player-driven boats. Slow down when
+	 * close so the row settles instead of orbiting the slot.
+	 */
+	private void steerBoatToward(MinecraftServer server, ServerPlayer soldier,
+		net.minecraft.world.entity.vehicle.boat.AbstractBoat boat, Vec3 slot, long now) {
+		// Keep the rider mounted: VexBot's own navigation (no combat target in
+		// BOAT_FOLLOW) otherwise dismounts/moves the bot on foot and the boat
+		// is left empty. Re-seat defensively if the vehicle was dropped.
+		if (soldier.getVehicle() != boat) {
+			soldier.startRiding(boat, true, true);
+		}
+		// Residual on-foot pathing (goto / TeamMine chase) keeps ticking for
+		// fake players while mounted and its edge-crouch sneak ejects the
+		// rider. Clear it before writing boat input so the movement command
+		// below is the only thing driving the ActionPack this tick.
+		Bot sailorBot = null;
+		for (Bot candidate : bots) {
+			if (candidate.name.equals(soldier.getName().getString())) { sailorBot = candidate; break; }
+		}
+		if (sailorBot != null) {
+			if (sailorBot.personalTask != null) clearPersonalTask(server, sailorBot, null);
+			suppressSailorGroundMovement(server, soldier, sailorBot);
+		}
+		soldier.setShiftKeyDown(false);
+		double dx = slot.x - boat.getX();
+		double dz = slot.z - boat.getZ();
+		double dist = Math.hypot(dx, dz);
+		float desiredYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+		float error = net.minecraft.util.Mth.wrapDegrees(desiredYaw - boat.getYRot());
+		float strafe = error < -5.0f ? 1.0f : error > 5.0f ? -1.0f : 0.0f;
+		float forwardInput = dist < 3.0 ? 0.0f : 1.0f;
+		try {
+			Class<?> botCommands = Class.forName("vexbot.util.BotCommands");
+			botCommands.getMethod("setMovement", MinecraftServer.class, String.class, float.class, float.class)
+				.invoke(null, server, soldier.getName().getString(), forwardInput, strafe);
+		} catch (ReflectiveOperationException | LinkageError e) {
+			// VexBot unavailable: direct control below still drives the boat.
+		}
+		// Direct boat control every tick. The movement input above is written at
+		// END_SERVER_TICK, but VexBot's own AI tick (also END_SERVER_TICK, later
+		// registration) overwrites the ActionPack before the boat's entity tick
+		// reads it, so input-only steering stalls or drives straight. Setting
+		// yaw and horizontal velocity here cannot be overwritten by VexBot.
+		float turn = Math.max(-3.0f, Math.min(3.0f, error));
+		boat.setYRot(boat.getYRot() + turn);
+		double speed = dist < 3.0 ? 0.0 : dist < 10.0 ? 0.15 : 0.35;
+		Vec3 current = boat.getDeltaMovement();
+		if (speed > 0.0 && dist > 0.01) {
+			double headingYaw = Math.toRadians(boat.getYRot());
+			double vx = -Math.sin(headingYaw) * speed;
+			double vz = Math.cos(headingYaw) * speed;
+			boat.setDeltaMovement(new Vec3(
+				current.x * 0.7 + vx * 0.3, current.y, current.z * 0.7 + vz * 0.3));
+		} else {
+			boat.setDeltaMovement(new Vec3(current.x * 0.8, current.y, current.z * 0.8));
+		}
+		faceToward(soldier, slot, 10.0f);
+		boatControlTicks.put(soldier.getName().getString(), now);
+	}
+
+	/**
+	 * Walks a bot holding a boat item toward the given water point with direct
+	 * movement input (face the water + forward). VexBot goto cannot path into
+	 * water and stalls at the shore, so the last meters to the water are done
+	 * on foot here; placement then happens from the shore/water edge.
+	 */
+	private void walkBoatToWater(MinecraftServer server, ServerPlayer soldier, Vec3 water, long now) {
+		double dx = water.x - soldier.getX();
+		double dz = water.z - soldier.getZ();
+		double dist = Math.hypot(dx, dz);
+		float forwardInput = dist < 1.5 ? 0.0f : 1.0f;
+		float strafe = 0.0f;
+		try {
+			Class<?> botCommands = Class.forName("vexbot.util.BotCommands");
+			botCommands.getMethod("setMovement", MinecraftServer.class, String.class, float.class, float.class)
+				.invoke(null, server, soldier.getName().getString(), forwardInput, strafe);
+		} catch (ReflectiveOperationException | LinkageError ignored) {
+		}
+		faceToward(soldier, water, 30.0f);
+		boatControlTicks.put(soldier.getName().getString(), now);
+	}
+
+	private void sendBoatGoto(MinecraftServer server, ServerPlayer soldier, Bot bot, Vec3 slot, long now, ServerLevel level) {
+		Vec3 previous = botGotoPositions.get(bot.name);
+		boolean changed = previous == null || slot.subtract(previous).lengthSqr() >= 9.0;
+		long lastSent = botGotoLastSentTicks.getOrDefault(bot.name, Long.MIN_VALUE);
+		if (!changed && lastSent != Long.MIN_VALUE && now - lastSent < 100L) return;
+		Config cfg = Config.get();
+		Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, soldier.position());
+		vars.put("x", CommandRunner.coord(slot.x));
+		vars.put("y", CommandRunner.coord(slot.y));
+		vars.put("z", CommandRunner.coord(slot.z));
+		int result = CommandRunner.run(server, level, soldier.position(), vars, cfg.commands.goToPosition);
+		if (result > 0) {
+			botGotoPositions.put(bot.name, slot);
+			botGotoLastSentTicks.put(bot.name, now);
+			botFollowTargets.put(bot.name, orderTarget);
+		}
+	}
+
+	/** Stops boat following: zeroes boat input, dismounts riders and removes boats the bots placed themselves. */
+	private void stopBoatConvoy(MinecraftServer server) {
+		boatNextPrepTick = 0L;
+		boatPrepFailed = false;
+		boatControlTicks.clear();
+		boatPlaceTicks.clear();
+		boatPlacedAtTicks.clear();
+		boatDismountLogged.clear();
+		boatRowSlots.clear();
+		boatRowSlotTicks.clear();
+		if (server == null) {
+			boatPlacedByBot.clear();
+			return;
+		}
+		for (Bot bot : bots) {
+			ServerPlayer soldier = onlineBot(server, bot);
+			if (soldier == null) continue;
+			try {
+				Class<?> botCommands = Class.forName("vexbot.util.BotCommands");
+				botCommands.getMethod("setMovement", MinecraftServer.class, String.class, float.class, float.class)
+					.invoke(null, server, bot.name, 0.0f, 0.0f);
+			} catch (ReflectiveOperationException | LinkageError ignored) {
+			}
+			if (soldier.getVehicle() instanceof net.minecraft.world.entity.vehicle.boat.AbstractBoat) {
+				soldier.stopRiding();
+			}
+		}
+		for (UUID boatId : new ArrayList<>(boatPlacedByBot.keySet())) {
+			for (Bot bot : bots) {
+				ServerPlayer soldier = onlineBot(server, bot);
+				if (soldier == null || !(soldier.level() instanceof ServerLevel level)) continue;
+				Entity entity = level.getEntity(boatId);
+				if (entity != null && entity.isAlive()) entity.discard();
+				break;
+			}
+		}
+		boatPlacedByBot.clear();
+	}
+
 	private void tickTargeting(MinecraftServer server, long now) {
 		// VexBot has no command-level visibility/loaded-chunk filter. Keep its
 		// specific target list synchronized with the server's actual player view.
+		// Boat follow is driven by the boat stages above instead: mining tasks,
+		// crafting and sailing are handled in tickBoatFollow, so the normal
+		// target synchronizer must not fight them with goto/attack orders.
+		if (order == Order.BOAT_FOLLOW) {
+			tickBoatFollow(server, now);
+			return;
+		}
 		if (lastTargetSyncTick != Long.MIN_VALUE && now - lastTargetSyncTick < 10L) {
 			return;
 		}
@@ -3672,13 +4902,14 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			return;
 		}
 		if (!task.mineUntilToolBreak && MiningCatalog.countItems(soldier, task.mineSpec.items) >= task.targetItemCount) {
-			clearPersonalTask(server, bot, bot.name + " collected the requested " + task.mineSpec.displayName + " amount.");
+			clearPersonalTask(server, bot, task.suppressCompletionNotice ? null
+				: bot.name + " collected the requested " + task.mineSpec.displayName + " amount.");
 			return;
 		}
 		if (now < task.nextUpdateTick) return;
 		if (task.currentBlock != null) {
 			if (teamMineActive(task.mineTeam)) {
-				if (now - task.currentBlockStartedAt < 1200L) return;
+				if (now - task.currentBlockStartedAt < MINE_ATTEMPT_TIMEOUT_TICKS) return;
 				stopTeamMine(task.mineTeam);
 				NullCannon.LOG.warn("[NULL Cannon] mining attempt timed out for {} at {}", bot.name, task.currentBlock);
 			}
@@ -3697,62 +4928,102 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			task.scanVolume = task.scanWidth * task.scanDepth * task.scanHeight;
 			task.scanInitialized = true;
 		}
-			// Pick the matching block NEAREST to the soldier, not the first one the linear
-			// scan happens to reach: the old scan walked the volume corner-first, so a bot
-			// standing in stone would be sent to a far corner of the radius-16 box and then
-			// mine a 12-block job box around that far corner. Sorting only one tick's
-			// budget was not enough: the 33x33x65 volume holds ~71k cells while the budget
-			// is 1024, so the first slice is always the far corner layer. Scan the whole
-			// volume (spread over ticks via the cursor), keep the globally nearest
-			// matching block, and start TeamMine around it once the pass completes.
-			BlockPos origin = soldier.blockPosition();
-			for (int checked = 0; checked < MINE_SCAN_BUDGET_PER_TICK && task.scanCursor < task.scanVolume; checked++) {
-				int cursor = task.scanCursor++;
-				int x = task.scanMinX + cursor % task.scanWidth;
-				int z = task.scanMinZ + (cursor / task.scanWidth) % task.scanDepth;
-				int y = task.scanMinY + cursor / (task.scanWidth * task.scanDepth);
-				BlockPos pos = new BlockPos(x, y, z);
-				if (!level.hasChunkAt(pos) || task.attemptedBlocks.contains(pos.asLong())) continue;
-				if (!task.mineSpec.blocks.contains(level.getBlockState(pos).getBlock())) continue;
-				task.attemptedBlocks.add(pos.asLong());
-				double distanceSq = pos.distSqr(origin);
-				if (distanceSq < task.scanBestDistanceSq) {
-					task.scanBestDistanceSq = distanceSq;
-					task.scanBestBlock = pos;
-				}
-			}
-			if (task.scanBestBlock != null) {
-				MineBlockKey claim = new MineBlockKey(level.dimension(), task.scanBestBlock.asLong());
-				if (claimedMineBlocks.add(claim)) {
-					if (startTeamMine(task, level, task.scanBestBlock, now)) return;
-					claimedMineBlocks.remove(claim);
-				}
-				// The nearest block is already claimed by another miner: keep scanning
-				// this pass for the next-nearest unclaimed one instead of walking away.
-				task.scanBestBlock = null;
-				task.scanBestDistanceSq = Double.MAX_VALUE;
-			}
-			if (task.scanCursor >= task.scanVolume) {
-				if (task.scanPasses++ == 0) {
-					task.scanCursor = 0;
-					task.attemptedBlocks.clear();
-					task.scanBestBlock = null;
-					task.scanBestDistanceSq = Double.MAX_VALUE;
-					return;
-				}
-				if (task.mineUntilToolBreak) {
-					task.scanCursor = 0;
-					task.scanPasses = 0;
-					task.scanInitialized = false;
-					task.attemptedBlocks.clear();
-					task.scanBestBlock = null;
-					task.scanBestDistanceSq = Double.MAX_VALUE;
-					task.nextUpdateTick = now + 100L;
-					return;
-				}
-				clearPersonalTask(server, bot, "No matching " + task.mineSpec.displayName + " blocks were found in loaded chunks near " + bot.name + ". Move the soldier closer and retry.");
+		// Pick the matching block NEAREST to the soldier, not the first one the linear
+		// scan happens to reach: the old scan walked the volume corner-first, so a bot
+		// standing in stone would be sent to a far corner of the radius-16 box and then
+		// mine a 12-block job box around that far corner. Sorting only one tick's
+		// budget was not enough: the 33x33x65 volume holds ~71k cells while the budget
+		// is 1024, so the first slice is always the far corner layer. Scan the whole
+		// volume (spread over ticks via the cursor), keep the globally nearest
+		// matching block, and start TeamMine around it once the pass completes.
+		// Starting TeamMine mid-pass is wrong for the same reason: an early slice
+		// only knows far-corner candidates. Wait for a complete pass first.
+		boolean logsOnly = task.mineSpec != null && "logs".equals(task.mineSpec.displayName);
+		BlockPos origin = soldier.blockPosition();
+		for (int checked = 0; checked < MINE_SCAN_BUDGET_PER_TICK && task.scanCursor < task.scanVolume; checked++) {
+			int cursor = task.scanCursor++;
+			int x = task.scanMinX + cursor % task.scanWidth;
+			int z = task.scanMinZ + (cursor / task.scanWidth) % task.scanDepth;
+			int y = task.scanMinY + cursor / (task.scanWidth * task.scanDepth);
+			BlockPos pos = new BlockPos(x, y, z);
+			if (!level.hasChunkAt(pos) || task.attemptedBlocks.contains(pos.asLong())) continue;
+			if (!task.mineSpec.blocks.contains(level.getBlockState(pos).getBlock())) continue;
+			// Log orders (boat prep and «нулл добудьте дерево»): prefer trunk
+			// blocks the bot can actually reach from its feet. Upper canopy
+			// logs on a slope are 40+ blocks above the bot and TeamMine never
+			// reaches them; the lower trunk of the same tree is what matters.
+			// First pass: only logs at/below feet+1. Later passes: any log.
+			if (logsOnly && task.scanPasses == 0 && pos.getY() > origin.getY() + MINE_LOG_REACHABLE_ABOVE_FEET) continue;
+			// A floating canopy remnant (air below, no log below) is never a
+			// reachable trunk: TeamMine times out on it forever. Require the
+			// block below to be solid or another log, so only trunk bases and
+			// supported trunk segments are chosen in every pass.
+			if (logsOnly && !isSupportedLog(level, pos)) continue;
+			// Strict reachable box in every pass: supported logs no more than
+			// +6 above the feet and 12 blocks away horizontally. Anything
+			// farther/higher (hilltop canopy seen from the shore) makes
+			// TeamMine climb and time out without collecting a single log;
+			// with no reachable log the task ends with the usual notice and
+			// the boat prep re-assigns after the bot moves with the leader.
+			if (logsOnly && (pos.getY() > origin.getY() + MINE_LOG_MAX_ABOVE_FEET
+				|| Math.abs(pos.getX() - origin.getX()) > MINE_LOG_MAX_HORIZONTAL
+				|| Math.abs(pos.getZ() - origin.getZ()) > MINE_LOG_MAX_HORIZONTAL)) continue;
+			task.attemptedBlocks.add(pos.asLong());
+			double distanceSq = pos.distSqr(origin);
+			if (distanceSq < task.scanBestDistanceSq) {
+				task.scanBestDistanceSq = distanceSq;
+				task.scanBestBlock = pos;
 			}
 		}
+		if (task.scanCursor >= task.scanVolume && task.scanBestBlock != null) {
+			MineBlockKey claim = new MineBlockKey(level.dimension(), task.scanBestBlock.asLong());
+			if (claimedMineBlocks.add(claim)) {
+				if (startTeamMine(task, level, task.scanBestBlock, now)) return;
+				claimedMineBlocks.remove(claim);
+			}
+			// The nearest block is already claimed by another miner: keep scanning
+			// this pass for the next-nearest unclaimed one instead of walking away.
+			task.scanBestBlock = null;
+			task.scanBestDistanceSq = Double.MAX_VALUE;
+		}
+		if (task.scanCursor >= task.scanVolume) {
+			if (task.scanPasses++ == 0) {
+				task.scanCursor = 0;
+				task.attemptedBlocks.clear();
+				task.scanBestBlock = null;
+				task.scanBestDistanceSq = Double.MAX_VALUE;
+				return;
+			}
+			if (task.mineUntilToolBreak) {
+				task.scanCursor = 0;
+				task.scanPasses = 0;
+				task.scanInitialized = false;
+				task.attemptedBlocks.clear();
+				task.scanBestBlock = null;
+				task.scanBestDistanceSq = Double.MAX_VALUE;
+				task.nextUpdateTick = now + 100L;
+				return;
+			}
+			clearPersonalTask(server, bot, "No matching " + task.mineSpec.displayName + " blocks were found in loaded chunks near " + bot.name + ". Move the soldier closer and retry.");
+		}
+	}
+
+	/**
+	 * True when a log block is supported: another log directly below, or a
+	 * solid/sturdy block below (trunk base on grass/dirt/stone). Floating
+	 * canopy remnants with air below are rejected - VexBot TeamMine cannot
+	 * stand under them and times out without collecting anything.
+	 */
+	private static boolean isSupportedLog(ServerLevel level, BlockPos pos) {
+		BlockPos below = pos.below();
+		if (!level.hasChunkAt(below)) return false;
+		BlockState belowState = level.getBlockState(below);
+		if (belowState.isAir()) return false;
+		Identifier belowId = BuiltInRegistries.BLOCK.getKey(belowState.getBlock());
+		if (belowId != null && (belowId.getPath().endsWith("_log") || belowId.getPath().endsWith("_wood")
+			|| belowId.getPath().endsWith("_stem") || belowId.getPath().endsWith("_hyphae"))) return true;
+		return belowState.isSolid() || belowState.isFaceSturdy(level, below, Direction.UP);
+	}
 
 	private static boolean miningToolBroke(ServerPlayer soldier, PersonalTask task) {
 		if (task.mineToolSlot < 0 || task.mineToolSlot >= soldier.getInventory().getContainerSize()) return true;
@@ -3819,7 +5090,14 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			Class<?> teamManager = Class.forName("vexbot.team.TeamManager");
 			Object result = teamManager.getMethod("addBotsToTeam", String.class, java.util.Collection.class)
 				.invoke(null, team, List.of(botName));
-			return result instanceof Number number && number.intValue() > 0;
+			if (result instanceof Number number && number.intValue() > 0) return true;
+			// addBotsToTeam returns the team-size delta, so re-adding a bot that
+			// is already in the target team reports 0 even though the move
+			// effectively succeeded. Verify actual membership instead.
+			Object current = teamManager.getMethod("getTeamForBot", String.class).invoke(null, botName);
+			if (current == null) return false;
+			Object currentName = current.getClass().getMethod("getName").invoke(current);
+			return currentName instanceof String name && name.equalsIgnoreCase(team);
 		} catch (ReflectiveOperationException | LinkageError e) {
 			NullCannon.LOG.error("[NULL Cannon] could not move {} into VexBot team {}", botName, team, e);
 			return false;
@@ -3909,7 +5187,7 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			case NEUTRAL -> hostile;
 			case HUNT -> true;
 			case FORMATION -> orderTargetUuid != null && orderTargetUuid.equals(player.getUUID());
-			case KILL, GUARD, FOLLOW, APPROACH, RETREAT ->
+			case KILL, GUARD, FOLLOW, APPROACH, RETREAT, BOAT_FOLLOW ->
 				hostile || (orderTargetUuid != null && orderTargetUuid.equals(player.getUUID()));
 		};
 	}
@@ -3923,43 +5201,58 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 		}
 		trackedMoveTargetUuid = target == null ? null : target.getUUID();
 		trackedMoveTargetDimension = target == null ? null : target.level().dimension();
-		lastTrackedMovePosition = target == null ? null : target.position();
-		trackedMoveAnchorPosition = target == null ? null : target.position();
-		trackedMoveStillSamples = 0;
-		trackedMoveIsMoving = false;
-	}
-
-	private void updateTrackedMovement(ServerPlayer target) {
-		if (lastTrackedMovePosition == null || !target.getUUID().equals(trackedMoveTargetUuid)
-			|| !target.level().dimension().equals(trackedMoveTargetDimension)) {
-			resetTrackedMovement(target);
-			return;
-		}
-		Vec3 current = target.position();
-		Vec3 sampleDelta = new Vec3(current.x - lastTrackedMovePosition.x, 0.0, current.z - lastTrackedMovePosition.z);
-		Vec3 travel = new Vec3(current.x - trackedMoveAnchorPosition.x, 0.0, current.z - trackedMoveAnchorPosition.z);
-		lastTrackedMovePosition = current;
-		if (travel.lengthSqr() >= 0.1225) {
-			Vec3 candidate = travel.normalize();
-			if (!trackedMoveHeadingInitialized) {
-				trackedMoveDirection = candidate;
-				trackedMoveHeadingInitialized = true;
-			} else {
-				trackedMoveDirection = turnHeadingToward(trackedMoveDirection, candidate, Math.toRadians(25.0));
-			}
-			trackedMoveAnchorPosition = current;
-			trackedMoveIsMoving = true;
+			lastTrackedMovePosition = target == null ? null : target.position();
+			trackedMoveAnchorPosition = target == null ? null : target.position();
 			trackedMoveStillSamples = 0;
-		} else if (trackedMoveIsMoving) {
-			if (sampleDelta.lengthSqr() >= 0.0025) {
+			trackedMoveMovingSamples = 0;
+			trackedMoveIsMoving = false;
+		}
+
+		private void updateTrackedMovement(ServerPlayer target) {
+			if (lastTrackedMovePosition == null || !target.getUUID().equals(trackedMoveTargetUuid)
+				|| !target.level().dimension().equals(trackedMoveTargetDimension)) {
+				resetTrackedMovement(target);
+				return;
+			}
+			Vec3 current = target.position();
+			Vec3 sampleDelta = new Vec3(current.x - lastTrackedMovePosition.x, 0.0, current.z - lastTrackedMovePosition.z);
+			Vec3 travel = new Vec3(current.x - trackedMoveAnchorPosition.x, 0.0, current.z - trackedMoveAnchorPosition.z);
+			lastTrackedMovePosition = current;
+			// Hysteresis + dwell: rough terrain makes the leader zigzag, climb and
+			// pause mid-step, so a single sample must neither start nor stop the
+			// moving state. Moving needs 4 consecutive samples with >= 0.35 blocks
+			// of travel from the anchor; stopping needs 10 samples (2 seconds at
+			// the 10-tick sync cadence) below 0.05 blocks per sample. The heading
+			// only turns a few degrees per sample toward long-baseline travel, so
+			// rows behind the leader do not swing with every sidestep.
+			if (travel.lengthSqr() >= 0.1225) {
+				Vec3 candidate = travel.normalize();
+				if (!trackedMoveHeadingInitialized) {
+					trackedMoveDirection = candidate;
+					trackedMoveHeadingInitialized = true;
+				} else {
+					trackedMoveDirection = turnHeadingToward(trackedMoveDirection, candidate, Math.toRadians(6.0));
+				}
+				if (travel.lengthSqr() >= 1.0) {
+					trackedMoveAnchorPosition = current;
+				}
+				trackedMoveMovingSamples++;
 				trackedMoveStillSamples = 0;
-			} else if (++trackedMoveStillSamples >= 3) {
-				trackedMoveIsMoving = false;
-				trackedMoveStillSamples = 0;
-				trackedMoveAnchorPosition = current;
+				if (trackedMoveMovingSamples >= 4) {
+					trackedMoveIsMoving = true;
+				}
+			} else if (trackedMoveIsMoving) {
+				if (sampleDelta.lengthSqr() >= 0.0025) {
+					trackedMoveMovingSamples++;
+					trackedMoveStillSamples = 0;
+				} else if (++trackedMoveStillSamples >= 10) {
+					trackedMoveIsMoving = false;
+					trackedMoveMovingSamples = 0;
+					trackedMoveStillSamples = 0;
+					trackedMoveAnchorPosition = current;
+				}
 			}
 		}
-	}
 
 	private static Vec3 turnHeadingToward(Vec3 current, Vec3 desired, double maxTurnRadians) {
 		double from = Math.atan2(current.z, current.x);
@@ -3983,48 +5276,17 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 		}
 
 		/**
-		 * Circle slot for a bot: spread the whole group evenly around the center,
-		 * but keep each bot near where it already stands. Fixed index slots make
-		 * bots cross the whole circle whenever membership changes; pure
-		 * nearest-slot claiming lets several bots pile onto the same arc while
-		 * the opposite side stays empty. Instead, bots are ordered by their
-		 * current angle around the center and dealt evenly spaced slots in that
-		 * order, which keeps the ring full and uniform without long crossings.
+		 * Circle slot for a bot: fixed evenly spaced slots by roster index.
+		 * Slots must never depend on the bots' current angles: on rough terrain
+		 * bots constantly shuffle around obstacles, and angle-based dealing
+		 * re-deals every slot on every sync tick, so the whole ring churns and
+		 * bots pace back and forth instead of settling. A fixed index keeps
+		 * each bot's target perfectly still while the leader stands still;
+		 * when the roster changes, some bots walk to a neighbouring slot once
+		 * instead of everyone reshuffling forever.
 		 */
 		private Vec3 nearestCirclePosition(ServerPlayer center, Bot bot, List<Bot> group, double radius) {
-			ServerPlayer botPlayer = onlineBot(center.level().getServer(), bot);
-			if (botPlayer == null) return circlePosition(center, bot, group, radius);
-			int count = Math.max(1, group.size());
-			Vec3 c = center.position();
-			// Order the group by current angle around the center.
-			java.util.List<Bot> byAngle = new java.util.ArrayList<>(group);
-			byAngle.sort(java.util.Comparator.comparingDouble(candidate -> {
-				ServerPlayer candidatePlayer = onlineBot(center.level().getServer(), candidate);
-				if (candidatePlayer == null) return 0.0;
-				return Math.atan2(candidatePlayer.getZ() - c.z, candidatePlayer.getX() - c.x);
-			}));
-			int rank = Math.max(0, byAngle.indexOf(bot));
-			// One shared rotation for the whole slot set: take the bot whose
-			// current angle is closest to its own evenly spaced slot and rotate
-			// the set so that bot lands exactly on its slot. Every bot must use
-			// the SAME rotation; shifting each bot to its own angle instead
-			// collapses the whole group onto a single point of the circle.
-			double baseAngle = -Math.PI / 2.0;
-			double shift = 0.0;
-			double bestError = Double.MAX_VALUE;
-			for (int i = 0; i < byAngle.size(); i++) {
-				ServerPlayer candidatePlayer = onlineBot(center.level().getServer(), byAngle.get(i));
-				if (candidatePlayer == null) continue;
-				double candidateAngle = Math.atan2(candidatePlayer.getZ() - c.z, candidatePlayer.getX() - c.x);
-				double slot = baseAngle + 2.0 * Math.PI * i / count;
-				double error = Math.abs(Math.atan2(Math.sin(candidateAngle - slot), Math.cos(candidateAngle - slot)));
-				if (error < bestError) {
-					bestError = error;
-					shift = Math.atan2(Math.sin(candidateAngle - slot), Math.cos(candidateAngle - slot));
-				}
-			}
-			double angle = baseAngle + 2.0 * Math.PI * rank / count + shift;
-			return c.add(Math.cos(angle) * radius, 0.0, Math.sin(angle) * radius);
+			return circlePosition(center, bot, group, radius);
 		}
 
 		/**
@@ -4071,6 +5333,8 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 	 */
 		private void tickStuckRecovery(MinecraftServer server, long now) {
 			if (phase != Phase.ACTIVE) return;
+			// Boat convoy movement is owned by VexBot; per-bot goto nudges would fight it.
+			if (order == Order.BOAT_FOLLOW) return;
 			Config cfg = Config.get();
 			for (Bot bot : bots) {
 				if (bot.failed || !bot.equipped || bot.superDivision == SuperDivision.FLYER) continue;
@@ -4639,6 +5903,7 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			cancelArmed(server, reason);
 			return;
 		}
+		stopBoatConvoy(server);
 		for (Bot bot : bots) {
 			clearPersonalTask(server, bot, null);
 		}

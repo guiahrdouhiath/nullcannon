@@ -15,22 +15,47 @@ public final class WorldUtil {
 	}
 
 	/**
-	 * Finds the first standable Y near {@code y}: a solid block below and free space at the level.
-	 * Searches 6 blocks up and down, exactly like the VexBot NULL pearl drop does.
+	 * Finds the standable Y for a column: the first dry spot with a solid block
+	 * below and free space at the level, searching the hinted Y first and then
+	 * expanding outward over the whole column. A narrow +-6 window around the
+	 * hint lands inside cliffs and hillsides on rough terrain, so formation
+	 * destinations ended up buried in slopes or floating over drops and bots
+	 * kept re-pathing. Water and lava columns are skipped entirely: a slot in
+	 * a lake or river sends the bot swimming to a point it can never stand on.
 	 */
 	public static int ground(net.minecraft.server.level.ServerLevel level, int x, int y, int z) {
-		for (int d = 0; d <= 6; d++) {
-			for (int cy : new int[]{y - d, y + d}) {
-				BlockPos at = new BlockPos(x, cy, z);
-				BlockState below = level.getBlockState(at.below());
-				boolean floorBelow = !below.getCollisionShape(level, at.below()).isEmpty();
-				boolean roomHere = level.getBlockState(at).getCollisionShape(level, at).isEmpty();
-				if (floorBelow && roomHere) {
-					return cy;
-				}
+		int minY = level.getMinY();
+		int maxY = level.getMaxY() - 1;
+		int hint = Math.max(minY, Math.min(maxY, y));
+		int bestDry = Integer.MIN_VALUE;
+		int bestAny = Integer.MIN_VALUE;
+		// Scan the whole column top-down once: remember the first dry standable
+		// spot and the first spot of any kind. Then pick the dry spot closest
+		// to the hinted height, falling back to any standable spot.
+		for (int cy = maxY; cy >= minY; cy--) {
+			BlockPos at = new BlockPos(x, cy, z);
+			if (!isStandableAt(level, at)) continue;
+			boolean dry = !containsWaterOrLava(level, at) && !containsWaterOrLava(level, at.above())
+				&& !containsWaterOrLava(level, at.below());
+			if (bestAny == Integer.MIN_VALUE || Math.abs(cy - hint) < Math.abs(bestAny - hint)) {
+				bestAny = cy;
+			}
+			if (dry && (bestDry == Integer.MIN_VALUE || Math.abs(cy - hint) < Math.abs(bestDry - hint))) {
+				bestDry = cy;
 			}
 		}
+		if (bestDry != Integer.MIN_VALUE) return bestDry;
+		if (bestAny != Integer.MIN_VALUE) return bestAny;
 		return y;
+	}
+
+	/** True when a two-block-tall entity can stand at {@code at}: solid below, free at the level. */
+	private static boolean isStandableAt(net.minecraft.server.level.ServerLevel level, BlockPos at) {
+		BlockState below = level.getBlockState(at.below());
+		boolean floorBelow = !below.getCollisionShape(level, at.below()).isEmpty();
+		if (!floorBelow) return false;
+		return level.getBlockState(at).getCollisionShape(level, at).isEmpty()
+			&& level.getBlockState(at.above()).getCollisionShape(level, at.above()).isEmpty();
 	}
 
 	/** Block centre on the ground under (x, z), using {@code y} as the height hint. */

@@ -200,6 +200,8 @@ final class PersonalTask {
 	MineSpec mineSpec;
 	String mineTeam;
 	boolean mineUntilToolBreak;
+	/** Boat preparation: per-bot completion notices would spam the commander, so they are silenced. */
+	boolean suppressCompletionNotice;
 	int mineToolSlot = -1;
 	Item mineToolItem;
 	long nextUpdateTick;
@@ -244,6 +246,12 @@ final class Bot {
 	boolean returnToMainTeamPending;
 	long teamRestoreRetryAt;
 	String returnTeamNotice;
+	/** Boat prep rescue: tick this sailor was first seen swimming without a boat. */
+	long boatWaterStuckSince;
+	/** Boat prep rescue: last tick a goto-to-shore was sent for this sailor. */
+	long boatShoreGotoAt;
+	/** Boat prep rescue: dry shore point this sailor is heading to. */
+	Vec3 boatShoreTarget;
 	boolean foodForaging;
 	long foodForageNextAt;
 	/** Auto-retreat (idea): bot broke off combat at low health and falls back to the commander. */
