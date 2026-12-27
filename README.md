@@ -63,7 +63,7 @@ The OP who owns the active session may issue these commands without `/`, using `
 * `null thanks` / `нулл спасибо` — dismisses the army; departure and dismissal notices are sent only to the session owner
 * `null to "nick"` / `нулл к «ник»` — teleports the active roster around the named player
 * `null from "nick"` / `нулл от «ник»` — retreats to a fixed point 16 blocks away instead of continually moving its destination
-* `null follow "nick"` / `нулл следуйте «ник»` — all modes arrange available followers around the target in a complete 360° circle, including while the target moves; bots retain their normal combat response to hostile targets. Movement, not look jitter, controls the heading
+* `null follow "nick"` / `нулл следуйте за мной` — all modes arrange available followers in a complete 360° circle around the followed player (leader in the center), both while standing and while moving; the ring follows as a ring. Bots retain their normal combat response to hostile targets. Movement, not look jitter, controls the heading
 * `null ranks N` / `нулл шеренга по N` — follows the commander in stable rows of N soldiers; the maximum is the active roster size (25 in the usual regular/super modes, 50 by default in civilization mode)
 * `null formation wedge/circle/column/rows` / `нулл строй клин/круг/колонна/шеренга` — formation presets around the commander (2.0.58): wedge ahead of the commander, a full circle, a single-file column, or the default rows. Presets are live-tested; bots settle into place and hold without circling.
 * `null status` / `нулл статус` (also `состояние`, `доклад`, `report`) — per-bot status report to the owner (2.0.58): readiness, current order and stuck state for every NULL, with a short cooldown between reports.
@@ -117,7 +117,7 @@ No chat command is needed. During an active session the mod captures fresh drops
 
 ### Installation
 
-1. Download `nullcannon-2.0.61.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
+1. Download `nullcannon-2.0.62.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
 2. The server needs Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 and VexBot 3.3.35+mc26.3 or newer in `mods/` as well (3.3.59+mc26.3 is the current reviewed release). Portal commands are optional; for them, add the server-side [Null Portals Fabric 26.3 file 9634289](https://www.curseforge.com/minecraft/mc-mods/null-portals/files/9634289) (`null-portals-fabric-26.3-0.2.jar`) to `mods/`. Do not install it on clients.
 3. Set `pause-when-empty-seconds=0` in `server.properties` (a paused server never places bots). NULL Cannon also turns VexBot `leavewhenempty` off when it starts a session; this keeps the fake players connected but does not convert them to real authenticated accounts.
 4. Start the server once. `config/nullcannon.json` is created next to the other mods' configs; edit it, then `/nullcannon reload`.
@@ -192,14 +192,14 @@ Requirements: JDK 25. Minecraft 26.3 is shipped unobfuscated, so the build uses 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# result: nullcannon-mod/build/libs/nullcannon-2.0.61.jar
+# result: nullcannon-mod/build/libs/nullcannon-2.0.62.jar
 ```
 
 (Windows: `gradlew.bat build`. The Gradle wrapper downloads Gradle 9.9.4, Minecraft 26.3 and Fabric API from the Fabric/Mojang Maven repositories.)
 
 ### Test checklist
 
-1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 2.0.61`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces; session timeout defaults are `0`.
+1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 2.0.62`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces; session timeout defaults are `0`.
 2. **`/nullcannon test`.** As an OP run `/nullcannon test` and cast/reel the rod. Expect the Commander `___________` wearing the Silence/Quartz trimmed chestplate, with enchanted elytra in inventory plus its mace/wind charges/spear and tools. The test army remains until `/nullcannon stop` or actual activation of the session-marked control totem unless an explicit test timeout is configured.
 3. **Full drop.** `/nullcannon` and fire once: 25 pearls, 25 soldiers. `vexbot team <team> targets list` shows `mode = specific`; a nearby loaded player is added, while the owner is excluded by default (the owner's explicit `null attack me` order opts in), and soldiers or distant/unloaded players are not. The radius-35 / diameter-70 trajectory and this new target filter still need a fresh live-server run; the previous live test covered the Bedrock connection and the earlier radius-75 build.
 4. **Control totem persistence and activation.** During a session run `clear <owner>` or throw the marked totem away: the army must remain active. Then cause that marked totem to trigger vanilla death protection: only then should the session start full cleanup and send `done`. An unmarked totem must not end the session.
@@ -297,7 +297,7 @@ cd nullcannon-mod
 * `null thanks` / `нулл спасибо` — армия удаляется; сообщения об уходе и роспуске получает только лидер
 * `null to "nick"` / `нулл к «ник»` — телепортирует весь активный ростер по кругу вокруг игрока
 * `null from "nick"` / `нулл от «ник»` — отходит в фиксированную точку в 16 блоках от цели, а не уводит её дальше каждый тик
-* `null follow "nick"` / `нулл следуйте «ник»` — в обычном режиме, пока цель стоит, NULL располагаются кругом, а при движении следуют колонной по одному; в цивилизации весь отряд держится расширенным кругом и при движении (примерно 20 блоков радиуса при 50 NULL). Направление берётся из перемещения, не из поворотов головы
+* `null follow "ник"` / `нулл следуйте за мной` — во всех режимах NULL встают в полный круг вокруг того, за кем следуют (лидер в центре), и стоя, и в движении; круг следует как круг (в цивилизации радиус расширяется под ростер, примерно 20 блоков при 50 NULL). Направление берётся из перемещения, не из поворотов головы
 * `null ranks N` / `нулл шеренга по N` — следует за командиром устойчивыми рядами; предел равен размеру активного ростера (обычно 25, в цивилизации по умолчанию 50)
 * `null formation wedge/circle/column/rows` / `нулл строй клин/круг/колонна/шеренга` — пресеты строя вокруг командира (2.0.58): клин впереди командира, полный круг, колонна по одному или штатная шеренга. Проверено на живом сервере: боты встают в строй и держат его без кружения.
 * `null status` / `нулл статус` (также `состояние`, `доклад`, `report`) — отчёт о состоянии каждого NULL владельцу (2.0.58): готовность, текущий приказ и признак застревания по каждому боту, с коротким кулдауном между отчётами.
@@ -342,7 +342,7 @@ NULL никогда не выбирает и не атакует игроков 
 
 ### Установка
 
-1. Возьмите `nullcannon-2.0.61.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
+1. Возьмите `nullcannon-2.0.62.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
 2. На сервере должны быть Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 и VexBot 3.3.35+mc26.3 или новее (сейчас проверен 3.3.59+mc26.3). Порталы необязательны; для них добавьте в серверную папку `mods/` [Null Portals Fabric 26.3, файл 9634289](https://www.curseforge.com/minecraft/mc-mods/null-portals/files/9634289) (`null-portals-fabric-26.3-0.2.jar`). На клиент его устанавливать не нужно.
 3. В `server.properties` поставьте `pause-when-empty-seconds=0` (на сервере в паузе боты не ставятся).
 4. Запустите сервер один раз. Создастся `config/nullcannon.json`; отредактируйте его и выполните `/nullcannon reload`.
@@ -400,7 +400,7 @@ NULL никогда не выбирает и не атакует игроков 
 | `vexbot kill <name>` | `kill name <name>` | да, выпадает инвентарь, поэтому сначала `clear` |
 | `vexbot list`, `vexbot team list`, `vexbot team <team> members list`, `vexbot team <team> targets list` | там же | для ручной проверки |
 
-Для follow направление берётся из фактического перемещения цели за интервал, ограниченно сглаживается и не зависит от поворота головы. Пока цель идёт, NULL идут свободной колонной позади неё по направлению её хода (один в ряд, при большой группе — по двое); как только цель останавливается, боты просто остаются на месте и не перестраиваются в круг. Для formation строй по-прежнему возвращается в ряды позади командира. Слоты спроецированы на устойчивую поверхность в пределах поиска `WorldUtil.standable`, поэтому подъём или спуск лидера на 1–2 блока не должен вызывать циклическое перестроение. Охрана и приказ «к» удерживают разнесённые кольцевые позиции, причём каждый бот занимает ближайшую свободную точку окружности, чтобы не пересекать весь круг при смене состава группы; «от» задаёт стабильную точку в 16 блоках от цели. В FOLLOW, FORMATION, GUARD и APPROACH игроки не добавляются в список целей VexBot-команды: иначе боты сами гонялись бы за ними и атаковали охраняемого, воюя с явными goto-приказами.
+Для follow NULL всегда держат полный круг вокруг цели с лидером в центре — и пока цель стоит, и пока идёт; кольцо следует как кольцо, каждый бот занимает ближайшую свободную точку окружности. Направление берётся из фактического перемещения цели за интервал, ограниченно сглаживается и не зависит от поворота головы. Для formation строй по-прежнему возвращается в ряды позади командира. Слоты спроецированы на устойчивую поверхность в пределах поиска `WorldUtil.standable`, поэтому подъём или спуск лидера на 1–2 блока не должен вызывать циклическое перестроение. Охрана и приказ «к» удерживают разнесённые кольцевые позиции, причём каждый бот занимает ближайшую свободную точку окружности, чтобы не пересекать весь круг при смене состава группы; «от» задаёт стабильную точку в 16 блоках от цели. В FOLLOW, FORMATION, GUARD и APPROACH игроки не добавляются в список целей VexBot-команды: иначе боты сами гонялись бы за ними и атаковали охраняемого, воюя с явными goto-приказами.
 
 Ванильные команды: `item replace entity <bot> armor.<slot> with <item>[enchantments] 1`, `item replace entity <bot> weapon.mainhand|weapon.offhand with ...`, `item replace entity <bot> inventory.9|inventory.10 with minecraft:cobblestone 64`, `effect give <bot> <effect> <seconds> <amplifier> true`, `clear <bot>`, `execute in <dim> run tp <bot> <x> <y> <z>`, `execute as <owner> run msg @s done`.
 
@@ -411,14 +411,14 @@ NULL никогда не выбирает и не атакует игроков 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# результат: nullcannon-mod/build/libs/nullcannon-2.0.61.jar
+# результат: nullcannon-mod/build/libs/nullcannon-2.0.62.jar
 ```
 
 (На Windows: `gradlew.bat build`. Gradle wrapper сам скачает Gradle 9.9.4, Minecraft 26.3 и Fabric API с Maven-репозиториев Fabric/Mojang.)
 
 ### Чек-лист проверки
 
-1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 2.0.61`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет; тайм-ауты по умолчанию равны `0`.
+1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 2.0.62`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет; тайм-ауты по умолчанию равны `0`.
 2. **`/nullcannon test`.** Забросьте и смотайте удочку. Ожидайте Commander `___________` в нагруднике с Trim Silence и кварцевым материалом; элитры находятся в его инвентаре вместе с булавой, зарядами ветра, копьём и инструментами. Тестовая армия остаётся до `/nullcannon stop` или фактического срабатывания помеченного контрольного тотема, если тайм-аут явно не включён в конфиге.
 3. **Полный залп.** `/nullcannon` и один выстрел: 25 жемчужин, 25 солдат. `vexbot team <team> targets list` показывает `mode = specific`: ближайший загруженный игрок добавляется; владелец исключён по умолчанию, но может включить себя приказом `нулл убейте меня`; солдаты и дальние/незагруженные игроки не добавляются. Траекторию радиуса 35 (диаметра 70) и новый фильтр видимости ещё нужно отдельно прогнать на живом сервере; предыдущий live-тест покрывал подключение Bedrock и сборку с радиусом 75.
 4. **Сохранение и срабатывание тотема.** Во время сессии выполните `clear <owner>` или выбросьте помеченный тотем: армия должна остаться. Затем добейтесь срабатывания именно этого предмета при смертельном уроне: только тогда начинается полная очистка и приходит `done`. Обычный непомеченный тотем не должен завершать сессию.

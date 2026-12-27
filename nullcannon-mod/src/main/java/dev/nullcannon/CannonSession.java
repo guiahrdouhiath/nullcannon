@@ -197,7 +197,7 @@ public final class CannonSession {
 		WEDGE,
 		/** Ring around the commander at a fixed radius. */
 		CIRCLE,
-		/** Single file behind the commander (same slots as FOLLOW trail). */
+		/** Single file behind the commander. */
 		COLUMN
 	}
 
@@ -2104,7 +2104,7 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 				ServerPlayer commander = owner(server);
 				if (commander == null) return false;
 				switchTo(server, Order.FOLLOW, commander);
-				commanderMessage(server, "Order accepted: NULL follows in a loose single-file trail behind you while you move and holds position while you stand. Use 'null stop' to cancel.");
+				commanderMessage(server, "Order accepted: NULL forms a circle around you and follows as a ring while you move. Use 'null stop' to cancel.");
 			return true;
 		}
 		if (joined.equals("помощь") || joined.equals("команды") || joined.equals("help") || joined.equals("commands")) {
@@ -2185,7 +2185,7 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 		if (target.getUUID().equals(ownerUuid)) {
 			if (next == Order.FOLLOW) {
 				switchTo(server, Order.FOLLOW, target);
-				commanderMessage(server, "Order accepted: NULL follows the target in a loose single-file trail while moving and holds position while the target stands.");
+				commanderMessage(server, "Order accepted: NULL forms a circle around the target and follows as a ring while the target moves.");
 			} else {
 				commanderMessage(server, "NULL never targets its own commander.");
 			}
@@ -2413,7 +2413,7 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			"  null kill \"nick\" / нулл убейте «ник»",
 			"  null attack me / нулл убейте меня - explicitly target yourself; null stop cancels",
 			"  null guard \"nick\" / нулл охраняйте «ник»",
-			"  null follow \"nick\" / нулл следуйте «ник» - single-file trail behind the target while moving; holds position while still",
+			"  null follow \"nick\" / нулл следуйте «ник» - circle around the target, follows as a ring while moving",
 				"  null ranks <1-" + maxFormationWidth() + "> / нулл шеренга <число> - stable rows behind you; null stop cancels",
 				"  null formation wedge/circle/column/rows / нулл строй клин/круг/колонна/шеренга - formation preset; null stop cancels",
 				"  null status / нулл статус - per-soldier report: who is ready and executing which order",
@@ -2921,16 +2921,17 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 									boolean sendMove = targetChanged || (destinationChanged
 										&& (!stablePositioningMove || gotoCooldownPassed || largeCorrection));
 									int moveResult = 1;
-									// FOLLOW with a stationary target: the destination is the bot's own
-									// position, so any goto would only make it shuffle in place. Skip the
-									// move entirely while the bot is already near the target.
-										if (order == Order.FOLLOW && !trackedMoveIsMoving && !attack
-											&& selectedTarget.getUUID().equals(orderTargetUuid)) {
-											ServerPlayer self = onlineBot(server, bot);
-											if (self != null && self.distanceToSqr(selectedTarget) <= 9.0) {
-												sendMove = false;
-											}
+									// FOLLOW keeps the ring around the leader: skip only when the bot
+									// already stands essentially on its ring slot, so a stationary
+									// ring does not shuffle in place but a misplaced bot still walks
+									// to its slot on the circle.
+									if (order == Order.FOLLOW && !attack
+										&& selectedTarget.getUUID().equals(orderTargetUuid)) {
+										ServerPlayer self = onlineBot(server, bot);
+										if (self != null && self.position().distanceToSqr(destination) <= 1.0) {
+											sendMove = false;
 										}
+									}
 										if (sendMove && bot.superDivision != SuperDivision.FLYER) {
 											moveResult = CommandRunner.run(server, level, commandSource.position(), vars, cfg.commands.goToPosition);
 									if (moveResult > 0) {
@@ -3982,96 +3983,47 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 		}
 
 		/**
-		 * Circle slot nearest to where the bot already stands. Fixed index slots make
-		 * bots cross the whole circle whenever the group membership changes (a bot
-		 * joins/leaves the target group, combat targets shift), which reads as
-		 * circling. Nearest-slot assignment lets each bot take the closest free point.
+		 * Circle slot for a bot: spread the whole group evenly around the center,
+		 * but keep each bot near where it already stands. Fixed index slots make
+		 * bots cross the whole circle whenever membership changes; pure
+		 * nearest-slot claiming lets several bots pile onto the same arc while
+		 * the opposite side stays empty. Instead, bots are ordered by their
+		 * current angle around the center and dealt evenly spaced slots in that
+		 * order, which keeps the ring full and uniform without long crossings.
 		 */
 		private Vec3 nearestCirclePosition(ServerPlayer center, Bot bot, List<Bot> group, double radius) {
 			ServerPlayer botPlayer = onlineBot(center.level().getServer(), bot);
 			if (botPlayer == null) return circlePosition(center, bot, group, radius);
 			int count = Math.max(1, group.size());
 			Vec3 c = center.position();
+			// Order the group by current angle around the center.
+			java.util.List<Bot> byAngle = new java.util.ArrayList<>(group);
+			byAngle.sort(java.util.Comparator.comparingDouble(candidate -> {
+				ServerPlayer candidatePlayer = onlineBot(center.level().getServer(), candidate);
+				if (candidatePlayer == null) return 0.0;
+				return Math.atan2(candidatePlayer.getZ() - c.z, candidatePlayer.getX() - c.x);
+			}));
+			int rank = Math.max(0, byAngle.indexOf(bot));
+			// Rotate the slot set so this bot's rank lands on the slot nearest its
+			// own angle: rank order is preserved, slots stay evenly spaced.
 			double botAngle = Math.atan2(botPlayer.getZ() - c.z, botPlayer.getX() - c.x);
-			boolean[] taken = new boolean[count];
-			// Mark slots already claimed by bots earlier in this group ordering.
-			for (Bot other : group) {
-				if (other == bot) break;
-				ServerPlayer otherPlayer = onlineBot(center.level().getServer(), other);
-				if (otherPlayer == null) continue;
-				double otherAngle = Math.atan2(otherPlayer.getZ() - c.z, otherPlayer.getX() - c.x);
-				int best = 0;
-				double bestDiff = Double.MAX_VALUE;
-				for (int i = 0; i < count; i++) {
-					double slotAngle = -Math.PI / 2.0 + 2.0 * Math.PI * i / count;
-					double diff = Math.abs(Math.atan2(Math.sin(slotAngle - otherAngle), Math.cos(slotAngle - otherAngle)));
-					if (diff < bestDiff) {
-						bestDiff = diff;
-						best = i;
-					}
-				}
-				taken[best] = true;
-			}
-			int best = -1;
-			double bestDiff = Double.MAX_VALUE;
-			for (int i = 0; i < count; i++) {
-				if (taken[i]) continue;
-				double slotAngle = -Math.PI / 2.0 + 2.0 * Math.PI * i / count;
-				double diff = Math.abs(Math.atan2(Math.sin(slotAngle - botAngle), Math.cos(slotAngle - botAngle)));
-				if (diff < bestDiff) {
-					bestDiff = diff;
-					best = i;
-				}
-			}
-			if (best < 0) return circlePosition(center, bot, group, radius);
-			double angle = -Math.PI / 2.0 + 2.0 * Math.PI * best / count;
+			double baseAngle = -Math.PI / 2.0;
+			double ownSlot = baseAngle + 2.0 * Math.PI * rank / count;
+			double shift = Math.atan2(Math.sin(botAngle - ownSlot), Math.cos(botAngle - ownSlot));
+			double angle = ownSlot + shift;
 			return c.add(Math.cos(angle) * radius, 0.0, Math.sin(angle) * radius);
 		}
 
 		/**
-		 * FOLLOW destination: a loose single-file trail behind the moving target.
-		 * While the target stands still the bot simply stays where it is (no circle,
-		 * no repositioning), which removes the circling around a stationary commander.
-		 * The trail slot is derived from the bot's role/order in the group, so the
-		 * assignment is stable while the group membership does not change.
+		 * FOLLOW destination: a full circle around the followed player, leader in
+		 * the center. The ring is kept both while the leader stands and while
+		 * moving, so the squad surrounds him instead of trailing behind in a
+		 * column or rows. Nearest-free-slot assignment keeps bots from crossing
+		 * the whole circle when the group changes.
 		 */
 		private Vec3 followingPosition(ServerPlayer target, Bot bot, List<Bot> group) {
-			ServerPlayer botPlayer = onlineBot(target.level().getServer(), bot);
-			if (!trackedMoveIsMoving) {
-				// Commander is standing still: bots already near him hold position
-				// (no circling), but a distant bot must still walk to its trail
-				// slot — otherwise a bot teleported/scattered away never rejoins
-				// and stuck detection sees a destination equal to its own feet.
-				// Hold only when truly close (within 3 blocks). A wider hold
-				// radius left bots parked up to 16 blocks away with no goto at
-				// all, and stuck detection then mistook them for wedged bots.
-				if (botPlayer != null && botPlayer.distanceToSqr(target) <= 9.0) {
-					return botPlayer.position();
-				}
-				Vec3 stillForward = trackedMoveDirection;
-				Vec3 stillRight = new Vec3(stillForward.z, 0.0, -stillForward.x);
-				int stillSlot = Math.max(0, group.indexOf(bot));
-				int stillColumns = group.size() > 6 ? 2 : 1;
-				int stillRow = stillSlot / stillColumns;
-				int stillColumn = stillSlot % stillColumns;
-				double stillLateral = stillColumns == 1 ? 0.0 : (stillColumn == 0 ? -1.4 : 1.4);
-				double stillBehind = 3.0 + stillRow * 2.5;
-				return target.position()
-					.add(stillForward.scale(-stillBehind))
-					.add(stillRight.scale(stillLateral));
-			}
-			Vec3 forward = trackedMoveDirection;
-			Vec3 right = new Vec3(forward.z, 0.0, -forward.x);
-			int slot = Math.max(0, group.indexOf(bot));
-			// Two abreast when the group is large; otherwise strict single file.
-			int columns = group.size() > 6 ? 2 : 1;
-			int row = slot / columns;
-			int column = slot % columns;
-			double lateral = columns == 1 ? 0.0 : (column == 0 ? -1.4 : 1.4);
-			double behind = 3.0 + row * 2.5;
-			return target.position()
-				.add(forward.scale(-behind))
-				.add(right.scale(lateral));
+			double radius = Math.max(4.0, group.size() * 2.5 / (2.0 * Math.PI));
+			return nearestCirclePosition(target, bot, group, radius);
 		}
 
 	private static Vec3 standableFormationDestination(ServerPlayer target, Vec3 destination) {
