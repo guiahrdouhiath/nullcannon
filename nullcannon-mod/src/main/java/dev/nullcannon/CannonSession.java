@@ -3976,6 +3976,13 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 		// Boat follow is driven by the boat stages above instead: mining tasks,
 		// crafting and sailing are handled in tickBoatFollow, so the normal
 		// target synchronizer must not fight them with goto/attack orders.
+		// During SPAWNING the army is still joining and bots are being added to
+		// this session one by one. Do not issue player targets until every bot is
+		// present and the session is ACTIVE, otherwise VexBot can see an already
+		// joined NULL as an ordinary player and make soldiers attack one another.
+		if (phase == Phase.SPAWNING) {
+			return;
+		}
 		if (order == Order.BOAT_FOLLOW) {
 			tickBoatFollow(server, now);
 			return;
