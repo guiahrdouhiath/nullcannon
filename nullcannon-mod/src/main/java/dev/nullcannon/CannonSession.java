@@ -585,7 +585,7 @@ public final class CannonSession {
 			used.add(bot.name);
 			}
 			BotRole role = nextRole();
-				SuperDivision division = (superMode || civilizationMode) && role == BotRole.SOLDIER ? nextSuperDivision() : SuperDivision.NONE;
+			SuperDivision division = allowsSpecialDivision(role) ? nextSuperDivision() : SuperDivision.NONE;
 			for (int attempt = 0; attempt < 3; attempt++) {
 			String name = switch (role) {
 				case COMMANDER -> NullNames.commanderName(server, used);
@@ -626,7 +626,7 @@ public final class CannonSession {
 					NullCannon.LOG.warn("[NULL Cannon] equip '{}' failed ({})", CommandRunner.apply(template, vars), r);
 				}
 			}
-				if ((superMode || civilizationMode) && bot.role == BotRole.SOLDIER) {
+				if (allowsSpecialDivision(bot.role)) {
 				List<String> specialGear = switch (bot.superDivision) {
 					case ARTILLERY -> cfg.commands.superArtilleryEquip;
 					case FLYER -> cfg.commands.superFlyerEquip;
@@ -817,6 +817,11 @@ public final class CannonSession {
 			if (surface < 8) return SuperDivision.SURFACE;
 			if (artillery < 7) return SuperDivision.ARTILLERY;
 			return SuperDivision.FLYER;
+		}
+
+		/** Only specialized soldier rosters may ever receive a super division. */
+		private boolean allowsSpecialDivision(BotRole role) {
+			return (superMode || civilizationMode) && role == BotRole.SOLDIER;
 		}
 
 		private int pearlCount(Config cfg) {
@@ -4466,6 +4471,12 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			if (phase != Phase.ACTIVE) return;
 			for (Bot bot : bots) {
 				if (bot.failed || !bot.equipped || bot.personalTask != null) continue;
+				if (!allowsSpecialDivision(bot.role)) {
+					if (bot.superDivision != SuperDivision.NONE) {
+						NullCannon.LOG.warn("[NULL Cannon] refusing specialized division {} for regular bot '{}'", bot.superDivision, bot.name);
+					}
+					continue;
+				}
 				ServerPlayer soldier = onlineBot(server, bot);
 				if (soldier == null) continue;
 				LivingEntity target = specializedTarget(server, bot, soldier);
