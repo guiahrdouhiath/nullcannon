@@ -625,8 +625,16 @@ public final class CannonSession {
 				int r = CommandRunner.run(server, level, player.position(), vars, template);
 				if (r < 0) {
 					NullCannon.LOG.warn("[NULL Cannon] equip '{}' failed ({})", CommandRunner.apply(template, vars), r);
+					}
 				}
-			}
+				if (bot.role != BotRole.COMMANDER) {
+					for (String template : cfg.commands.maxSurvivalEnchantEquip) {
+						int r = CommandRunner.run(server, level, player.position(), vars, template);
+						if (r < 0) {
+							NullCannon.LOG.warn("[NULL Cannon] survival enchant equipment '{}' failed ({})", CommandRunner.apply(template, vars), r);
+						}
+					}
+				}
 				if (allowsSpecialDivision(bot.role)) {
 				List<String> specialGear = switch (bot.superDivision) {
 					case ARTILLERY -> cfg.commands.superArtilleryEquip;

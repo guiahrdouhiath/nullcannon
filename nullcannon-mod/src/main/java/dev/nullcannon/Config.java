@@ -105,8 +105,10 @@ public final class Config {
 		public String goTo = "vexbot goto {name} {target}";
 		public String goToPosition = "vexbot goto {name} {x} {y} {z}";
 		public String stopGoTo = "vexbot goto {name} stop";
-			public List<String> equip = new ArrayList<>();
-			public List<String> superArtilleryEquip = new ArrayList<>();
+				public List<String> equip = new ArrayList<>();
+				/** Best survival-obtainable enchantment kits, deliberately not applied to Commander. */
+				public List<String> maxSurvivalEnchantEquip = new ArrayList<>();
+				public List<String> superArtilleryEquip = new ArrayList<>();
 			public String superArtilleryTravelWeapon = "item replace entity {name} weapon.mainhand with minecraft:bow 1";
 			public String superArtilleryCombatWeapon = "item replace entity {name} weapon.mainhand with minecraft:crossbow 1";
 			public List<String> superFlyerEquip = new ArrayList<>();
@@ -550,6 +552,7 @@ public final class Config {
 		if (commands.teardown == null) commands.teardown = new ArrayList<>();
 		if (commands.movementTeamSetup == null) commands.movementTeamSetup = new ArrayList<>();
 			if (commands.equip == null) commands.equip = new ArrayList<>();
+			if (commands.maxSurvivalEnchantEquip == null) commands.maxSurvivalEnchantEquip = new ArrayList<>();
 			if (commands.superArtilleryEquip == null) commands.superArtilleryEquip = new ArrayList<>();
 			if (commands.superArtilleryTravelWeapon == null || commands.superArtilleryTravelWeapon.isBlank()) {
 				commands.superArtilleryTravelWeapon = "item replace entity {name} weapon.mainhand with minecraft:bow 1";
