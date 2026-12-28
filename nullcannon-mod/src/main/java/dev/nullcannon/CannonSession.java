@@ -37,6 +37,7 @@ import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -4548,6 +4549,17 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 		}
 
 		private void tickFlyerCombat(ServerPlayer flyer, LivingEntity target, long now, Bot bot) {
+			// This path injects vertical velocity directly. Keep an independent
+			// runtime guard in addition to spawn-time division assignment so stale
+			// or malformed bot state cannot make a regular bot fly without elytra.
+			if (!allowsSpecialDivision(bot.role) || bot.superDivision != SuperDivision.FLYER || !hasElytra(flyer)) {
+				if (!hasElytra(flyer) && (!lastFlyerActionTicks.containsKey(bot.name)
+					|| now - lastFlyerActionTicks.get(bot.name) >= 40L)) {
+					NullCannon.LOG.warn("[NULL Cannon] refusing flyer movement for {}: flyer division requires an elytra", bot.name);
+					lastFlyerActionTicks.put(bot.name, now);
+				}
+				return;
+			}
 			flyer.lookAt(EntityAnchorArgument.Anchor.EYES, target.getEyePosition());
 			Vec3 direction = target.getEyePosition().subtract(flyer.getEyePosition()).normalize();
 			double distance = flyer.distanceTo(target);
@@ -4573,6 +4585,15 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 				flyer.attack(target);
 				lastFlyerActionTicks.put(bot.name, now);
 			}
+		}
+
+		private static boolean hasElytra(ServerPlayer player) {
+			if (player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA)) return true;
+			Inventory inventory = player.getInventory();
+			for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+				if (inventory.getItem(slot).is(Items.ELYTRA)) return true;
+			}
+			return false;
 		}
 
 		private LivingEntity nearestHuntEntity(ServerPlayer soldier) {
