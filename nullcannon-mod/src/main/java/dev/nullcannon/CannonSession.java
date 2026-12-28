@@ -2225,7 +2225,14 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			return true;
 		}
 		if (target.getUUID().equals(ownerUuid)) {
-			if (next == Order.FOLLOW) {
+			if (next == Order.KILL) {
+				if (target.isCreative()) {
+					commanderMessage(server, "NULL will not attack a player in creative mode.");
+				} else {
+					switchTo(server, Order.KILL, target);
+					commanderMessage(server, "Order accepted: NULL will attack you. Use 'null stop' to cancel.");
+				}
+			} else if (next == Order.FOLLOW) {
 				switchTo(server, Order.FOLLOW, target);
 				commanderMessage(server, "Order accepted: NULL follows in rows behind the target while moving and forms a circle around the target when it stops.");
 			} else {
