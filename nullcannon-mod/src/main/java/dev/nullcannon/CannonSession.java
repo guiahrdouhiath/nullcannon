@@ -4596,12 +4596,10 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 		}
 
 		private static boolean hasElytra(ServerPlayer player) {
-			if (player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA)) return true;
-			Inventory inventory = player.getInventory();
-			for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
-				if (inventory.getItem(slot).is(Items.ELYTRA)) return true;
-			}
-			return false;
+			// Custom flyer movement is valid only when Minecraft can actually
+			// start fall-flying. An elytra in the inventory is not wearable and
+			// must never authorize direct vertical-velocity injection.
+			return player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
 		}
 
 		private LivingEntity nearestHuntEntity(ServerPlayer soldier) {

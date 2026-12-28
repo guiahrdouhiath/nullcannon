@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.io.InputStream;
@@ -395,10 +396,24 @@ public final class Config {
 								NullCannon.LOG.info("[NULL Cannon] separated Colonel flyer equipment into superColonelEquip");
 							}
 							if (!merged.has("_superFlyerElytraMaceMigrated") && commands != null) {
-									merged.addProperty("_superFlyerElytraMaceMigrated", true);
-									NullCannon.LOG.info("[NULL Cannon] retired unsupported per-bot elytramace difficulty template");
+								merged.addProperty("_superFlyerElytraMaceMigrated", true);
+								NullCannon.LOG.info("[NULL Cannon] retired unsupported per-bot elytramace difficulty template");
+							}
+							if (!merged.has("_superFlyerChestElytraMigrated") && commands != null) {
+								JsonArray flyers = commands.has("superFlyerEquip") && commands.get("superFlyerEquip").isJsonArray()
+									? commands.getAsJsonArray("superFlyerEquip") : new JsonArray();
+								for (int i = 0; i < flyers.size(); i++) {
+									JsonElement element = flyers.get(i);
+									if (element.isJsonPrimitive() && element.getAsString().contains("inventory.15")
+										&& element.getAsString().contains("minecraft:elytra")) {
+										flyers.set(i, new JsonPrimitive(element.getAsString().replace("inventory.15", "armor.chest")));
+									}
 								}
-								if (!merged.has("_superArtilleryBowOnlyMigrated") && commands != null) {
+								commands.add("superFlyerEquip", flyers);
+								merged.addProperty("_superFlyerChestElytraMigrated", true);
+								NullCannon.LOG.info("[NULL Cannon] migrated flyer elytra from inventory.15 to armor.chest");
+							}
+							if (!merged.has("_superArtilleryBowOnlyMigrated") && commands != null) {
 									if (commands.has("superArtilleryEquip") && commands.get("superArtilleryEquip").isJsonArray()) {
 										JsonArray artillery = commands.getAsJsonArray("superArtilleryEquip");
 										for (int i = artillery.size() - 1; i >= 0; i--) {
