@@ -164,9 +164,11 @@ public final class CannonSession {
 			private final Map<String, String> botAttackTargets = new HashMap<>();
 			private final Map<String, Boolean> artilleryCombatMode = new HashMap<>();
 			private final Map<String, UUID> huntEntityTargets = new HashMap<>();
-			private final Map<String, Long> lastArtilleryShotTicks = new HashMap<>();
-			private final Map<String, Long> lastFlyerActionTicks = new HashMap<>();
-			private final Map<String, String> botFollowTargets = new HashMap<>();
+				private final Map<String, Long> lastArtilleryShotTicks = new HashMap<>();
+				private final Map<String, Long> lastFlyerActionTicks = new HashMap<>();
+				/** Vanilla melee fallback cooldown for an explicit self-target order. */
+				private final Map<String, Long> lastOwnerAttackTicks = new HashMap<>();
+				private final Map<String, String> botFollowTargets = new HashMap<>();
 				private final Map<String, Vec3> botGotoPositions = new HashMap<>();
 				private final Map<String, Long> botGotoLastSentTicks = new HashMap<>();
 				private final Map<String, Vec3> retreatDirections = new HashMap<>();
@@ -355,6 +357,11 @@ public final class CannonSession {
 						}
 								tickPersonalTasks(server, now);
 								tickTargeting(server, now);
+								// VexBot treats the commander as a team member, so its accepted
+								// attack order can move NULL into melee range without applying
+								// damage. The explicit self-target exception is handled by a
+								// narrow vanilla melee fallback below.
+								tickOwnerTargetCombat(server, now);
 								// Super divisions: artillery crossbow shots at 16-34 blocks and
 								// flyer elytra-mace attacks. This was defined but never called,
 								// so artillery kept its travel bow and flyers never attacked.
@@ -4473,6 +4480,32 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 					if (soldier.level() == target.level() && soldier.distanceToSqr(target) <= 20.25) {
 						soldier.attack(target);
 					}
+			}
+		}
+
+		/**
+		 * VexBot cannot damage a player that is also registered as its team member.
+		 * Keep the workaround deliberately narrow: it is enabled only after the
+		 * commander explicitly says "null kill me", applies only to ordinary ground
+		 * soldiers, and still requires a live same-dimension target plus geometric
+		 * line of sight. Flyer and artillery combat remain on their specialized
+		 * controllers.
+		 */
+		private void tickOwnerTargetCombat(MinecraftServer server, long now) {
+			if (phase != Phase.ACTIVE || order != Order.KILL || !ownerTargetEnabled || orderTargetUuid == null) return;
+			ServerPlayer target = server.getPlayerList().getPlayer(orderTargetUuid);
+			if (target == null || !target.isAlive() || target.isCreative() || target.isSpectator()) return;
+			for (Bot bot : bots) {
+				if (bot.failed || !bot.equipped || bot.superDivision != SuperDivision.NONE
+					|| bot.personalTask != null || bot.returnToMainTeamPending || bot.autoRetreating
+					|| !bot.deliveryCargo.isEmpty() || portalTransits.containsKey(bot.name)) continue;
+				ServerPlayer soldier = onlineBot(server, bot);
+				if (soldier == null || soldier.level() != target.level() || !soldier.isAlive()
+					|| soldier.distanceToSqr(target) > 20.25 || !hasGeometricLineOfSight(soldier, target)) continue;
+				long last = lastOwnerAttackTicks.getOrDefault(bot.name, Long.MIN_VALUE);
+				if (last != Long.MIN_VALUE && now - last < 10L) continue;
+				soldier.attack(target);
+				lastOwnerAttackTicks.put(bot.name, now);
 			}
 		}
 
