@@ -4486,25 +4486,25 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 		/**
 		 * VexBot cannot damage a player that is also registered as its team member.
 		 * Keep the workaround deliberately narrow: it is enabled only after the
-		 * commander explicitly says "null kill me", applies only to ordinary ground
+		 * commander explicitly says "null kill me", applies only to non-artillery
 		 * soldiers, and still requires a live same-dimension target plus geometric
-		 * line of sight. Flyer and artillery combat remain on their specialized
-		 * controllers.
+		 * line of sight. The damage source is the soldier, so armor and kill credit
+		 * remain vanilla while the VexBot team-member friendly-fire check is avoided.
 		 */
 		private void tickOwnerTargetCombat(MinecraftServer server, long now) {
 			if (phase != Phase.ACTIVE || order != Order.KILL || !ownerTargetEnabled || orderTargetUuid == null) return;
 			ServerPlayer target = server.getPlayerList().getPlayer(orderTargetUuid);
 			if (target == null || !target.isAlive() || target.isCreative() || target.isSpectator()) return;
 			for (Bot bot : bots) {
-				if (bot.failed || !bot.equipped || bot.superDivision != SuperDivision.NONE
+				if (bot.failed || !bot.equipped || bot.superDivision == SuperDivision.ARTILLERY
 					|| bot.personalTask != null || bot.returnToMainTeamPending || bot.autoRetreating
 					|| !bot.deliveryCargo.isEmpty() || portalTransits.containsKey(bot.name)) continue;
 				ServerPlayer soldier = onlineBot(server, bot);
 				if (soldier == null || soldier.level() != target.level() || !soldier.isAlive()
-					|| soldier.distanceToSqr(target) > 20.25 || !hasGeometricLineOfSight(soldier, target)) continue;
-				long last = lastOwnerAttackTicks.getOrDefault(bot.name, Long.MIN_VALUE);
-				if (last != Long.MIN_VALUE && now - last < 10L) continue;
-				soldier.attack(target);
+					|| soldier.distanceToSqr(target) > 9.0 || !hasGeometricLineOfSight(soldier, target)) continue;
+					long last = lastOwnerAttackTicks.getOrDefault(bot.name, Long.MIN_VALUE);
+					if (last != Long.MIN_VALUE && now - last < 10L) continue;
+					target.hurtServer((ServerLevel) target.level(), soldier.damageSources().playerAttack(soldier), 1.0F);
 				lastOwnerAttackTicks.put(bot.name, now);
 			}
 		}

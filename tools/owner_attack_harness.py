@@ -21,9 +21,11 @@ def main() -> int:
         "owner fallback is restricted to explicit KILL":
             "order != Order.KILL || !ownerTargetEnabled || orderTargetUuid == null",
         "owner fallback uses real server-side melee damage":
-            "soldier.attack(target);",
-        "owner fallback is ground-soldier-only":
-            "bot.superDivision != SuperDivision.NONE",
+            "target.hurtServer((ServerLevel) target.level(), soldier.damageSources().playerAttack(soldier), 1.0F);",
+        "owner fallback excludes only ranged artillery":
+            "bot.superDivision == SuperDivision.ARTILLERY",
+        "owner fallback reaches civilization flyers":
+            "soldier.distanceToSqr(target) > 9.0",
         "owner fallback requires line of sight":
             "!hasGeometricLineOfSight(soldier, target)",
         "owner fallback is rate-limited":
