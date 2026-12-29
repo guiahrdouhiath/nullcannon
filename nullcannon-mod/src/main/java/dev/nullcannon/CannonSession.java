@@ -30,6 +30,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
@@ -171,6 +172,8 @@ public final class CannonSession {
 				private final Map<String, String> botFollowTargets = new HashMap<>();
 				private final Map<String, Vec3> botGotoPositions = new HashMap<>();
 				private final Map<String, Long> botGotoLastSentTicks = new HashMap<>();
+				/** Temporary targeting hold while a bot escapes lava, fire, drowning or a void fall. */
+				private final Map<String, Long> hazardRecoveryUntil = new HashMap<>();
 				private final Map<String, Vec3> retreatDirections = new HashMap<>();
 				private final Map<String, UUID> retreatDirectionTargets = new HashMap<>();
 				private UUID trackedMoveTargetUuid;
@@ -366,6 +369,8 @@ public final class CannonSession {
 								// flyer elytra-mace attacks. This was defined but never called,
 								// so artillery kept its travel bow and flyers never attacked.
 								tickSpecializedCombat(server, now);
+								tickRareSituationRecovery(server, now);
+								tickMovementPolicy(server, now);
 								tickStuckRecovery(server, now);
 								// Auto-retreat runs after targeting so a bot that just
 								// dropped to critical health immediately stops fighting
@@ -2407,16 +2412,17 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 		orderTarget = target == null ? null : target.getName().getString();
 		orderTargetUuid = target == null ? null : target.getUUID();
 			ownerTargetEnabled = next == Order.KILL && target != null && target.getUUID().equals(ownerUuid);
-				for (Bot bot : bots) {
-					bot.idleWanderTarget = null;
-					bot.idleWanderPreviousTarget = null;
-					bot.idleWanderDirection = null;
-					bot.deliveryLastLeaderPosition = null;
+			for (Bot bot : bots) {
+				bot.idleWanderTarget = null;
+				bot.idleWanderPreviousTarget = null;
+				bot.idleWanderDirection = null;
+				bot.deliveryLastLeaderPosition = null;
 			}
 			botGotoPositions.clear();
 			botGotoLastSentTicks.clear();
-			retreatDirections.clear();
+		retreatDirections.clear();
 		retreatDirectionTargets.clear();
+		hazardRecoveryUntil.clear();
 		resetTrackedMovement(target);
 		cancelFoodForaging(server);
 		if (next == Order.HOLD) {
@@ -4013,18 +4019,19 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 		}
 		lastTargetSyncTick = now;
 
-			Config cfg = Config.get();
-			ServerPlayer commandSource = null;
-			Set<String> eligible = new HashSet<>();
-			Map<Bot, List<ServerPlayer>> candidatesByBot = new HashMap<>();
-			for (Bot bot : bots) {
-				ServerPlayer botPlayer = onlineBot(server, bot);
-				if (botPlayer == null || bot.failed || !bot.equipped || portalTransits.containsKey(bot.name)
-					|| bot.autoRetreating
-					|| (bot.personalTask != null && !bot.emergencyCombat) || bot.returnToMainTeamPending
-					|| !bot.deliveryCargo.isEmpty()) {
-					continue;
-				}
+		Config cfg = Config.get();
+		ServerPlayer commandSource = null;
+		Set<String> eligible = new HashSet<>();
+		Map<Bot, List<ServerPlayer>> candidatesByBot = new HashMap<>();
+		for (Bot bot : bots) {
+			ServerPlayer botPlayer = onlineBot(server, bot);
+			if (botPlayer == null || bot.failed || !bot.equipped || portalTransits.containsKey(bot.name)
+				|| now < hazardRecoveryUntil.getOrDefault(bot.name, Long.MIN_VALUE)
+				|| bot.autoRetreating
+				|| (bot.personalTask != null && !bot.emergencyCombat) || bot.returnToMainTeamPending
+				|| !bot.deliveryCargo.isEmpty()) {
+				continue;
+			}
 				if (commandSource == null) {
 					commandSource = botPlayer;
 				}
@@ -4071,14 +4078,15 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 			if (orderTarget != null) {
 				for (Bot bot : bots) {
 					if (desiredByBot.containsKey(bot.name)) continue;
-					ServerPlayer botPlayer = onlineBot(server, bot);
-					if (botPlayer == null || bot.failed || !bot.equipped
-						|| portalTransits.containsKey(bot.name)
-						|| bot.autoRetreating
-						|| (bot.personalTask != null && !bot.emergencyCombat)
-						|| bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty()) {
-						continue;
-					}
+				ServerPlayer botPlayer = onlineBot(server, bot);
+				if (botPlayer == null || bot.failed || !bot.equipped
+					|| portalTransits.containsKey(bot.name)
+					|| now < hazardRecoveryUntil.getOrDefault(bot.name, Long.MIN_VALUE)
+					|| bot.autoRetreating
+					|| (bot.personalTask != null && !bot.emergencyCombat)
+					|| bot.returnToMainTeamPending || !bot.deliveryCargo.isEmpty()) {
+					continue;
+				}
 					if (orderTarget.level() == botPlayer.level()) {
 						desiredByBot.put(bot.name, orderTarget);
 					}
@@ -4151,7 +4159,7 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 										destination = nearestCirclePosition(selectedTarget, bot, targetGroup, radius);
 										destination = standableFormationDestination(selectedTarget, destination);
 								}
-							if (order == Order.RETREAT && !attack) {
+								if (order == Order.RETREAT && !attack) {
 								ServerPlayer botPlayer = onlineBot(server, bot);
 								if (botPlayer != null) {
 									if (!selectedTarget.getUUID().equals(retreatDirectionTargets.get(bot.name))) {
@@ -4166,9 +4174,17 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 									}
 									Vec3 direction = retreatDirections.getOrDefault(bot.name, new Vec3(0.0, 0.0, 1.0));
 									destination = selectedTarget.position().add(direction.scale(16.0));
+									}
 								}
-							}
-							vars.put("x", CommandRunner.coord(destination.x));
+								if (!attack && selectedTarget.getUUID().equals(orderTargetUuid)
+									&& (order == Order.FOLLOW || order == Order.FORMATION)) {
+									ServerPlayer mover = onlineBot(server, bot);
+									if (mover != null && RareSituationPolicy.needsRejoin(mover.position().distanceTo(destination))) {
+										destination = rejoinPosition(selectedTarget, bot, targetGroup);
+										botLastOrder.put(bot.name, "возвращение в строй");
+									}
+								}
+								vars.put("x", CommandRunner.coord(destination.x));
 							vars.put("y", CommandRunner.coord(destination.y));
 							vars.put("z", CommandRunner.coord(destination.z));
 								Vec3 previousDestination = botGotoPositions.get(bot.name);
@@ -4183,9 +4199,29 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 								boolean gotoCooldownPassed = lastGotoTick == Long.MIN_VALUE || now - lastGotoTick >= 20L;
 								boolean largeCorrection = previousDestination == null
 									|| destination.subtract(previousDestination).lengthSqr() >= 400.0;
-									boolean sendMove = targetChanged || (destinationChanged
-										&& (!stablePositioningMove || gotoCooldownPassed || largeCorrection));
-									int moveResult = 1;
+										boolean sendMove = targetChanged || (destinationChanged
+											&& (!stablePositioningMove || gotoCooldownPassed || largeCorrection));
+										if (sendMove && !attack && bot.superDivision != SuperDivision.FLYER) {
+											ServerPlayer mover = onlineBot(server, bot);
+											if (mover != null && mover.level() == level) {
+												RareSituationPolicy.RouteState routeState = terrainRouteState(level,
+													mover.position(), destination);
+												if (routeState != RareSituationPolicy.RouteState.CLEAR
+													&& routeState != RareSituationPolicy.RouteState.JUMP) {
+													Vec3 detour = nearestSafeRouteWaypoint(level, mover.position(), destination);
+													if (detour != null) {
+														destination = detour;
+														vars.put("x", CommandRunner.coord(destination.x));
+														vars.put("y", CommandRunner.coord(destination.y));
+														vars.put("z", CommandRunner.coord(destination.z));
+														NullCannon.LOG.debug("[NULL Cannon] {} route state {} -> waypoint {} {} {}",
+															bot.name, routeState, CommandRunner.coord(destination.x),
+															CommandRunner.coord(destination.y), CommandRunner.coord(destination.z));
+													}
+												}
+											}
+										}
+										int moveResult = 1;
 									// FOLLOW keeps the ring around the leader: skip only when the bot
 									// already stands essentially on its ring slot, so a stationary
 									// ring does not shuffle in place but a misplaced bot still walks
@@ -5403,11 +5439,184 @@ return portalAxis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 				.add(right.scale(lateralOffset));
 		}
 
+		private Vec3 rejoinPosition(ServerPlayer target, Bot bot, List<Bot> group) {
+			Vec3 forward = trackedMoveDirection;
+			Vec3 right = new Vec3(forward.z, 0.0, -forward.x);
+			List<Bot> soldiers = group.stream().filter(candidate -> candidate.role == BotRole.SOLDIER).toList();
+			int index = Math.max(0, soldiers.indexOf(bot));
+			int width = Math.max(1, Math.min(formationWidth, soldiers.size()));
+			double lateral = (index % width - (width - 1) / 2.0) * 2.0;
+			return target.position().add(forward.scale(-10.0)).add(right.scale(lateral));
+		}
+
 	private static Vec3 standableFormationDestination(ServerPlayer target, Vec3 destination) {
 		if (!(target.level() instanceof ServerLevel level)) return destination;
 		BlockPos hint = BlockPos.containing(destination.x, destination.y, destination.z);
 		if (!level.hasChunkAt(hint)) return destination;
 		return WorldUtil.standable(level, destination.x, destination.y, destination.z);
+	}
+
+	/** Classifies a short route using Borya's jump/drop/water/fire terrain rules. */
+	private static RareSituationPolicy.RouteState terrainRouteState(ServerLevel level, Vec3 from, Vec3 to) {
+		double horizontal = Math.hypot(to.x - from.x, to.z - from.z);
+		int steps = Math.max(1, Math.min(12, (int) Math.ceil(horizontal / 2.0)));
+		double previousY = from.y;
+		for (int i = 1; i <= steps; i++) {
+			double fraction = (double) i / steps;
+			double x = from.x + (to.x - from.x) * fraction;
+			double z = from.z + (to.z - from.z) * fraction;
+			int y = (int) Math.floor(from.y + (to.y - from.y) * fraction);
+			BlockPos feet = BlockPos.containing(x, y, z);
+			if (!level.hasChunkAt(feet)) return RareSituationPolicy.RouteState.BLOCKED;
+			boolean water = level.getFluidState(feet).is(FluidTags.WATER)
+				|| level.getFluidState(feet.above()).is(FluidTags.WATER);
+			boolean flowingWater = water && (!level.getFluidState(feet).isSource()
+				|| !level.getFluidState(feet.above()).isSource());
+			boolean lava = level.getFluidState(feet).is(FluidTags.LAVA)
+				|| level.getFluidState(feet.above()).is(FluidTags.LAVA);
+			BlockState state = level.getBlockState(feet);
+			boolean fire = state.is(Blocks.FIRE) || state.is(Blocks.SOUL_FIRE)
+				|| state.is(Blocks.CAMPFIRE) || state.is(Blocks.SOUL_CAMPFIRE)
+				|| state.is(Blocks.MAGMA_BLOCK);
+			Vec3 standable = WorldUtil.standable(level, x, y, z);
+			boolean safe = WorldUtil.isSafeDryStandingPosition(level, standable);
+			boolean gap = level.getBlockState(feet.below()).getCollisionShape(level, feet.below()).isEmpty();
+			boolean blocked = !level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
+				|| !level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty();
+			if (!safe || water || lava || fire) {
+				return RareSituationPolicy.classify(standable.y - previousY, gap, water,
+					flowingWater, lava, fire, blocked);
+			}
+			double delta = standable.y - previousY;
+			if (delta < -1.5) return RareSituationPolicy.RouteState.DROP;
+			if (delta > 1.25) return RareSituationPolicy.RouteState.BLOCKED;
+			previousY = standable.y;
+		}
+		return RareSituationPolicy.RouteState.CLEAR;
+	}
+
+	private static Vec3 nearestSafeRouteWaypoint(ServerLevel level, Vec3 from, Vec3 goal) {
+		for (int radius = 2; radius <= 8; radius++) {
+			Vec3 best = null;
+			double bestDistance = Double.MAX_VALUE;
+			for (int dx = -radius; dx <= radius; dx++) {
+				for (int dz = -radius; dz <= radius; dz++) {
+					if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
+					Vec3 candidate = WorldUtil.standable(level, goal.x + dx, goal.y, goal.z + dz);
+					if (!WorldUtil.isSafeDryStandingPosition(level, candidate)
+						|| terrainRouteState(level, from, candidate) != RareSituationPolicy.RouteState.CLEAR) continue;
+					double distance = candidate.distanceToSqr(goal);
+					if (distance < bestDistance) {
+						best = candidate;
+						bestDistance = distance;
+					}
+				}
+			}
+			if (best != null) return best;
+		}
+		return null;
+	}
+
+	/**
+	 * Rare-situation recovery adapted from Borya's hazard layer. It is deliberately
+	 * local and bounded: VexBot still owns navigation, while NULL cancels combat
+	 * and sends the bot to a verified dry footing when the current cell is lethal.
+	 */
+	private void tickRareSituationRecovery(MinecraftServer server, long now) {
+		if (phase != Phase.ACTIVE || order == Order.BOAT_FOLLOW) return;
+		Config cfg = Config.get();
+		for (Bot bot : bots) {
+			if (bot.failed || !bot.equipped || bot.superDivision == SuperDivision.FLYER
+				|| bot.personalTask != null || bot.returnToMainTeamPending
+				|| !bot.deliveryCargo.isEmpty() || portalTransits.containsKey(bot.name)) continue;
+			ServerPlayer soldier = onlineBot(server, bot);
+			if (soldier == null || !(soldier.level() instanceof ServerLevel level)) continue;
+			long heldUntil = hazardRecoveryUntil.getOrDefault(bot.name, Long.MIN_VALUE);
+			if (now < heldUntil) continue;
+			BlockPos feet = soldier.blockPosition();
+			boolean inLava = level.getFluidState(feet).is(FluidTags.LAVA)
+				|| level.getFluidState(feet.above()).is(FluidTags.LAVA);
+			boolean fallingIntoVoid = !soldier.onGround()
+				&& soldier.getDeltaMovement().y < -0.55
+				&& soldier.getY() <= level.getMinY() + 8.0;
+			RareSituationPolicy.Response response = RareSituationPolicy.decide(
+				inLava, soldier.isOnFire(), false, fallingIntoVoid, false);
+			if (response != RareSituationPolicy.Response.EVACUATE) continue;
+			Vec3 safe = nearestDryHazardExit(level, soldier.position());
+			if (safe == null) {
+				ServerPlayer commander = owner(server);
+				if (commander != null && commander.level() == level
+					&& WorldUtil.isSafeDryStandingPosition(level, commander.position())) {
+					safe = commander.position();
+				}
+			}
+			if (safe == null) continue;
+			Map<String, String> vars = baseVars(cfg, ownerName, bot.name, level, soldier.position());
+			CommandRunner.run(server, level, soldier.position(), vars, cfg.commands.stopAttack);
+			CommandRunner.run(server, level, soldier.position(), vars, cfg.commands.stopGoTo);
+			vars.put("x", CommandRunner.coord(safe.x));
+			vars.put("y", CommandRunner.coord(safe.y));
+			vars.put("z", CommandRunner.coord(safe.z));
+			int result = CommandRunner.run(server, level, soldier.position(), vars, cfg.commands.goToPosition);
+			soldier.setSprinting(false);
+			hazardRecoveryUntil.put(bot.name, now + 100L);
+			botAttackTargets.remove(bot.name);
+			botFollowTargets.remove(bot.name);
+			if (result > 0) {
+				botGotoPositions.put(bot.name, safe);
+				botGotoLastSentTicks.put(bot.name, now);
+				NullCannon.LOG.warn("[NULL Cannon] {} hazard recovery -> dry footing at {} {} {}",
+					bot.name, CommandRunner.coord(safe.x), CommandRunner.coord(safe.y), CommandRunner.coord(safe.z));
+			}
+		}
+	}
+
+	private static Vec3 nearestDryHazardExit(ServerLevel level, Vec3 origin) {
+		for (int radius = 2; radius <= 8; radius++) {
+			for (int dx = -radius; dx <= radius; dx++) {
+				for (int dz = -radius; dz <= radius; dz++) {
+					if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
+					Vec3 candidate = WorldUtil.standable(level, origin.x + dx, origin.y, origin.z + dz);
+					if (WorldUtil.isSafeDryStandingPosition(level, candidate)) return candidate;
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Applies Borya's distance-based walk/run choice without replacing VexBot's
+	 * path executor. Sprint is suppressed for terrain and task states where a
+	 * speed change would make navigation or combat less predictable.
+	 */
+	private void tickMovementPolicy(MinecraftServer server, long now) {
+		if (phase != Phase.ACTIVE || order == Order.BOAT_FOLLOW) return;
+		for (Bot bot : bots) {
+			ServerPlayer soldier = onlineBot(server, bot);
+			if (soldier == null) continue;
+			boolean specialMovement = bot.failed || !bot.equipped
+				|| bot.superDivision == SuperDivision.FLYER
+				|| portalTransits.containsKey(bot.name)
+				|| soldier.getVehicle() != null
+				|| bot.personalTask != null || bot.returnToMainTeamPending
+				|| !bot.deliveryCargo.isEmpty() || bot.foodForaging
+				|| now < hazardRecoveryUntil.getOrDefault(bot.name, Long.MIN_VALUE);
+			Vec3 destination = botGotoPositions.get(bot.name);
+			boolean realCombat = botAttackTargets.containsKey(bot.name)
+				&& (order == Order.KILL || order == Order.HUNT
+					|| orderTarget == null
+					|| !botAttackTargets.get(bot.name).equalsIgnoreCase(orderTarget));
+			if (specialMovement || realCombat) {
+				soldier.setSprinting(false);
+				continue;
+			}
+			double distance = destination == null ? 0.0 : soldier.position().distanceTo(destination);
+			boolean terrainAllowsSprint = soldier.onGround() && !soldier.isInWater()
+				&& !soldier.isFallFlying() && !soldier.onClimbable();
+			MovementPolicy.Mode mode = MovementPolicy.decide(distance, destination != null,
+				true, terrainAllowsSprint, false);
+			soldier.setSprinting(mode == MovementPolicy.Mode.RUN);
+		}
 	}
 
 	/**
