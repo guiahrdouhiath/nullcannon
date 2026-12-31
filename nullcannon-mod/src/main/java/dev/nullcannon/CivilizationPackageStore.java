@@ -111,26 +111,109 @@ public final class CivilizationPackageStore {
 
 	private static void loadManifestSafely(Path directory) {
 		try {
-			Path file = safeChild(directory, "manifest.json");
-			if (Files.size(file) > MAX_MANIFEST_BYTES) throw new IOException("manifest exceeds size limit");
-			JsonObject json = parseObject(Files.readString(file, StandardCharsets.UTF_8), "manifest");
-			String id = requireString(json, "id");
-			if (!id.matches("[a-z0-9_.-]+")) throw new IOException("invalid civilization id: " + id);
-			JsonArray packageArray = requireArray(json, "packages");
-			List<String> packages = new ArrayList<>(packageArray.size());
-			for (JsonElement element : packageArray) {
-				if (!element.isJsonPrimitive()) throw new IOException("package name is not a string");
-				String name = element.getAsString();
-				if (!name.matches("wp_[0-9]{5}\\.json")) throw new IOException("unsafe package name: " + name);
-				packages.add(name);
+			Manifest manifest = readManifest(directory);
+			Manifest existing = MANIFESTS.get(manifest.id());
+			if (existing != null) {
+				NullCannon.LOG.warn("[NULL Cannon] skipped duplicate civilization id {} at {}; already loaded from {}",
+					manifest.id(), directory, existing.directory());
+				return;
 			}
-			int count = json.has("total_non_air_blocks") ? json.get("total_non_air_blocks").getAsInt() : -1;
-			Bounds bounds = readBounds(json);
-			MANIFESTS.put(id, new Manifest(id, json.has("display_name") ? json.get("display_name").getAsString() : id,
-				directory, List.copyOf(packages), count, bounds));
+			MANIFESTS.put(manifest.id(), manifest);
 		} catch (Exception e) {
 			NullCannon.LOG.warn("[NULL Cannon] skipped invalid civilization manifest {}: {}", directory, e.toString());
 		}
+	}
+
+	/** Registers a previously validated AI project using the same on-disk manifest contract as imported packages. */
+	public static synchronized Manifest registerGeneratedManifest(Path directory) throws IOException {
+		Manifest manifest = readManifest(directory);
+		if (!"ai_architect".equals(manifest.source())) throw new IOException("manifest is not an AI Architect project");
+		validateGeneratedPackages(manifest);
+		Manifest existing = MANIFESTS.get(manifest.id());
+		if (existing != null && (!"ai_architect".equals(existing.source())
+			|| !existing.directory().toAbsolutePath().normalize().equals(manifest.directory().toAbsolutePath().normalize()))) {
+			throw new IOException("generated civilization ID collides with an existing manifest: " + manifest.id());
+		}
+		MANIFESTS.put(manifest.id(), manifest);
+		return manifest;
+	}
+
+	/** Deep but bounded integrity check used only for generated projects before runtime registration. */
+	private static void validateGeneratedPackages(Manifest manifest) throws IOException {
+		if (manifest.packages().isEmpty() || manifest.packages().size() > 512) throw new IOException("generated project has an invalid package count");
+		Map<dev.nullcannon.architect.GridPos, String> geometry = new LinkedHashMap<>();
+		for (String packageName : manifest.packages()) {
+			Path file = safeChild(manifest.directory(), packageName);
+			if (!Files.isRegularFile(file) || Files.size(file) > MAX_PACKAGE_BYTES) throw new IOException("generated work package is missing or oversized: " + packageName);
+			JsonObject packageJson = parseObject(Files.readString(file, StandardCharsets.UTF_8), "generated package " + packageName);
+			JsonArray entries = requireArray(packageJson, "blocks");
+			if (entries.isEmpty() || entries.size() > Config.get().civilization.maxWorkPackageBlocks) {
+				throw new IOException("generated work package has an invalid block count: " + packageName);
+			}
+			for (JsonElement element : entries) {
+				if (!element.isJsonObject()) throw new IOException("generated sparse block is not an object: " + packageName);
+				JsonObject block = element.getAsJsonObject();
+				JsonArray position = requireArray(block, "p");
+				if (position.size() != 3 || !block.has("s") || !block.get("s").isJsonPrimitive()) {
+					throw new IOException("invalid generated sparse block record: " + packageName);
+				}
+				int x = readCoordinate(position.get(0), packageName);
+				int y = readCoordinate(position.get(1), packageName);
+				int z = readCoordinate(position.get(2), packageName);
+				String state = block.get("s").getAsString();
+				if (!state.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) throw new IOException("invalid generated block state: " + state);
+				Bounds bounds = manifest.bounds();
+				if (bounds != null && (x < bounds.minX() || x > bounds.maxX() || y < bounds.minY() || y > bounds.maxY()
+					|| z < bounds.minZ() || z > bounds.maxZ())) throw new IOException("generated block exceeds declared bounds: " + x + "," + y + "," + z);
+				dev.nullcannon.architect.GridPos point = new dev.nullcannon.architect.GridPos(x, y, z);
+				if (geometry.putIfAbsent(point, state) != null) throw new IOException("duplicate generated block coordinate: " + point);
+				if (geometry.size() > dev.nullcannon.architect.ArchitecturalPlanner.MAX_BLOCKS) throw new IOException("generated project exceeds block count limit");
+			}
+		}
+		if (manifest.totalNonAirBlocks() >= 0 && geometry.size() != manifest.totalNonAirBlocks()) {
+			throw new IOException("generated manifest block count does not match its packages");
+		}
+		Path manifestFile = safeChild(manifest.directory(), "manifest.json");
+		JsonObject json = parseObject(Files.readString(manifestFile, StandardCharsets.UTF_8), "generated manifest");
+		if (json.has("geometry_fingerprint")
+			&& !dev.nullcannon.architect.BuildManifest.fingerprint(geometry).equals(json.get("geometry_fingerprint").getAsString())) {
+			throw new IOException("generated geometry checksum does not match its work packages");
+		}
+	}
+
+	private static int readCoordinate(JsonElement element, String packageName) throws IOException {
+		try {
+			return element.getAsInt();
+		} catch (RuntimeException e) {
+			throw new IOException("invalid generated coordinate in " + packageName, e);
+		}
+	}
+
+	private static Manifest readManifest(Path directory) throws IOException {
+		Path file = safeChild(directory, "manifest.json");
+		if (Files.size(file) > MAX_MANIFEST_BYTES) throw new IOException("manifest exceeds size limit");
+		JsonObject json = parseObject(Files.readString(file, StandardCharsets.UTF_8), "manifest");
+		String id = requireString(json, "id");
+		if (!id.matches("[a-z0-9_.-]+")) throw new IOException("invalid civilization id: " + id);
+		JsonArray packageArray = requireArray(json, "packages");
+		List<String> packages = new ArrayList<>(packageArray.size());
+		for (JsonElement element : packageArray) {
+			if (!element.isJsonPrimitive()) throw new IOException("package name is not a string");
+			String name = element.getAsString();
+			if (!name.matches("wp_[0-9]{5}\\.json")) throw new IOException("unsafe package name: " + name);
+			packages.add(name);
+		}
+		int count = json.has("total_non_air_blocks") ? json.get("total_non_air_blocks").getAsInt() : -1;
+		Bounds bounds = readBounds(json);
+		return new Manifest(id, json.has("display_name") ? json.get("display_name").getAsString() : id,
+			directory, List.copyOf(packages), count, bounds,
+			json.has("source") ? json.get("source").getAsString() : "imported",
+			json.has("style") ? json.get("style").getAsString() : "",
+			json.has("biome") ? json.get("biome").getAsString() : "",
+			json.has("composition") ? json.get("composition").getAsString() : "",
+			json.has("roof_type") ? json.get("roof_type").getAsString() : "",
+			json.has("fingerprint") ? json.get("fingerprint").getAsString() : "",
+			json.has("diversity_signature") ? json.get("diversity_signature").getAsString() : "");
 	}
 
 	private static Path safeChild(Path directory, String child) throws IOException {
@@ -174,7 +257,12 @@ public final class CivilizationPackageStore {
 		return new Bounds(lower[0], lower[1], lower[2], upper[0], upper[1], upper[2]);
 	}
 
-	public record Manifest(String id, String displayName, Path directory, List<String> packages, int totalNonAirBlocks, Bounds bounds) {
+	public record Manifest(String id, String displayName, Path directory, List<String> packages, int totalNonAirBlocks, Bounds bounds,
+		String source, String style, String biome, String composition, String roofType, String fingerprint, String diversitySignature) {
+		public Manifest(String id, String displayName, Path directory, List<String> packages, int totalNonAirBlocks, Bounds bounds) {
+			this(id, displayName, directory, packages, totalNonAirBlocks, bounds, "imported", "", "", "", "", "", "");
+		}
+
 		public Manifest {
 			packages = Collections.unmodifiableList(new ArrayList<>(packages));
 		}

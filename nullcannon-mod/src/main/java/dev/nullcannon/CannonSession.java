@@ -306,6 +306,7 @@ public final class CannonSession {
 		}
 		lastTargetSyncTick = Long.MIN_VALUE;
 		CivilizationExecutor.transferOwner(previousOwner.toString(), ownerUuid.toString());
+		ArchitectController.transferOwner(previousOwner.toString(), ownerUuid.toString());
 	}
 
 	public String ownerName() {
@@ -1913,6 +1914,7 @@ private Direction inferSharedPortalDirection(ServerLevel level, BlockPos anchor)
 		}
 
 		public boolean handleCommanderCommand(MinecraftServer server, String raw) {
+			if (ArchitectController.handleCommanderOrder(server, this, raw)) return true;
 			java.util.List<String> tokens = CommanderChat.tokenize(stripQuotes(raw.strip()));
 			if (tokens.isEmpty()) return false;
 			String verb = tokens.get(0).toLowerCase(java.util.Locale.ROOT);
@@ -4047,11 +4049,22 @@ private Direction inferSharedPortalDirection(ServerLevel level, BlockPos anchor)
 					if (canFollowOwner && (selected == null || !attacksTarget(selected))) {
 						desiredByBot.put(bot.name, followTarget);
 					}
+					}
 				}
 			}
-		}
-		syncMainTeamBuildMovement(server, commandSource, desiredByBot, now);
-					Map<UUID, List<Bot>> botsByTarget = new HashMap<>();
+			for (Bot bot : bots) {
+				ServerPlayer selected = desiredByBot.get(bot.name);
+				if (selected == null) continue;
+				boolean positionalOrder = order == Order.FOLLOW || order == Order.FORMATION
+					|| order == Order.GUARD || order == Order.APPROACH;
+				boolean combatTarget = attacksTarget(selected);
+				if (dev.nullcannon.architect.ArchitectMovementPolicy.shouldYieldSessionPositioning(
+					ArchitectController.isArchitectBuilder(ownerUuid.toString(), bot.name), positionalOrder, combatTarget)) {
+					desiredByBot.remove(bot.name);
+				}
+			}
+			syncMainTeamBuildMovement(server, commandSource, desiredByBot, now);
+						Map<UUID, List<Bot>> botsByTarget = new HashMap<>();
 					for (Bot bot : bots) {
 						ServerPlayer selected = desiredByBot.get(bot.name);
 						if (selected != null) botsByTarget.computeIfAbsent(selected.getUUID(), ignored -> new ArrayList<>()).add(bot);
@@ -4265,6 +4278,7 @@ private Direction inferSharedPortalDirection(ServerLevel level, BlockPos anchor)
 			if (!workInProgress) {
 				for (Bot bot : bots) {
 					if (bot.personalTask != null || bot.returnToMainTeamPending || bot.foodForaging
+						|| ArchitectController.isArchitectBuilder(ownerUuid.toString(), bot.name)
 						|| !bot.deliveryCargo.isEmpty()) {
 						workInProgress = true;
 						break;
@@ -4720,6 +4734,18 @@ private Direction inferSharedPortalDirection(ServerLevel level, BlockPos anchor)
 			return names;
 		}
 
+		/** Immutable snapshot of equipped, online NULL builders not occupied by another personal task. */
+		List<String> architectBuilderNames(MinecraftServer server) {
+			List<String> names = new ArrayList<>();
+			for (Bot bot : bots) {
+				if (bot.failed || !bot.equipped || !bot.joined || bot.personalTask != null || bot.returnToMainTeamPending
+					|| bot.foodForaging || !bot.deliveryCargo.isEmpty() || portalTransits.containsKey(bot.name)
+					|| botAttackTargets.containsKey(bot.name) || onlineBot(server, bot) == null) continue;
+				names.add(bot.name);
+			}
+			return List.copyOf(names);
+		}
+
 		/** Keeps idle soldiers moving on independent, long, irregular routes instead of short loops around the leader. */
 		private void tickIdleWander(MinecraftServer server, long now) {
 			if (phase != Phase.ACTIVE || (order != Order.NEUTRAL && order != Order.HUNT)) return;
@@ -4728,10 +4754,11 @@ private Direction inferSharedPortalDirection(ServerLevel level, BlockPos anchor)
 			ServerLevel leaderLevel = leader == null ? null : (ServerLevel) leader.level();
 			if (leaderLevel != null) tickCommanderSparring(server, leaderLevel, now);
 			for (Bot bot : bots) {
-				if (bot.failed || !bot.equipped || portalTransits.containsKey(bot.name)
-					|| bot.personalTask != null || bot.returnToMainTeamPending
-					|| bot.foodForaging || !bot.deliveryCargo.isEmpty() || botAttackTargets.containsKey(bot.name)
-					|| botFollowTargets.containsKey(bot.name)) continue;
+					if (bot.failed || !bot.equipped || portalTransits.containsKey(bot.name)
+						|| bot.personalTask != null || bot.returnToMainTeamPending
+						|| bot.foodForaging || !bot.deliveryCargo.isEmpty() || botAttackTargets.containsKey(bot.name)
+						|| botFollowTargets.containsKey(bot.name)
+						|| ArchitectController.isArchitectBuilder(ownerUuid.toString(), bot.name)) continue;
 				ServerPlayer soldier = onlineBot(server, bot);
 					if (soldier == null || (!civilizationMode && soldier.level() != leaderLevel)) {
 						bot.idleWanderTarget = null;
@@ -5866,7 +5893,8 @@ private Direction inferSharedPortalDirection(ServerLevel level, BlockPos anchor)
 			if (CleanupPolicy.terminalPhase(phase)) {
 				return;
 			}
-		CivilizationExecutor.cancel(ownerUuid.toString());
+			ArchitectController.cancel(ownerUuid.toString());
+			CivilizationExecutor.cancel(ownerUuid.toString());
 			if (phase == Phase.ARMED) {
 			cancelArmed(server, reason);
 			return;
@@ -5991,6 +6019,7 @@ private Direction inferSharedPortalDirection(ServerLevel level, BlockPos anchor)
 
 	/** Called when the server stops: drops tracked pearls and best-effort restores isolated miners. */
 	public void shutdown() {
+		ArchitectController.cancel(ownerUuid.toString());
 		for (Bot bot : bots) {
 			PersonalTask task = bot.personalTask;
 			if (task != null && task.order == PersonalOrder.MINE) {

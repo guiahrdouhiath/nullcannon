@@ -72,6 +72,7 @@ The OP who owns the active session may issue these commands without `/`, using `
 * `null portal to "nick"` / `нулл портал к «нику»` — requires the optional Null Portals mod; queues one separate linked coordinate pair per available NULL and routes each NULL into its own source portal
 * `null mine/dig/excavate/harvest/chop down <item> [amount]` / `нулл вскопай/накопай/выкопай/наруби/сруби «предмет» [количество]` — accepts natural verb variants and multi-word item names; amount is optional. Without it each miner works until its tool breaks or `null stop` is issued. `wood`, `logs`, and `дерево` mean all vanilla log/stem types.
 * `null build house` / `нулл здесь строим дом` — available in every active session mode after NULL have joined. Builds the built-in compact 11×5×9 starter house (304 full-block targets) from the leader's current block position; leave an 11×9 footprint clear. Its entrance is open and its front faces world −Z.
+* `null build architect [style]` / `null design house [style]` — asks AI Architect for a newly composed house in `medieval`, `alpine`, `nordic`, `fantasy`, `village`, `modern`, or `auto` style; `null architect build alpine` is also accepted.
 * `null stop` / `нулл стоп` — cancels movement, attacks and personal orders, then holds position without removing the army
 * `null charge` / `нулл заряжай` — in a `notview` session, equips every available NULL bot and refreshes invisibility for 5 minutes
 * `null destroy everyone` / `нулл уничтожьте всех` (also `все`, `destroy all`, `kill all`) — orders the NULL army to fight every loaded living entity in every loaded dimension, including passive animals, dogs and the Warden. Targets die through normal NULL attacks rather than a server-side instant kill. It excludes creative/spectator/dead players, the leader and all NULL soldiers.
@@ -79,6 +80,12 @@ The OP who owns the active session may issue these commands without `/`, using `
 * `null neutral` / `нулл нейтрально` — roams and hunts hostile mobs while ignoring players until one attacks the commander or a NULL soldier
 * `null free` / `нулл свободны` — resumes independent roaming while remaining neutral to players
 * `null hold position` / `нулл стойте смирно`
+
+### AI Architect (Stage 2)
+
+Use `null build architect alpine` (or `null design house fantasy`) in an active session after NULL builders have joined; Russian aliases include `нулл спроектируй дом medieval` and `нулл построй новый дом auto`. The generator composes multi-volume footprints, room layouts, upper floors, roof forms, style-matched palettes and details, then validates and stores the result under `config/nullcannon/civilizations/architect_*`. `auto` follows the dominant style in recent generated projects while diversity history discourages an immediate near-duplicate. Construction is handed to the existing `CivilizationExecutor` and uses ordinary NULL block interactions; the Litematic/imported-manifest path remains separate and unchanged.
+
+The runtime accepts one Architect project per server and uses one bounded background worker. World checks are sliced to 512 cells per tick; generated designs are capped at 24 blocks per axis, 15,000 declared cells and 16,000 non-air blocks. Before handoff, the complete design volume must be loaded and clear: empty design cells must be air, target cells must be air or already match, and every foundation target needs sturdy support below. Architect does not force-load chunks or alter terrain; conflicts or missing support abort before construction. Reserved builders yield FOLLOW/FORMATION/guard positioning `goto` commands while the executor owns their movement; normal combat routing remains enabled. The internal stair flight is modeled as supported full-block steps that require a one-block jump. Offline geometry tests pass, but real NULL/VexBot stair traversal and full construction have **not** been live-verified; a successful build does not establish in-game acceptance.
 
 ### Null Portals
 
@@ -118,7 +125,7 @@ No chat command is needed. During an active session the mod captures fresh drops
 
 ### Installation
 
-1. Download `nullcannon-2.0.74.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
+1. Download `nullcannon-2.0.75.jar` from `nullcannon-mod/build/libs/` (or the GitHub release) and drop it **only into the server's `mods/` folder**. Do not put it on clients.
 2. The server needs Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 and VexBot 3.3.35+mc26.3 or newer in `mods/` as well (3.3.59+mc26.3 is the current reviewed release). Portal commands are optional; for them, add the server-side [Null Portals Fabric 26.3 file 9634289](https://www.curseforge.com/minecraft/mc-mods/null-portals/files/9634289) (`null-portals-fabric-26.3-0.2.jar`) to `mods/`. Do not install it on clients.
 3. Set `pause-when-empty-seconds=0` in `server.properties` (a paused server never places bots). NULL Cannon also turns VexBot `leavewhenempty` off when it starts a session; this keeps the fake players connected but does not convert them to real authenticated accounts.
 4. Start the server once. `config/nullcannon.json` is created next to the other mods' configs; edit it, then `/nullcannon reload`.
@@ -193,14 +200,14 @@ Requirements: JDK 25. Minecraft 26.3 is shipped unobfuscated, so the build uses 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# result: nullcannon-mod/build/libs/nullcannon-2.0.74.jar
+# result: nullcannon-mod/build/libs/nullcannon-2.0.75.jar
 ```
 
 (Windows: `gradlew.bat build`. The Gradle wrapper downloads Gradle 9.9.4, Minecraft 26.3 and Fabric API from the Fabric/Mojang Maven repositories.)
 
 ### Test checklist
 
-1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 2.0.74`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces; session timeout defaults are `0`.
+1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 2.0.75`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces; session timeout defaults are `0`.
 2. **`/nullcannon test`.** As an OP run `/nullcannon test` and cast/reel the rod. Expect the Commander `___________` wearing the Silence/Quartz trimmed chestplate, with enchanted elytra in inventory plus its mace/wind charges/spear and tools. The test army remains until `/nullcannon stop` or actual activation of the session-marked control totem unless an explicit test timeout is configured.
 3. **Full drop.** `/nullcannon` and fire once: 25 pearls, 25 soldiers. `vexbot team <team> targets list` shows `mode = specific`; a nearby loaded player is added, while the owner is excluded by default (the owner's explicit `null attack me` order opts in), and soldiers or distant/unloaded players are not. The radius-35 / diameter-70 trajectory and this new target filter still need a fresh live-server run; the previous live test covered the Bedrock connection and the earlier radius-75 build.
 4. **Control totem persistence and activation.** During a session run `clear <owner>` or throw the marked totem away: the army must remain active. Then cause that marked totem to trigger vanilla death protection: only then should the session start full cleanup and send `done`. An unmarked totem must not end the session.
@@ -309,12 +316,19 @@ cd nullcannon-mod
 * `null portal to "nick"` / `нулл портал к «нику»` — требует необязательный мод Null Portals; ставит в очередь отдельную связанную пару координатных порталов для каждого доступного NULL
 * `null mine/dig/excavate/harvest/chop down <item> [amount]` / `нулл вскопай/накопай/выкопай/наруби/сруби «предмет» [количество]` — синонимы и многословные названия; количество необязательно. Без числа каждый копает до поломки инструмента или команды `нулл стоп`. `дерево`/`logs` означает все ванильные типы брёвен и стеблей; `дубовые брёвна`/`oak logs` выбирает дуб. Например: `нулл накопай «колотый глубинный сланец» 16` ищет именно `cobbled_deepslate`.
 * `null build house` / `нулл здесь строим дом` — доступно во всех активных режимах после входа ботов. Строится встроенный компактный дом 11×5×9 (304 целевых блока) от текущей позиции лидера; оставьте свободную площадку 11×9. Вход намеренно открыт, фасад направлен на север (−Z).
+* `null build architect [style]` / `null design house [style]` — новый архитектурный проект в стиле `medieval`, `alpine`, `nordic`, `fantasy`, `village`, `modern` или `auto`; также принимается `null architect build alpine`.
 * `null stop` / `нулл стоп` — отменяет движение, атаки и личные приказы, затем удерживает позицию без удаления армии
 * `null destroy everyone` / `нулл уничтожьте всех` (также `все`, `destroy all`, `kill all`) — приказывает NULL сражаться со всеми загруженными живыми сущностями во всех загруженных измерениях, включая животных, собак и Вардена. Сущности погибают от обычных атак NULL, а не от мгновенного серверного `kill`; исключаются игроки в креативе/спектаторе/уже умершие, лидер и все NULL-солдаты.
 * `null ignore everyone` / `нулл никого не трогать`
 * `null neutral` / `нулл нейтрально` — свободно ходит и охотится на враждебных мобов, игнорируя игроков до атаки на командира или солдата NULL
 * `null free` / `нулл свободны` — возобновляет независимое блуждание, сохраняя нейтралитет к игрокам
 * `null hold position` / `нулл стойте смирно`
+
+### AI Architect (Stage 2)
+
+В активной сессии после входа строителей используйте `нулл спроектируй дом alpine`, `нулл построй новый дом auto` или английские `null build architect alpine` / `null design house fantasy`. Поддерживаются стили `medieval`, `alpine`, `nordic`, `fantasy`, `village`, `modern` и `auto`; автоматический выбор придерживается преобладающего недавнего стиля поселения, а история проектов помогает избегать немедленных повторов. Система композитно генерирует объёмы, комнаты, этажи, крыши, палитру и детали, проверяет проект и сохраняет его в `config/nullcannon/civilizations/architect_*`. Для строительства используется существующий `CivilizationExecutor` и обычные взаимодействия NULL с блоками; импорт Litematic и старые манифесты остаются отдельным источником.
+
+На сервере одновременно допускается один проект AI Architect; генерация и сериализация идут в одном ограниченном фоновом потоке, а проверка мира обрабатывает до 512 ячеек за тик. Ограничения проекта: до 24 блоков по каждой оси, 15 000 объявленных ячеек и 16 000 целевых блоков. Полный объём должен быть загружен и свободен: пустые ячейки проекта должны оставаться воздухом, целевые — быть воздухом или уже совпадать, а под каждым фундаментным блоком нужна устойчивая опора. Чанки не форс-загружаются, рельеф не меняется; конфликт или отсутствие опоры отменяет передачу проекта. Зарезервированные строители не получают positional `goto` FOLLOW/FORMATION/охраны, пока ими управляет executor; боевой выбор целей остаётся включён. Лестница в геометрии представлена поддерживаемыми полноразмерными ступенями с подъёмом на один блок. Offline-проверки проходят, однако восхождение и спуск NULL/VexBot и полная постройка в живом Minecraft **ещё не проверялись**.
 
 ### Null Portals
 
@@ -346,7 +360,7 @@ NULL никогда не выбирает и не атакует игроков 
 
 ### Установка
 
-1. Возьмите `nullcannon-2.0.74.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
+1. Возьмите `nullcannon-2.0.75.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
 2. На сервере должны быть Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 и VexBot 3.3.35+mc26.3 или новее (сейчас проверен 3.3.59+mc26.3). Порталы необязательны; для них добавьте в серверную папку `mods/` [Null Portals Fabric 26.3, файл 9634289](https://www.curseforge.com/minecraft/mc-mods/null-portals/files/9634289) (`null-portals-fabric-26.3-0.2.jar`). На клиент его устанавливать не нужно.
 3. В `server.properties` поставьте `pause-when-empty-seconds=0` (на сервере в паузе боты не ставятся).
 4. Запустите сервер один раз. Создастся `config/nullcannon.json`; отредактируйте его и выполните `/nullcannon reload`.
@@ -415,14 +429,14 @@ NULL никогда не выбирает и не атакует игроков 
 ```bash
 cd nullcannon-mod
 ./gradlew build
-# результат: nullcannon-mod/build/libs/nullcannon-2.0.74.jar
+# результат: nullcannon-mod/build/libs/nullcannon-2.0.75.jar
 ```
 
 (На Windows: `gradlew.bat build`. Gradle wrapper сам скачает Gradle 9.9.4, Minecraft 26.3 и Fabric API с Maven-репозиториев Fabric/Mojang.)
 
 ### Чек-лист проверки
 
-1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 2.0.74`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет; тайм-ауты по умолчанию равны `0`.
+1. **Чистый запуск.** Положите jar в `mods/` и запустите сервер. Проверьте версию `nullcannon 2.0.75`, `[NULL Cannon] loaded (server side only)` и `[NULL Cannon] config loaded from .../config/nullcannon.json`; появился `config/nullcannon.json`; исключений нет; тайм-ауты по умолчанию равны `0`.
 2. **`/nullcannon test`.** Забросьте и смотайте удочку. Ожидайте Commander `___________` в нагруднике с Trim Silence и кварцевым материалом; элитры находятся в его инвентаре вместе с булавой, зарядами ветра, копьём и инструментами. Тестовая армия остаётся до `/nullcannon stop` или фактического срабатывания помеченного контрольного тотема, если тайм-аут явно не включён в конфиге.
 3. **Полный залп.** `/nullcannon` и один выстрел: 25 жемчужин, 25 солдат. `vexbot team <team> targets list` показывает `mode = specific`: ближайший загруженный игрок добавляется; владелец исключён по умолчанию, но может включить себя приказом `нулл убейте меня`; солдаты и дальние/незагруженные игроки не добавляются. Траекторию радиуса 35 (диаметра 70) и новый фильтр видимости ещё нужно отдельно прогнать на живом сервере; предыдущий live-тест покрывал подключение Bedrock и сборку с радиусом 75.
 4. **Сохранение и срабатывание тотема.** Во время сессии выполните `clear <owner>` или выбросьте помеченный тотем: армия должна остаться. Затем добейтесь срабатывания именно этого предмета при смертельном уроне: только тогда начинается полная очистка и приходит `done`. Обычный непомеченный тотем не должен завершать сессию.

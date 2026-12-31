@@ -216,6 +216,7 @@ public final class CannonManager {
 		for (CannonSession session : List.copyOf(SESSIONS.values())) {
 			session.shutdown();
 		}
+		ArchitectController.shutdown();
 		SESSIONS.clear();
 		SESSIONS_BY_ID.clear();
 	}

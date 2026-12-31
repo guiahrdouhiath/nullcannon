@@ -36,8 +36,9 @@ public final class NullCannon implements ModInitializer {
 			ServerTickEvents.END_SERVER_TICK.register(server -> {
 				CannonManager.scanTotemHolders(server);
 				CannonManager.tick(server);
-			CivilizationExecutor.tick(server);
-			CannonManager.refreshServerListStatus(server);
+				CivilizationExecutor.tick(server);
+				ArchitectController.tick(server);
+				CannonManager.refreshServerListStatus(server);
 		});
 		ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
 			if (entity instanceof ServerPlayer player && player.level() instanceof ServerLevel level) {

@@ -97,11 +97,15 @@ public final class CivilizationExecutor {
 
 	public static synchronized void tick(MinecraftServer server) {
 		if (JOBS.isEmpty()) return;
-		for (Iterator<Job> iterator = JOBS.values().iterator(); iterator.hasNext();) {
-			Job job = iterator.next();
-			try {
-				if (job.tick(server)) iterator.remove();
-			} catch (Exception e) {
+			for (Iterator<Job> iterator = JOBS.values().iterator(); iterator.hasNext();) {
+				Job job = iterator.next();
+				try {
+					if (job.tick(server)) iterator.remove();
+				} catch (UnsafeSiteException e) {
+					NullCannon.LOG.warn("[NULL Cannon] refusing destructive AI Architect placement for {}: {}", job.manifest.id(), e.getMessage());
+					job.rollbackTerrain();
+					iterator.remove();
+				} catch (Exception e) {
 				NullCannon.LOG.warn("[NULL Cannon] civilization job {} paused after error: {}", job.ownerKey, e.toString());
 					job.retryAt = server.getTickCount() + Config.get().civilization.retryBackoffTicks;
 					job.failures++;
@@ -117,7 +121,8 @@ public final class CivilizationExecutor {
 		private String ownerKey;
 		private final ServerLevel level;
 		private final BlockPos origin;
-		private final CivilizationPackageStore.Manifest manifest;
+			private final CivilizationPackageStore.Manifest manifest;
+			private final boolean nonDestructive;
 		private List<String> builders;
 			private final ArrayDeque<String> pending = new ArrayDeque<>();
 			private List<ResolvedBlock> blocks = List.of();
@@ -173,9 +178,10 @@ public final class CivilizationExecutor {
 		private Job(String ownerKey, ServerLevel level, BlockPos origin, CivilizationPackageStore.Manifest manifest, List<String> builders) {
 			this.ownerKey = ownerKey;
 			this.level = level;
-			this.origin = origin;
-			this.manifest = manifest;
-			this.builders = List.copyOf(builders);
+				this.origin = origin;
+				this.manifest = manifest;
+				this.nonDestructive = "ai_architect".equals(manifest.source());
+				this.builders = List.copyOf(builders);
 			this.pending.addAll(manifest.packages());
 		}
 
@@ -203,7 +209,7 @@ public final class CivilizationExecutor {
 				}
 
 				Config.Civilization config = Config.get().civilization;
-				if (!sitePrepComplete && !prepareSite(config)) return false;
+				if (!nonDestructive && !sitePrepComplete && !prepareSite(config)) return false;
 				if (!packagePrepared) {
 					ServerPlayer prepBuilder = null;
 					for (String name : builders) {
@@ -222,6 +228,7 @@ public final class CivilizationExecutor {
 						if (!level.hasChunkAt(plannedPos)) continue;
 						BlockState found = level.getBlockState(plannedPos);
 						if (found.isAir() || found.equals(planned.state)) continue;
+						if (nonDestructive) throw new UnsafeSiteException("target changed before package preparation at " + plannedPos);
 						boolean broken = level.destroyBlock(plannedPos, true, prepBuilder);
 						if (!broken && !level.getBlockState(plannedPos).isAir()) {
 							level.setBlock(plannedPos, Blocks.AIR.defaultBlockState(), 3);
@@ -288,8 +295,9 @@ public final class CivilizationExecutor {
 					workDone++;
 					continue;
 				}
-				if (!current.isAir()) {
-					boolean broken = level.destroyBlock(pos, true, builder);
+					if (!current.isAir()) {
+						if (nonDestructive) throw new UnsafeSiteException("target changed before builder placement at " + pos);
+						boolean broken = level.destroyBlock(pos, true, builder);
 					if (!broken && !level.getBlockState(pos).isAir()) {
 						level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
 					}
@@ -785,5 +793,11 @@ public final class CivilizationExecutor {
 	}
 
 	private record Support(BlockPos pos, Direction face) {
+	}
+
+	private static final class UnsafeSiteException extends IOException {
+		private static final long serialVersionUID = 1L;
+
+		private UnsafeSiteException(String message) { super(message); }
 	}
 }
