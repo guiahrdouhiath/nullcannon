@@ -41,7 +41,7 @@ FormationGeometry, FormationController, MovementRouteController, MovementControl
 - `tools/flyer_movement_harness.py` — regression pass.
 - `tools/owner_attack_harness.py` — regression pass.
 - `tools/__pycache__` удалён.
-- Артефакт сборки: `nullcannon-2.0.73.jar`; новая публикация не выполнялась.
+- Артефакт сборки: `nullcannon-2.0.74.jar`; исправленная публикация Stage 1 выполняется отдельным релизом `v2.0.74`, не затрагивая исторический `v2.0.73`.
 
 ## Ограничения и следующие действия
 
