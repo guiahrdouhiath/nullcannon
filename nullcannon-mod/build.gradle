@@ -10,6 +10,9 @@ base {
 	archivesName = project.mod_id
 }
 
+// Keep the mod logic shared; only the small Minecraft command API shim is target-specific.
+sourceSets.main.java.srcDir("src/compat/${project.compatibility_profile}/java")
+
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
@@ -26,9 +29,19 @@ processResources {
 	inputs.property 'version', project.version
 	inputs.property 'mod_id', project.mod_id
 	inputs.property 'mod_name', project.mod_name
+	inputs.property 'minecraft_dependency', project.minecraft_dependency
+	inputs.property 'fabric_api_dependency', project.fabric_api_dependency
+	inputs.property 'vexbot_dependency', project.vexbot_dependency
 
 	filesMatching('fabric.mod.json') {
-		expand 'version': project.version, 'mod_id': project.mod_id, 'mod_name': project.mod_name
+		expand([
+			'version': project.version,
+			'mod_id': project.mod_id,
+			'mod_name': project.mod_name,
+			'minecraft_dependency': project.minecraft_dependency,
+			'fabric_api_dependency': project.fabric_api_dependency,
+			'vexbot_dependency': project.vexbot_dependency
+		])
 	}
 }
 
@@ -44,6 +57,7 @@ java {
 }
 
 jar {
+	archiveClassifier.set(project.artifact_classifier)
 	inputs.property 'mod_name', project.mod_name
 	from('../LICENSE') {
 		rename { "${it}_${project.mod_name}" }

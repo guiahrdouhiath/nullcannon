@@ -1,11 +1,11 @@
 # NULL Cannon
 
-A fully **server-side** Minecraft Java Fabric mod for **Minecraft 26.3** that adds an orbital ender-pearl cannon, a ranked NULL army (Commander, Colonel, soldiers), addressed `/nullsay` tasks and persistent sessions by default.
+A fully **server-side** Minecraft Java Fabric mod with target-specific JARs for **Minecraft 26.3, 26.4 and 26.4.1**. It adds an orbital ender-pearl cannon, a ranked NULL army (Commander, Colonel, soldiers), addressed `/nullsay` tasks and persistent sessions by default.
 
 Because everything happens on the server with plain vanilla items, sounds and particles, **Bedrock players join through Geyser + Hydraulic without installing anything**, and Java players do not need the mod either.
 
-* Minecraft 26.3, Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3, Java 25
-* Requires **VexBot 3.3.35+mc26.3 or newer** for native shield/axe combat; current compatibility review used **3.3.59+mc26.3** (server-side bots are managed through VexBot commands).
+* Minecraft 26.3, 26.4 and 26.4.1; Fabric Loader 0.20.1+; Java 25. Install only the JAR matching the server's exact Minecraft target.
+* Requires VexBot: 3.3.59+mc26.3 or newer for 26.3; 3.3.55+mc26.4 or newer for 26.4 and 26.4.1. The target artifacts were statically inspected; NULL Cannon has not had a live acceptance test against these newer server/VexBot combinations.
 * Optional add-ons: **SkinsRestorer** — when its `skin` command is registered, NULL Cannon requests the skin of account `289uqwa98syhfi` for each bot as it joins; it is not required. **Null Portals Fabric for Minecraft 26.3** — optional server-side add-on for `null portal to "nick"` / `нулл портал к «нику»`; install [CurseForge file 9634289](https://www.curseforge.com/minecraft/mc-mods/null-portals/files/9634289) in the server's `mods/` folder. Clients do not need it.
 * Server environment only (`"environment": "server"`), MIT license. Copyright (c) 2026 `al_cull`; everyone may use, modify, copy, publish and distribute the code under the MIT terms in `LICENSE`.
 
@@ -195,19 +195,32 @@ Vanilla commands used: `item replace entity <bot> armor.<slot> with <item>[encha
 
 ### Building
 
-Requirements: JDK 25. Minecraft 26.3 is shipped unobfuscated, so the build uses the non-remapping `net.fabricmc.fabric-loom` plugin and no mappings line.
+Requirements: JDK 25. Minecraft 26.1+ is shipped unobfuscated, so builds use the non-remapping `net.fabricmc.fabric-loom` plugin and no mappings line. The shared mod sources are compiled against each target's Minecraft/Fabric API; a small command compatibility shim is selected per target because the 26.4 command API is not binary/source-compatible with 26.3.
 
 ```bash
 cd nullcannon-mod
-./gradlew build
-# result: nullcannon-mod/build/libs/nullcannon-2.0.75.jar
+# Minecraft 26.3 (default target)
+./gradlew clean build --no-daemon
+# result: build/libs/nullcannon-2.0.76-mc26.3.jar
+
+# Minecraft 26.4
+./gradlew clean build --no-daemon -Pminecraft_version=26.4 -Pminecraft_dependency=26.4 \
+  -Pfabric_api_version='0.169.4+26.4' -Pfabric_api_dependency='>=0.169.4+26.4' \
+  -Pvexbot_dependency='>=3.3.55' -Pcompatibility_profile=mc26_4 -Partifact_classifier=mc26.4
+
+# Minecraft 26.4.1
+./gradlew clean build --no-daemon -Pminecraft_version=26.4.1 -Pminecraft_dependency=26.4.1 \
+  -Pfabric_api_version='0.170.1+26.4.1' -Pfabric_api_dependency='>=0.170.1+26.4.1' \
+  -Pvexbot_dependency='>=3.3.55' -Pcompatibility_profile=mc26_4 -Partifact_classifier=mc26.4.1
 ```
 
-(Windows: `gradlew.bat build`. The Gradle wrapper downloads Gradle 9.9.4, Minecraft 26.3 and Fabric API from the Fabric/Mojang Maven repositories.)
+(The 26.3 defaults are Minecraft 26.3, Fabric API 0.170.0+26.3 and VexBot >=3.3.59. For 26.4 and 26.4.1 the commands above select Fabric API 0.169.4+26.4 or 0.170.1+26.4.1 and VexBot >=3.3.55. The resulting JAR names are target-specific. Windows: use `gradlew.bat` with the same properties.)
+
+See [the compatibility evidence](docs/compatibility-26.3-26.4.1.md) for source links, migration details, JAR metadata, checksums and per-target test results. The user-facing [2.0.76 release notes](docs/release-notes-2.0.76.md) summarize supported versions and changes.
 
 ### Test checklist
 
-1. **Clean start.** Put the jar in `mods/` and start the server. Verify `nullcannon 2.0.75`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces; session timeout defaults are `0`.
+1. **Clean start.** Put the target-matching 2.0.76 jar in `mods/` and start the server. Verify `nullcannon 2.0.76`, `[NULL Cannon] loaded (server side only)` and `[NULL Cannon] config loaded from .../config/nullcannon.json`; `config/nullcannon.json` exists; no stack traces; session timeout defaults are `0`.
 2. **`/nullcannon test`.** As an OP run `/nullcannon test` and cast/reel the rod. Expect the Commander `___________` wearing the Silence/Quartz trimmed chestplate, with enchanted elytra in inventory plus its mace/wind charges/spear and tools. The test army remains until `/nullcannon stop` or actual activation of the session-marked control totem unless an explicit test timeout is configured.
 3. **Full drop.** `/nullcannon` and fire once: 25 pearls, 25 soldiers. `vexbot team <team> targets list` shows `mode = specific`; a nearby loaded player is added, while the owner is excluded by default (the owner's explicit `null attack me` order opts in), and soldiers or distant/unloaded players are not. The radius-35 / diameter-70 trajectory and this new target filter still need a fresh live-server run; the previous live test covered the Bedrock connection and the earlier radius-75 build.
 4. **Control totem persistence and activation.** During a session run `clear <owner>` or throw the marked totem away: the army must remain active. Then cause that marked totem to trigger vanilla death protection: only then should the session start full cleanup and send `done`. An unmarked totem must not end the session.
@@ -360,8 +373,8 @@ NULL никогда не выбирает и не атакует игроков 
 
 ### Установка
 
-1. Возьмите `nullcannon-2.0.75.jar` из `nullcannon-mod/build/libs/` (или из GitHub Release) и положите **только в папку `mods/` сервера**. Клиентам его не ставить.
-2. На сервере должны быть Fabric Loader 0.20.1+, Fabric API 0.169.4+26.3 и VexBot 3.3.35+mc26.3 или новее (сейчас проверен 3.3.59+mc26.3). Порталы необязательны; для них добавьте в серверную папку `mods/` [Null Portals Fabric 26.3, файл 9634289](https://www.curseforge.com/minecraft/mc-mods/null-portals/files/9634289) (`null-portals-fabric-26.3-0.2.jar`). На клиент его устанавливать не нужно.
+1. Возьмите JAR для версии Minecraft сервера из `nullcannon-mod/build/libs/` или соответствующего GitHub Release asset и положите **только в папку `mods/` сервера**: `nullcannon-2.0.76-mc26.3.jar`, `nullcannon-2.0.76-mc26.4.jar` либо `nullcannon-2.0.76-mc26.4.1.jar`. Клиентам NULL Cannon ставить не нужно.
+2. На сервере нужны Fabric Loader 0.20.1+ и зависимости для выбранной версии: Minecraft 26.3 — Fabric API 0.170.0+26.3, VexBot 3.3.59+mc26.3 или новее; Minecraft 26.4 — Fabric API 0.169.4+26.4, VexBot 3.3.55+mc26.4 или новее; Minecraft 26.4.1 — Fabric API 0.170.1+26.4.1, VexBot 3.3.55+mc26.4 или новее. VexBot 3.4.24 target artifacts were checked statically; a live VexBot acceptance test for NULL Cannon 2.0.76 has not been performed. Порталы необязательны; для 26.3 добавьте в серверную папку `mods/` [Null Portals Fabric 26.3, файл 9634289](https://www.curseforge.com/minecraft/mc-mods/null-portals/files/9634289) (`null-portals-fabric-26.3-0.2.jar`). На клиент его устанавливать не нужно.
 3. В `server.properties` поставьте `pause-when-empty-seconds=0` (на сервере в паузе боты не ставятся).
 4. Запустите сервер один раз. Создастся `config/nullcannon.json`; отредактируйте его и выполните `/nullcannon reload`.
 5. Выдайте оператору OP (`op <name>`). Если `config/nullcannon.json` уже существует, установите `ringRadius` в `35.0`, а при необходимости `pearlLaunchSpeed` в `1.15`; в новой установке эти значения появятся автоматически. Для больших сборок установите `gameplay.command-suggestions: false` в `config/Geyser-Fabric/config.yml` и перезапустите сервер: это не даёт пакету дерева команд Bedrock превысить ограничения клиента.

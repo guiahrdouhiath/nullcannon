@@ -1,7 +1,6 @@
 package dev.nullcannon;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import java.util.List;
 import java.util.UUID;
 import net.fabricmc.api.ModInitializer;
@@ -32,7 +31,10 @@ public final class NullCannon implements ModInitializer {
 
 	@Override
 	public void onInitialize() {
-		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> register(dispatcher));
+		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
+			CommandRunner.setCommandDispatcher(dispatcher);
+			register(dispatcher);
+		});
 			ServerTickEvents.END_SERVER_TICK.register(server -> {
 				CannonManager.scanTotemHolders(server);
 				CannonManager.tick(server);
@@ -61,25 +63,25 @@ public final class NullCannon implements ModInitializer {
 
 	private static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
 		dispatcher.register(Commands.literal("nullsay")
-			.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-			.then(Commands.argument("bot", StringArgumentType.word())
-				.then(Commands.argument("request", StringArgumentType.greedyString())
+			.requires(CommandCompatibility.gamemasterPermission())
+			.then(Commands.argument("bot", CommandCompatibility.wordArgument())
+				.then(Commands.argument("request", CommandCompatibility.greedyStringArgument())
 					.executes(ctx -> CannonManager.handleNullSay(ctx.getSource(),
-						StringArgumentType.getString(ctx, "bot"), StringArgumentType.getString(ctx, "request"))))));
-				dispatcher.register(Commands.literal(MOD_ID)
-					.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-					.executes(ctx -> give(ctx.getSource(), false, false, false))
-						.then(Commands.literal("give")
-							.executes(ctx -> give(ctx.getSource(), false, false, false))
-							.then(Commands.literal("notview").executes(ctx -> give(ctx.getSource(), false, true, false)))
-							.then(Commands.literal("super").executes(ctx -> give(ctx.getSource(), false, false, true)))
-							.then(Commands.literal("civilization").executes(ctx -> give(ctx.getSource(), false, false, false, true))))
-					.then(Commands.literal("civilization")
-						.then(Commands.literal("list").executes(ctx -> listCivilizations(ctx.getSource())))
-						.then(Commands.literal("build")
-							.then(Commands.argument("id", StringArgumentType.word())
-								.executes(ctx -> buildCivilization(ctx.getSource(), StringArgumentType.getString(ctx, "id"))))))
-					.then(Commands.literal("test").executes(ctx -> give(ctx.getSource(), true)))
+						CommandCompatibility.stringValue(ctx, "bot"), CommandCompatibility.stringValue(ctx, "request"))))));
+		dispatcher.register(Commands.literal(MOD_ID)
+			.requires(CommandCompatibility.gamemasterPermission())
+			.executes(ctx -> give(ctx.getSource(), false, false, false))
+			.then(Commands.literal("give")
+				.executes(ctx -> give(ctx.getSource(), false, false, false))
+				.then(Commands.literal("notview").executes(ctx -> give(ctx.getSource(), false, true, false)))
+				.then(Commands.literal("super").executes(ctx -> give(ctx.getSource(), false, false, true)))
+				.then(Commands.literal("civilization").executes(ctx -> give(ctx.getSource(), false, false, false, true))))
+			.then(Commands.literal("civilization")
+				.then(Commands.literal("list").executes(ctx -> listCivilizations(ctx.getSource())))
+				.then(Commands.literal("build")
+					.then(Commands.argument("id", CommandCompatibility.wordArgument())
+						.executes(ctx -> buildCivilization(ctx.getSource(), CommandCompatibility.stringValue(ctx, "id"))))))
+			.then(Commands.literal("test").executes(ctx -> give(ctx.getSource(), true)))
 			.then(Commands.literal("stop").executes(ctx -> stop(ctx.getSource())))
 			.then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
 			.then(Commands.literal("reload").executes(ctx -> reload(ctx.getSource()))));

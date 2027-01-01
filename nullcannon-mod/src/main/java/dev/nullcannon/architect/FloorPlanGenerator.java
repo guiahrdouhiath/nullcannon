@@ -49,19 +49,44 @@ public final class FloorPlanGenerator {
 			}
 			sectionIndex++;
 		}
-		if (concept.stories() > 1) addStairFlight(plan, out, features);
+		addStairFlights(plan, out, features);
 		return new FloorPlan(rooms, features);
 	}
 
-	private static void addStairFlight(ArchitecturalPlan plan, StructureBuilder out, List<String> features) {
+	/** Places a full-block stair flight for every adjacent pair, alternating lanes inside the existing doorway. */
+	private static void addStairFlights(ArchitecturalPlan plan, StructureBuilder out, List<String> features) {
 		ArchitecturalPlan.Section main = plan.sections().stream().filter(section -> section.role().equals("main")).findFirst().orElse(null);
-		if (main == null || main.width() < 8 || main.depth() < 8) return;
-		int x0 = main.x() + Math.max(2, main.width() / 2 - 2);
-		int z = main.z() + main.depth() - 3;
-		for (int step = 0; step < 4; step++) {
-			for (int y = 1; y <= step + 1; y++) out.put(x0 + step, y, z, plan.concept().palette().timber());
+		if (main == null || main.stories() <= 1) return;
+		// Two side-by-side lanes keep the upper flight out of the lower flight's two-block headroom.
+		boolean alongX = main.depth() < 7 && main.width() >= 7;
+		int axisMin = alongX ? main.x() : main.z();
+		int axisMax = alongX ? main.maxX() : main.maxZ();
+		int interiorMin = axisMin + 1;
+		int interiorMax = axisMax - 1;
+		if (interiorMax - interiorMin + 1 < 5) {
+			throw new IllegalStateException("main section cannot fit a bounded multi-floor stairwell");
 		}
-		for (int x = x0 + 1; x <= x0 + 3; x++) out.remove(x, 4, z); // stair headroom and landing opening
+		int doorwayCenter = alongX ? main.z() + main.depth() / 2 : main.x() + main.width() / 2;
+		int startAxis = interiorMin + 1;
+		for (int floor = 0; floor < main.stories() - 1; floor++) {
+			int crossAxis = doorwayCenter + (floor % 2 == 0 ? -1 : 1);
+			int startX = alongX ? startAxis : crossAxis;
+			int startZ = alongX ? crossAxis : startAxis;
+			int stepX = alongX ? 1 : 0;
+			int stepZ = alongX ? 0 : 1;
+			int baseY = floor * 4;
+			for (int step = 1; step < 4; step++) {
+				int x = startX + stepX * step;
+				int z = startZ + stepZ * step;
+				out.remove(x, baseY + 4, z); // Open the upper floor over the rising steps.
+			}
+			for (int step = 0; step < 4; step++) {
+				int x = startX + stepX * step;
+				int z = startZ + stepZ * step;
+				for (int y = 1; y <= step + 1; y++) out.put(x, baseY + y, z, plan.concept().palette().timber());
+			}
+			features.add("stair-transition:" + floor + ":" + startX + "," + startZ + ":" + stepX + ":" + stepZ);
+		}
 		features.add("full-block-stepped-stair-flight");
 	}
 

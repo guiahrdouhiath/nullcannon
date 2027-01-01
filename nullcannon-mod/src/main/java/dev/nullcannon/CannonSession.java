@@ -457,7 +457,7 @@ public final class CannonSession {
 
 	private void activate(MinecraftServer server, ServerPlayer owner, Vec3 hookPos, long now) {
 		Config cfg = Config.get();
-		if (server.getCommands().getDispatcher().getRoot().getChild(cfg.commands.vexbotRoot) == null) {
+		if (!CommandRunner.hasRootCommand(cfg.commands.vexbotRoot)) {
 			cancelArmed(server, "VexBot is not installed (command '" + cfg.commands.vexbotRoot + "' not found)");
 			return;
 		}
@@ -815,7 +815,7 @@ public final class CannonSession {
 		}
 
 	private void applyNullSkinIfAvailable(MinecraftServer server, Bot bot, ServerPlayer player) {
-		if (server.getCommands().getDispatcher().getRoot().getChild("skin") == null) {
+		if (!CommandRunner.hasRootCommand("skin")) {
 			return;
 		}
 		ServerLevel level = (ServerLevel) player.level();
@@ -1005,7 +1005,7 @@ public final class CannonSession {
 				commanderMessage(server, "Сначала дождитесь полной высадки и экипировки NULL.");
 				return;
 			}
-			if (server.getCommands().getDispatcher().getRoot().getChild("portal") == null) {
+			if (!CommandRunner.hasRootCommand("portal")) {
 				commanderMessage(server, "Null Portals не установлен: сервер не зарегистрировал команду /portal.");
 				return;
 			}

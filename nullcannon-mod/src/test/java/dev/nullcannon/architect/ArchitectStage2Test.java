@@ -108,13 +108,69 @@ class ArchitectStage2Test {
 
 		BuildManifest twoFloors = ArchitecturalPlanner.generate(concept("rectangular", RoofType.GABLE, 2, 45L));
 		Map<GridPos, String> missingStairs = new LinkedHashMap<>(twoFloors.blocks());
-		int stairX = 6;
-		int stairZ = 9;
-		for (int step = 0; step < 4; step++) for (int y = 1; y <= step + 1; y++) missingStairs.remove(new GridPos(stairX + step, y, stairZ));
+		removeStairFlight(missingStairs, stairRoutes(twoFloors).getFirst());
 		StructureValidator.ValidationResult upstairs = StructureValidator.validate(
 			twoFloors.withBlocks(missingStairs, twoFloors.features()), LIMITS);
 		assertFalse(upstairs.valid());
 		assertTrue(upstairs.errors().stream().anyMatch(error -> error.contains("room_1_0") && error.contains("voxel-level")), upstairs.errors().toString());
+	}
+
+	@Test
+	void everyFloorIsVoxelReachableAcrossAllCompositionsAndSupportedStoryCounts() {
+		List<String> compositions = List.of("rectangular", "l-wing", "cross-wing", "t-wing", "courtyard", "towered");
+		int[] storyCounts = {1, 2, 3}; // Three floors are the current maximum supported by BuildingConcept.
+		for (String composition : compositions) {
+			for (int stories : storyCounts) {
+				BuildManifest project = ArchitecturalPlanner.generate(concept(composition, RoofType.GABLE, stories,
+					70_000L + composition.hashCode() * 31L + stories));
+				StructureValidator.ValidationResult result = StructureValidator.validate(project, LIMITS);
+				assertTrue(result.valid(), composition + " / " + stories + " floors: " + result.errors());
+				assertEquals(stories, project.rooms().stream().map(BuildManifest.Room::floor).distinct().count(),
+					composition + " must describe every generated floor");
+				assertEquals(stories - 1, stairRoutes(project).size(),
+					composition + " must contain one physical stair transition per adjacent floor pair");
+			}
+		}
+	}
+
+	@Test
+	void validatorRejectsMissingBlockedOrMisalignedStairTransitionsAndBlockedEntry() {
+		BuildManifest threeFloors = ArchitecturalPlanner.generate(concept("rectangular", RoofType.GABLE, 3, 8123L));
+		assertTrue(StructureValidator.validate(threeFloors, LIMITS).valid());
+		List<StairRoute> routes = stairRoutes(threeFloors);
+		assertEquals(2, routes.size());
+
+		StairRoute upperRoute = routes.get(1);
+		Map<GridPos, String> missingTransition = new LinkedHashMap<>(threeFloors.blocks());
+		removeStairFlight(missingTransition, upperRoute);
+		assertFalse(StructureValidator.validate(threeFloors.withBlocks(missingTransition, threeFloors.features()), LIMITS).valid(),
+			"removing the second transition must make the top floor unreachable");
+
+		StairRoute lowerRoute = routes.getFirst();
+		GridPos blockedStairFeet = lowerRoute.feetAtStep(1);
+		Map<GridPos, String> blockedStair = new LinkedHashMap<>(threeFloors.blocks());
+		blockedStair.put(blockedStairFeet, PALETTE.wall());
+		assertFalse(StructureValidator.validate(threeFloors.withBlocks(blockedStair, threeFloors.features()), LIMITS).valid(),
+			"a full block in the stair's two-block clearance must be rejected");
+
+		GridPos openingCell = lowerRoute.openingCellAtStep(1);
+		Map<GridPos, String> insufficientOpening = new LinkedHashMap<>(threeFloors.blocks());
+		insufficientOpening.put(openingCell, PALETTE.wall());
+		assertFalse(StructureValidator.validate(threeFloors.withBlocks(insufficientOpening, threeFloors.features()), LIMITS).valid(),
+			"closing a required floor-opening cell must be rejected");
+
+		Map<GridPos, String> blockedEntry = new LinkedHashMap<>(threeFloors.blocks());
+		blockedEntry.put(threeFloors.entry(), PALETTE.wall());
+		assertFalse(StructureValidator.validate(threeFloors.withBlocks(blockedEntry, threeFloors.features()), LIMITS).valid(),
+			"a doorway blocked at the building entry must be rejected");
+
+		Map<GridPos, String> disconnectedLanding = new LinkedHashMap<>(threeFloors.blocks());
+		StairRoute misaligned = new StairRoute(upperRoute.floor(), upperRoute.startX() + 1, upperRoute.startZ() + 1,
+			upperRoute.stepX(), upperRoute.stepZ());
+		removeStairFlight(disconnectedLanding, upperRoute);
+		addStairFlight(disconnectedLanding, misaligned);
+		assertFalse(StructureValidator.validate(threeFloors.withBlocks(disconnectedLanding, threeFloors.features()), LIMITS).valid(),
+			"a stair flight detached from its landing must not connect adjacent floors");
 	}
 
 	@Test
@@ -194,6 +250,42 @@ class ArchitectStage2Test {
 			List.of("wp_00000.json"), 12, null);
 		assertEquals("imported", legacy.source());
 		assertEquals("", legacy.style());
+	}
+
+	private static List<StairRoute> stairRoutes(BuildManifest project) {
+		return project.features().stream().filter(feature -> feature.startsWith("stair-transition:"))
+			.map(feature -> {
+				String[] parts = feature.split(":");
+				String[] start = parts[2].split(",");
+				return new StairRoute(Integer.parseInt(parts[1]), Integer.parseInt(start[0]), Integer.parseInt(start[1]),
+					Integer.parseInt(parts[3]), Integer.parseInt(parts[4]));
+			}).sorted(java.util.Comparator.comparingInt(StairRoute::floor)).toList();
+	}
+
+	private static void removeStairFlight(Map<GridPos, String> blocks, StairRoute route) {
+		for (int step = 0; step < 4; step++) {
+			int x = route.startX() + route.stepX() * step;
+			int z = route.startZ() + route.stepZ() * step;
+			for (int y = 1; y <= step + 1; y++) blocks.remove(new GridPos(x, route.floor() * 4 + y, z));
+		}
+	}
+
+	private static void addStairFlight(Map<GridPos, String> blocks, StairRoute route) {
+		for (int step = 0; step < 4; step++) {
+			int x = route.startX() + route.stepX() * step;
+			int z = route.startZ() + route.stepZ() * step;
+			for (int y = 1; y <= step + 1; y++) blocks.put(new GridPos(x, route.floor() * 4 + y, z), PALETTE.timber());
+		}
+	}
+
+	private record StairRoute(int floor, int startX, int startZ, int stepX, int stepZ) {
+		GridPos feetAtStep(int step) {
+			return new GridPos(startX + stepX * step, floor * 4 + step + 2, startZ + stepZ * step);
+		}
+
+		GridPos openingCellAtStep(int step) {
+			return new GridPos(startX + stepX * step, (floor + 1) * 4, startZ + stepZ * step);
+		}
 	}
 
 	private static BuildingConcept concept(String composition, RoofType roof, int stories, long seed) {

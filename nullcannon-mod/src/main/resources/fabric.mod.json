@@ -20,9 +20,9 @@
 	],
 	"depends": {
 		"fabricloader": ">=0.20.1",
-		"minecraft": "~26.3",
+		"minecraft": "${minecraft_dependency}",
 		"java": ">=25",
-		"fabric-api": "*",
-		"vexbot": ">=3.3.35"
+		"fabric-api": "${fabric_api_dependency}",
+		"vexbot": "${vexbot_dependency}"
 	}
 }
